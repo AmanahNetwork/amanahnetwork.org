@@ -233,7 +233,7 @@ export default function Donate() {
       </header>
 
       {message.text && (
-        <div className={`p-4 mb-8 font-bold uppercase tracking-widest text-xs border max-w-xl ${message.type === 'success' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-600 border-red-200'}`}>
+        <div className={`mb-8 font-bold uppercase tracking-widest text-xs max-w-xl ${message.type === 'success' ? 'text-green-700 py-1' : 'p-4 border bg-red-50 text-red-600 border-red-200'}`}>
           <span className="font-mono mr-2">{message.type === 'success' ? '[SUCCESS]' : '[ERROR]'}</span> {message.text}
         </div>
       )}
@@ -326,7 +326,7 @@ export default function Donate() {
 
         {/* Email Verification Status Badge */}
         {isEmailVerified && (
-          <div className="bg-green-50 border border-green-200 text-green-700 p-3 text-xs font-bold uppercase tracking-wider">
+          <div className="text-green-700 py-1 text-xs font-bold uppercase tracking-wider">
             [VERIFIED] Email Verified: {donorEmail}
           </div>
         )}

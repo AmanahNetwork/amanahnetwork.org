@@ -16,7 +16,6 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { Resend } from 'resend';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
-import MongoStore from 'rate-limit-mongo';
 // Keep your imports for internal files
 import adminAuth from '../middleware/adminAuth.js'; // Note: Must include .js extension
 import Ledger from '../models/Ledger.js';
@@ -25,13 +24,20 @@ import Donation from '../models/Donation.js';
 import TransferAid from '../models/TransferAid.js';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import AuditLog from '../models/AuditLog.js';
+import OtpVerification from '../models/OtpVerification.js';
+import RateLimitRecord from '../models/RateLimitRecord.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { validateFileUpload } from '../utils/uploadSecurity.js';
 
 const app = express();
 app.set('trust proxy', 1);
-const otpStore = {};
 let isConnecting = false;
+
+const hashOtp = (email, otp) =>
+  crypto
+    .createHmac('sha256', process.env.JWT_SECRET || 'amanah-otp-fallback-secret')
+    .update(`${email}:${otp}`)
+    .digest('hex');
 
 // Constant-time string comparison to prevent timing attacks
 const safeCompare = (a, b) => {
@@ -361,12 +367,58 @@ const sendMailHelper = async ({ to, subject, html, text, replyTo, fromName = "Am
 };
 const createMongoStore = (windowMs) => {
   if (!process.env.MONGO_URI) return undefined;
-  return new MongoStore({
-    uri: process.env.MONGO_URI,
-    expireTimeMs: windowMs,
-    collectionName: 'expressRateRecords',
-    errorHandler: (err) => console.error('[RateLimit MongoStore Error]', err?.message || err)
-  });
+  return {
+    localKeys: false,
+    async increment(key) {
+      try {
+        await connectDB();
+        const now = new Date();
+        const nextReset = new Date(now.getTime() + windowMs);
+
+        // Reset expired window atomically if the TTL background job hasn't removed it yet
+        await RateLimitRecord.updateOne(
+          { key, expiresAt: { $lte: now } },
+          { $set: { hits: 0, expiresAt: nextReset } }
+        );
+
+        const doc = await RateLimitRecord.findOneAndUpdate(
+          { key },
+          {
+            $inc: { hits: 1 },
+            $setOnInsert: { expiresAt: nextReset }
+          },
+          { upsert: true, new: true }
+        );
+
+        return {
+          totalHits: doc.hits,
+          resetTime: doc.expiresAt
+        };
+      } catch (err) {
+        console.error('[RateLimit Store Error]', err?.message || err);
+        return { totalHits: 1, resetTime: new Date(Date.now() + windowMs) };
+      }
+    },
+    async decrement(key) {
+      try {
+        await connectDB();
+        await RateLimitRecord.updateOne(
+          { key, hits: { $gt: 0 } },
+          { $inc: { hits: -1 } }
+        );
+      } catch (err) {
+        console.error('[RateLimit Decrement Error]', err?.message || err);
+      }
+    },
+    async resetKey(key) {
+      try {
+        await connectDB();
+        await RateLimitRecord.deleteOne({ key });
+      } catch (err) {
+        console.error('[RateLimit Reset Error]', err?.message || err);
+      }
+    }
+  };
 };
 
 const extractNormalizedEmail = (req, field = 'email') => {
@@ -700,8 +752,12 @@ app.post('/api/register', authLimiter, async (req, res) => {
 
     const cleanEmail = email.toLowerCase().trim();
 
-    const isOtpDone = otpVerified || (otpStore[cleanEmail] && otpStore[cleanEmail].verified) || (otpStore[email] && otpStore[email].verified);
-    if (!isOtpDone) {
+    const otpRecord = await OtpVerification.findOne({
+      email: cleanEmail,
+      verified: true,
+      expiresAt: { $gt: new Date() }
+    });
+    if (!otpRecord) {
       return res.status(400).json({ error: "Email address has not been verified via OTP." });
     }
 
@@ -722,8 +778,7 @@ app.post('/api/register', authLimiter, async (req, res) => {
       isVerified: true
     });
     await newUser.save();
-    delete otpStore[cleanEmail];
-    delete otpStore[email];
+    await OtpVerification.deleteOne({ email: cleanEmail });
 
     try {
       const safeFirstName = escapeHtml(String(firstName).trim());
@@ -927,9 +982,23 @@ app.post('/api/auth/send-otp', otpLimiter, async (req, res) => {
   if (!emailRegex.test(cleanEmail)) {
     return res.status(400).json({ error: "Please enter a valid email address." });
   }
-  const otp = Math.floor(100000 + Math.random() * 900000).toString();
-  otpStore[cleanEmail] = otp;
-  otpStore[email] = otp;
+  const otp = crypto.randomInt(100000, 1000000).toString();
+  try {
+    await connectDB();
+    await OtpVerification.findOneAndUpdate(
+      { email: cleanEmail },
+      {
+        otpHash: hashOtp(cleanEmail, otp),
+        verified: false,
+        attempts: 0,
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000)
+      },
+      { upsert: true, new: true }
+    );
+  } catch (err) {
+    console.error('OTP Store Error:', err);
+    return res.status(500).json({ error: "Failed to generate OTP. Please try again." });
+  }
 
   const otpHtml = renderOfficialEmailHtml({
     title: "Verification OTP Code - Amanah Network",
@@ -968,16 +1037,32 @@ app.post('/api/auth/send-otp', otpLimiter, async (req, res) => {
   });
 });
 
-app.post('/api/auth/verify-otp', authLimiter, (req, res) => {
+app.post('/api/auth/verify-otp', authLimiter, async (req, res) => {
   const { email, otp } = req.body;
   if (!email || !otp) return res.status(400).json({ error: "Email and OTP are required" });
   const cleanEmail = String(email).toLowerCase().trim();
-  if (otpStore[cleanEmail] === String(otp) || otpStore[email] === String(otp)) {
-    otpStore[cleanEmail] = { verified: true };
-    otpStore[email] = { verified: true };
-    return res.json({ verified: true });
+  const cleanOtp = String(otp).trim();
+  try {
+    await connectDB();
+    const record = await OtpVerification.findOne({ email: cleanEmail });
+    if (!record || record.expiresAt <= new Date()) {
+      return res.status(400).json({ error: "OTP expired or not found. Please request a new OTP." });
+    }
+    if (record.attempts >= 5) {
+      return res.status(429).json({ error: "Too many invalid OTP attempts. Please request a new OTP." });
+    }
+    if (safeCompare(hashOtp(cleanEmail, cleanOtp), record.otpHash)) {
+      record.verified = true;
+      await record.save();
+      return res.json({ verified: true });
+    }
+    record.attempts += 1;
+    await record.save();
+    return res.status(400).json({ error: "Invalid OTP" });
+  } catch (err) {
+    console.error('OTP Verify Error:', err);
+    return res.status(500).json({ error: "Failed to verify OTP. Please try again." });
   }
-  res.status(400).json({ error: "Invalid OTP" });
 });
 
 app.post('/api/contact', contactLimiter, botProtection, async (req, res) => {
@@ -1105,13 +1190,16 @@ app.post('/api/admin/enroll-agent',
       return res.status(400).json({ error: "Password must be at least 6 characters long, contain at least 1 uppercase letter (A-Z), and 1 special character (e.g. @, #, !)." });
     }
 
-    const isOtpDone = otpVerified || otpStore[cleanEmail]?.verified || otpStore[req.body.email]?.verified;
-    if (!isOtpDone) {
-      return res.status(401).json({ error: "Email not verified via OTP" });
-    }
-
     try {
       await connectDB();
+      const otpRecord = await OtpVerification.findOne({
+        email: cleanEmail,
+        verified: true,
+        expiresAt: { $gt: new Date() }
+      });
+      if (!otpRecord) {
+        return res.status(401).json({ error: "Email not verified via OTP" });
+      }
       const newAgent = new AuthorizedAgent({
         name,
         email: cleanEmail,
@@ -1120,6 +1208,7 @@ app.post('/api/admin/enroll-agent',
       });
 
       await newAgent.save();
+      await OtpVerification.deleteOne({ email: cleanEmail });
 
       await recordAudit({
         req,
@@ -1185,11 +1274,18 @@ app.post('/api/verify-bank', apiLimiter, [
 
 const secretTransferPath = process.env.SECRET_TRANSFER_PATH || '/api/admin/secure-aid-fund-transfer';
 
-const transferLimiter = createMongoLimiter({
+const transferIpLimiter = createMongoLimiter({
+  prefix: 'transfer_ip',
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 15,
+  message: { error: "Too many transfer attempts, please try again later." }
+});
+
+const transferUserLimiter = createMongoLimiter({
   prefix: 'transfer_user',
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 10,
-  keyGenerator: (req) => `transfer_user:${req.user?.id || req.user?.email || ipKeyGenerator(req.ip)}`,
+  keyGenerator: (req) => `transfer_user:${req.user?._id || req.user?.id || req.user?.email || ipKeyGenerator(req.ip)}`,
   message: { error: "Too many transfer attempts, please try again later." }
 });
 
@@ -1198,8 +1294,9 @@ app.get(secretTransferPath, adminAuth, (req, res) => {
 });
 
 app.post(secretTransferPath,
+  transferIpLimiter,
   adminAuth, // Enforce strict server-side authentication before per-admin rate limiting
-  transferLimiter,
+  transferUserLimiter,
   [
     body('email').isEmail().normalizeEmail(),
     body('transferData.accountNumber').isLength({ min: 9, max: 18 }).isNumeric(),

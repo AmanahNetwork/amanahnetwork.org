@@ -70,7 +70,7 @@ export default function PaymentSuccess() {
           </div>
         )}
 
-        <div className="bg-green-50 border border-green-200 text-green-800 p-3 mb-6 text-xs font-bold uppercase tracking-wider">
+        <div className="text-green-700 py-1 mb-6 text-xs font-bold uppercase tracking-wider">
           Redirecting back to Donate Portal in {secondsLeft}s...
         </div>
 
