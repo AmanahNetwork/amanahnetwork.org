@@ -8,7 +8,7 @@ const extractNormalizedEmail = (req, field = 'email') => {
 
 const createMongoLimiter = ({ prefix, windowMs, max, message, keyGenerator, skipSuccessfulRequests = false }) =>
   rateLimit({
-    store: createMongoStore(windowMs),
+    store: createMongoStore(windowMs, prefix),
     windowMs,
     max,
     standardHeaders: true,
@@ -36,6 +36,19 @@ const authEmailLimiter = createMongoLimiter({
 });
 
 export const authLimiter = [authIpLimiter, authEmailLimiter];
+
+export const verifyVaultLimiter = createMongoLimiter({
+  prefix: 'verify_vault',
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => {
+    const ipKey = ipKeyGenerator(req.ip);
+    const actor = req.user?._id?.toString() || req.user?.id || req.user?.email?.toLowerCase().trim() || 'anon';
+    return `verify_vault:${ipKey}:${actor}`;
+  },
+  message: { error: 'Too many vault verification attempts. Try again in 15 minutes.' }
+});
 
 const otpIpLimiter = createMongoLimiter({
   prefix: 'otp_ip',
