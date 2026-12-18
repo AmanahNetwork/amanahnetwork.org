@@ -33,7 +33,7 @@ export const createMongoStore = (windowMs) => {
               }
             }
           ],
-          { upsert: true, new: true }
+          { upsert: true, new: true, updatePipeline: true }
         );
 
         return {
