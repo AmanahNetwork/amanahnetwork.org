@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'crypto';
+import request from 'supertest';
+
+// Ensure test mode and clean env before importing app
+process.env.NODE_ENV = 'test';
+process.env.MONGO_URI = '';
+process.env.RESEND_API_KEY = '';
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'test_jwt_secret_for_integration';
+process.env.RAZORPAY_KEY_ID = 'rzp_test_integration';
+process.env.RAZORPAY_KEY_SECRET = 'rzp_test_secret_integration';
+
+const { default: app } = await import('../api/server.js');
+const { maskAccountNumber } = await import('../utils/security.js');
+
+test('1. GET /api/health returns operational status payload', async () => {
+  const res = await request(app).get('/api/health');
+  assert.equal(res.status, 200);
+  assert.ok(['healthy', 'degraded'].includes(res.body.status));
+  assert.ok(typeof res.body.uptime === 'number');
+  assert.ok(res.body.timestamp);
+});
+
+test('2. CORS rejects disallowed origins and allows configured origins', async () => {
+  const blocked = await request(app)
+    .get('/api/health')
+    .set('Origin', 'https://amanahnetwork.evil.com');
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.body.error, 'Not allowed by CORS');
+
+  const allowed = await request(app)
+    .get('/api/health')
+    .set('Origin', 'https://amanahnetwork.org');
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.headers['access-control-allow-origin'], 'https://amanahnetwork.org');
+});
+
+test('3. Unauthenticated access to admin, transfer, and GDPR endpoints is rejected with 401', async () => {
+  const endpoints = [
+    { method: 'get', path: '/api/admin/ledger' },
+    { method: 'get', path: '/api/admin/analytics' },
+    { method: 'post', path: '/api/admin/create-member' },
+    { method: 'post', path: '/api/admin/secure-aid-fund-transfer' },
+    { method: 'post', path: '/api/user/delete-data' }
+  ];
+
+  for (const ep of endpoints) {
+    const res = await request(app)[ep.method](ep.path).send({});
+    assert.equal(res.status, 401, `${ep.method.toUpperCase()} ${ep.path} should return 401`);
+  }
+});
+
+test('4. POST /api/contact validates inputs and does not mask delivery errors as 200', async () => {
+  const badEmail = await request(app)
+    .post('/api/contact')
+    .send({ name: 'Test User', email: 'test@mailinator.com', message: 'Hello' });
+  assert.equal(badEmail.status, 400);
+
+  // With RESEND_API_KEY unset in test, should cleanly escape fields and return 502 (not ReferenceError or 200)
+  const validPayload = await request(app)
+    .post('/api/contact')
+    .send({
+      name: 'Amina Khan',
+      email: 'amina@example.com',
+      mobile: '+91 9876543210',
+      message: 'Want to volunteer for relief work.'
+    });
+  assert.equal(validPayload.status, 502);
+  assert.match(validPayload.body.error, /Unable to deliver contact application/);
+});
+
+test('5. POST /api/payment/verify rejects forged signatures and validates inputs', async () => {
+  const missingRes = await request(app)
+    .post('/api/payment/verify')
+    .send({ razorpay_order_id: 'order_123' });
+  assert.equal(missingRes.status, 400);
+
+  const forgedRes = await request(app)
+    .post('/api/payment/verify')
+    .send({
+      razorpay_order_id: 'order_123',
+      razorpay_payment_id: 'pay_123',
+      razorpay_signature: 'forged_signature_hex',
+      amount: 500
+    });
+  assert.equal(forgedRes.status, 400);
+  assert.equal(forgedRes.body.error, 'Invalid payment signature.');
+
+  // Valid HMAC signature format check against gateway reconciliation (fails when gateway unreachable/mocked)
+  const validSig = crypto
+    .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+    .update('order_123|pay_123')
+    .digest('hex');
+
+  const unverifiedGatewayRes = await request(app)
+    .post('/api/payment/verify')
+    .send({
+      razorpay_order_id: 'order_123',
+      razorpay_payment_id: 'pay_123',
+      razorpay_signature: validSig,
+      amount: 500
+    });
+  assert.ok([400, 500, 503].includes(unverifiedGatewayRes.status));
+});
+
+test('6. OTP endpoints reject invalid/disposable emails and missing payloads', async () => {
+  const badOtpEmail = await request(app)
+    .post('/api/auth/send-otp')
+    .send({ email: 'spam@yopmail.com' });
+  assert.equal(badOtpEmail.status, 400);
+
+  const missingVerify = await request(app)
+    .post('/api/auth/verify-otp')
+    .send({ email: 'user@example.com' });
+  assert.equal(missingVerify.status, 400);
+});
+
+test('7. Strengthened maskAccountNumber hides leading digits', () => {
+  assert.equal(maskAccountNumber('123456789012'), '****9012');
+  assert.equal(maskAccountNumber('1234'), '****');
+});
