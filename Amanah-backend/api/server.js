@@ -15,7 +15,8 @@ import { body, validationResult } from 'express-validator';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { Resend } from 'resend';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import MongoStore from 'rate-limit-mongo';
 // Keep your imports for internal files
 import adminAuth from '../middleware/adminAuth.js'; // Note: Must include .js extension
 import Ledger from '../models/Ledger.js';
@@ -358,43 +359,97 @@ const sendMailHelper = async ({ to, subject, html, text, replyTo, fromName = "Am
     return { success: false, error: resendErr.message };
   }
 };
-const authLimiter = rateLimit({
+const createMongoStore = (windowMs) => {
+  if (!process.env.MONGO_URI) return undefined;
+  return new MongoStore({
+    uri: process.env.MONGO_URI,
+    expireTimeMs: windowMs,
+    collectionName: 'expressRateRecords',
+    errorHandler: (err) => console.error('[RateLimit MongoStore Error]', err?.message || err)
+  });
+};
+
+const extractNormalizedEmail = (req, field = 'email') => {
+  const raw = req.body?.[field] ?? req.body?.email;
+  return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+};
+
+const createMongoLimiter = ({ prefix, windowMs, max, message, keyGenerator, skipSuccessfulRequests = false }) =>
+  rateLimit({
+    store: createMongoStore(windowMs),
+    windowMs,
+    max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skipSuccessfulRequests,
+    keyGenerator: keyGenerator || ((req) => `${prefix}:${ipKeyGenerator(req.ip)}`),
+    message
+  });
+
+const authIpLimiter = createMongoLimiter({
+  prefix: 'auth_ip',
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5, // Strict maximum 5 attempts per window
-  standardHeaders: true,
-  legacyHeaders: false,
+  max: 5,
+  skipSuccessfulRequests: true,
   message: { error: "Too many authentication attempts. Please try again in 15 minutes." }
 });
 
-const otpLimiter = rateLimit({
+const authEmailLimiter = createMongoLimiter({
+  prefix: 'auth_email',
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `auth_email:${extractNormalizedEmail(req) || ipKeyGenerator(req.ip)}`,
+  message: { error: "Too many authentication attempts for this account. Please try again in 15 minutes." }
+});
+
+const authLimiter = [authIpLimiter, authEmailLimiter];
+
+const otpIpLimiter = createMongoLimiter({
+  prefix: 'otp_ip',
   windowMs: 10 * 60 * 1000, // 10 minutes
   max: 5,
-  standardHeaders: true,
-  legacyHeaders: false,
   message: { error: "Too many OTP requests. Please wait 10 minutes." }
 });
 
-const contactLimiter = rateLimit({
+const otpEmailLimiter = createMongoLimiter({
+  prefix: 'otp_email',
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: 3,
+  keyGenerator: (req) => `otp_email:${extractNormalizedEmail(req) || ipKeyGenerator(req.ip)}`,
+  message: { error: "Too many OTP requests for this email. Please wait 10 minutes." }
+});
+
+const otpLimiter = [otpIpLimiter, otpEmailLimiter];
+
+const contactLimiter = createMongoLimiter({
+  prefix: 'contact_ip',
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 5,
-  standardHeaders: true,
-  legacyHeaders: false,
   message: { error: "Too many contact submissions. Please try again in an hour." }
 });
 
-const paymentLimiter = rateLimit({
+const paymentIpLimiter = createMongoLimiter({
+  prefix: 'payment_ip',
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 15,
-  standardHeaders: true,
-  legacyHeaders: false,
   message: { error: "Too many payment operations. Please try again in 15 minutes." }
 });
 
-const apiLimiter = rateLimit({
+const paymentEmailLimiter = createMongoLimiter({
+  prefix: 'payment_email',
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  keyGenerator: (req) => `payment_email:${extractNormalizedEmail(req, 'donorEmail') || ipKeyGenerator(req.ip)}`,
+  message: { error: "Too many payment operations for this email. Please try again in 15 minutes." }
+});
+
+const paymentLimiter = [paymentIpLimiter, paymentEmailLimiter];
+
+const apiLimiter = createMongoLimiter({
+  prefix: 'api_ip',
   windowMs: 15 * 60 * 1000,
   max: 100,
-  standardHeaders: true,
-  legacyHeaders: false,
   message: { error: "Rate limit exceeded. Please try again later." }
 });
 
@@ -1130,11 +1185,11 @@ app.post('/api/verify-bank', apiLimiter, [
 
 const secretTransferPath = process.env.SECRET_TRANSFER_PATH || '/api/admin/secure-aid-fund-transfer';
 
-const transferLimiter = rateLimit({
+const transferLimiter = createMongoLimiter({
+  prefix: 'transfer_user',
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
+  keyGenerator: (req) => `transfer_user:${req.user?.id || req.user?.email || ipKeyGenerator(req.ip)}`,
   message: { error: "Too many transfer attempts, please try again later." }
 });
 
@@ -1143,8 +1198,8 @@ app.get(secretTransferPath, adminAuth, (req, res) => {
 });
 
 app.post(secretTransferPath,
+  adminAuth, // Enforce strict server-side authentication before per-admin rate limiting
   transferLimiter,
-  adminAuth, // Enforce strict server-side authentication for fund transfers
   [
     body('email').isEmail().normalizeEmail(),
     body('transferData.accountNumber').isLength({ min: 9, max: 18 }).isNumeric(),

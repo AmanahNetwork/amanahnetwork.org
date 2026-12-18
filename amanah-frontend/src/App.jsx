@@ -7,6 +7,7 @@ import CookieConsent from './components/CookieConsent';
 // Features
 import PrivacyPolicy from './features/public/PrivacyPolicy';
 import Donate from './features/public/Donate';
+import PaymentSuccess from './features/public/PaymentSuccess';
 import RequestAid from './features/public/RequestAid';
 import Timeline from './features/public/Timeline';
 import Home from './features/public/Home';
@@ -75,6 +76,7 @@ function App() {
         {/* Public Routes */}
         <Route path="/privacy" element={<PrivacyPolicy />} />
         <Route path="/donate" element={<Donate />} />
+        <Route path="/payment-success" element={<PaymentSuccess />} />
         <Route path="/request-aid" element={<RequestAid />} />
         <Route path="/timeline" element={<Timeline />} />
         <Route path="/council" element={<Council />} />

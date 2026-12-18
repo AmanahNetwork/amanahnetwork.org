@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api';
 
 export default function Donate() {
+  const navigate = useNavigate();
   const [donorName, setDonorName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [donorEmail, setDonorEmail] = useState('');
@@ -129,7 +130,22 @@ export default function Donate() {
             projectTitle: "General Donation"
           });
           if (verifyRes.data.status === 'success') {
-            setMessage({ type: 'success', text: 'Payment successful and verified!' });
+            const receiptState = {
+              amount: donationAmount,
+              paymentId: response.razorpay_payment_id,
+              orderId: response.razorpay_order_id,
+              donorName: donorName.trim()
+            };
+            setDonorName('');
+            setMobileNumber('');
+            setDonorEmail('');
+            setOtp('');
+            setAmount('');
+            setAgreed(false);
+            setOtpSent(false);
+            setIsEmailVerified(false);
+            setMessage({ type: '', text: '' });
+            navigate('/payment-success', { state: receiptState, replace: true });
           } else {
             setMessage({ type: 'error', text: 'Payment verification failed.' });
           }
