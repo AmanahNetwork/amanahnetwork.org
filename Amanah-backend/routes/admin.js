@@ -2,19 +2,24 @@ import express from 'express';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { body, validationResult } from 'express-validator';
-import adminAuth from '../middleware/adminAuth.js';
+import adminAuth, {
+  enforceAdminIpAllowlist,
+  requireRole,
+  requireVaultStepUp
+} from '../middleware/adminAuth.js';
 import User from '../models/User.js';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import OtpVerification from '../models/OtpVerification.js';
 import Ledger from '../models/Ledger.js';
 import Donation from '../models/Donation.js';
 import AuditLog from '../models/AuditLog.js';
+import TreasuryReserve from '../models/TreasuryReserve.js';
 import { connectDB } from '../config/db.js';
-import { getSecureCookieOptions } from '../config/env.js';
+import { getSecureCookieOptions, getSystemAdminId } from '../config/env.js';
 import { recordAudit } from '../utils/auditLogger.js';
+import { auditChainHealthCheck } from '../utils/auditChainHealthCheck.js';
 import {
   escapeHtml,
-  escapeRegex,
   safeCompare,
   validateEmailAddress,
   validatePhoneNumber
@@ -23,6 +28,14 @@ import { apiLimiter, authLimiter, ledgerEmailLimiter } from '../middleware/rateL
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
 
 const router = express.Router();
+
+const ALLOWED_ACTION_TYPES = new Set(['RECEIVED', 'SPENT']);
+
+const parsePagination = (query, { defaultLimit = 50, maxLimit = 200 } = {}) => {
+  const page = Math.max(1, Number.parseInt(query?.page, 10) || 1);
+  const limit = Math.min(maxLimit, Math.max(1, Number.parseInt(query?.limit, 10) || defaultLimit));
+  return { page, limit, skip: (page - 1) * limit };
+};
 
 const buildLedgerQuery = ({ from, to, actionType }) => {
   const query = {};
@@ -35,67 +48,110 @@ const buildLedgerQuery = ({ from, to, actionType }) => {
     }
   }
   if (actionType && actionType !== 'ALL' && actionType !== 'undefined') {
-    query.actionType = { $regex: new RegExp(`^${escapeRegex(actionType)}$`, 'i') };
+    const normalized = String(actionType).trim().toUpperCase();
+    if (ALLOWED_ACTION_TYPES.has(normalized)) {
+      query.actionType = normalized;
+    } else {
+      query.actionType = '__INVALID__';
+    }
   }
   return query;
 };
 
-router.post('/api/admin/create-member', apiLimiter, adminAuth, async (req, res) => {
-  try {
-    await connectDB();
-    const { firstName, lastName, email, mobileNumber } = req.body;
-    if (!firstName || !lastName || !email) {
-      return res.status(400).json({ error: 'First Name, Last Name, and Email are required.' });
-    }
-    const emailCheck = validateEmailAddress(email);
-    if (!emailCheck.valid) {
-      return res.status(400).json({ error: emailCheck.error });
-    }
-    if (mobileNumber && String(mobileNumber).trim()) {
-      const phoneCheck = validatePhoneNumber(mobileNumber);
-      if (!phoneCheck.valid) {
-        return res.status(400).json({ error: phoneCheck.error });
+router.post(
+  '/api/admin/create-member',
+  apiLimiter,
+  enforceAdminIpAllowlist,
+  adminAuth,
+  requireRole('ADMIN'),
+  requireVaultStepUp,
+  async (req, res) => {
+    try {
+      await connectDB();
+      const { firstName, lastName, email, mobileNumber } = req.body;
+      if (!firstName || !lastName || !email) {
+        return res.status(400).json({ error: 'First Name, Last Name, and Email are required.' });
       }
+      const emailCheck = validateEmailAddress(email);
+      if (!emailCheck.valid) {
+        return res.status(400).json({ error: emailCheck.error });
+      }
+      if (mobileNumber && String(mobileNumber).trim()) {
+        const phoneCheck = validatePhoneNumber(mobileNumber);
+        if (!phoneCheck.valid) {
+          return res.status(400).json({ error: phoneCheck.error });
+        }
+      }
+
+      const baseUrl = (process.env.APP_URL || process.env.CLIENT_URL || '').trim().replace(/\/$/, '');
+      if (!baseUrl) {
+        return res.status(500).json({ error: 'Server Configuration Error: APP_URL or CLIENT_URL missing.' });
+      }
+
+      const cleanFirstName = String(firstName).trim();
+      const cleanLastName = String(lastName).trim();
+      const cleanEmail = emailCheck.email;
+      const verificationToken = crypto.randomBytes(32).toString('hex');
+
+      const newAdmin = new User({
+        firstName: cleanFirstName,
+        lastName: cleanLastName,
+        email: cleanEmail,
+        mobileNumber: mobileNumber ? String(mobileNumber).trim() : '',
+        role: 'ADMIN',
+        verificationToken,
+        isVerified: false
+      });
+      await newAdmin.save();
+
+      const verifyUrl = `${baseUrl}/api/verify/${verificationToken}`;
+      const mailRes = await sendMailHelper({
+        to: cleanEmail,
+        subject: 'Amanah Network Admin Invitation',
+        html: renderOfficialEmailHtml({
+          title: 'Admin Account Provisioned',
+          preheader: 'Complete your Amanah Network administrator onboarding.',
+          contentHtml: `<p>Hello ${escapeHtml(cleanFirstName)}, an admin account was provisioned for <strong>${escapeHtml(cleanEmail)}</strong>. Verify here: <a href="${escapeHtml(verifyUrl)}">${escapeHtml(verifyUrl)}</a></p>`
+        }),
+        text: `Verify your Amanah Network admin account: ${verifyUrl}`
+      });
+
+      await recordAudit({
+        req,
+        action: 'CREATE_MEMBER',
+        actorId: req.user?._id,
+        actorEmail: req.user?.email,
+        targetResource: cleanEmail,
+        status: 'SUCCESS',
+        details: { inviteSent: Boolean(mailRes?.success) }
+      });
+
+      return res.status(201).json({
+        message: mailRes?.success
+          ? 'Admin member provisioned. Invitation email sent for activation.'
+          : 'Admin member provisioned, but invitation email could not be delivered.',
+        inviteSent: Boolean(mailRes?.success)
+      });
+    } catch (error) {
+      console.error('Create Member Error:', error);
+      if (error?.code === 11000) {
+        return res.status(409).json({ error: 'An account with this email already exists.' });
+      }
+      return res.status(400).json({ error: 'Failed to create admin member.' });
     }
-
-    const cleanEmail = emailCheck.email;
-    const verificationToken = crypto.randomBytes(32).toString('hex');
-    const newAdmin = new User({
-      firstName: String(firstName).trim(),
-      lastName: String(lastName).trim(),
-      email: cleanEmail,
-      mobileNumber: mobileNumber ? String(mobileNumber).trim() : '',
-      role: 'ADMIN',
-      verificationToken,
-      isVerified: false
-    });
-    await newAdmin.save();
-
-    await recordAudit({
-      req,
-      action: 'CREATE_MEMBER',
-      actorId: req.user?._id,
-      actorEmail: req.user?.email,
-      targetResource: cleanEmail,
-      status: 'SUCCESS'
-    });
-
-    return res.status(201).json({
-      message: 'Admin member provisioned. Account requires verification onboarding before activation.'
-    });
-  } catch (error) {
-    console.error('Create Member Error:', error);
-    return res.status(400).json({ error: 'Failed to create admin member.' });
   }
-});
+);
 
 router.post(
   '/api/admin/enroll-agent',
   authLimiter,
+  enforceAdminIpAllowlist,
   adminAuth,
+  requireRole('ADMIN'),
+  requireVaultStepUp,
   [
     body('email').isEmail().normalizeEmail(),
-    body('name').trim().isLength({ max: 25 }).withMessage('Full Name cannot exceed 25 characters.').escape()
+    body('name').trim().isLength({ min: 1, max: 100 }).withMessage('Full Name must be between 1 and 100 characters.')
   ],
   async (req, res) => {
     const errors = validationResult(req);
@@ -103,14 +159,6 @@ router.post(
       return res.status(400).json({ error: errors.array()[0]?.msg || 'Validation error' });
     }
     const { name, email, password, kyc } = req.body || {};
-
-    if (name && String(name).trim().length > 25) {
-      return res.status(400).json({ error: 'Full Name cannot exceed 25 characters.' });
-    }
-
-    if (req.user?.role !== 'ADMIN') {
-      return res.status(403).json({ error: 'Unauthorized: Administrator session required.' });
-    }
 
     const emailCheck = validateEmailAddress(email);
     if (!emailCheck.valid) {
@@ -135,11 +183,12 @@ router.post(
       if (!otpRecord) {
         return res.status(401).json({ error: 'Email not verified via OTP' });
       }
+
       const newAgent = new AuthorizedAgent({
-        name,
+        name: String(name).trim(),
         email: cleanEmail,
         password,
-        kyc: kyc || {}
+        kyc: kyc && typeof kyc === 'object' ? kyc : {}
       });
 
       await newAgent.save();
@@ -148,6 +197,8 @@ router.post(
       await recordAudit({
         req,
         action: 'ENROLL_AGENT',
+        actorId: req.user?._id,
+        actorEmail: req.user?.email,
         targetResource: cleanEmail,
         status: 'SUCCESS'
       });
@@ -155,94 +206,161 @@ router.post(
       return res.status(201).json({ message: 'Agent enrolled successfully.' });
     } catch (error) {
       console.error('Enrollment Error:', error);
-      if (error.code === 11000) {
-        return res.status(400).json({ error: 'Enrollment failed. Email already exists in the system.' });
+      if (error?.code === 11000) {
+        return res.status(409).json({ error: 'Enrollment failed. Email already exists in the system.' });
       }
-      return res.status(400).json({ error: 'Enrollment failed: ' + error.message });
+      return res.status(400).json({ error: 'Enrollment failed.' });
     }
   }
 );
 
-router.post('/api/admin/verify-vault', authLimiter, async (req, res) => {
-  const { key } = req.body;
+router.post('/api/admin/verify-vault', authLimiter, enforceAdminIpAllowlist, async (req, res) => {
+  const { key } = req.body || {};
   const adminKey = (process.env.ADMIN_KEY || '').trim();
-  const inputKey = (key || '').trim();
+  const inputKey = typeof key === 'string' ? key.trim() : '';
+
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_STATIC_ADMIN_KEY !== 'true') {
+    await recordAudit({ req, action: 'VAULT_UNLOCKED', status: 'BLOCKED', details: { reason: 'Static key disabled' } });
+    return res.status(403).json({ error: 'Static vault key unlock is disabled. Use TOTP/WebAuthn step-up.' });
+  }
+
   if (adminKey && inputKey && safeCompare(inputKey, adminKey)) {
     const jwtSecret = process.env.JWT_SECRET;
     if (!jwtSecret) {
       return res.status(500).json({ error: 'Server Configuration Error: JWT_SECRET missing' });
     }
-    const systemAdminId = process.env.SYSTEM_ADMIN_ID || 'system_master_admin';
+    const systemAdminId = getSystemAdminId();
+    const stepUpMs = 10 * 60 * 1000;
+    const stepUpExp = Math.floor((Date.now() + stepUpMs) / 1000);
+
     const token = jwt.sign(
-      { id: systemAdminId, role: 'ADMIN', vaultUnlocked: true },
+      { id: systemAdminId, role: 'ADMIN', vaultUnlocked: true, stepUpExp },
       jwtSecret,
       { expiresIn: '1h' }
     );
+    const stepUpToken = jwt.sign(
+      { sub: String(systemAdminId), purpose: 'vault_step_up' },
+      jwtSecret,
+      { expiresIn: '10m' }
+    );
+
     res.cookie('token', token, getSecureCookieOptions(3600000));
+    res.cookie('stepUpToken', stepUpToken, getSecureCookieOptions(stepUpMs));
     await recordAudit({ req, action: 'VAULT_UNLOCKED', actorId: systemAdminId, status: 'SUCCESS' });
-    return res.status(200).json({ unlocked: true });
+    return res.status(200).json({ unlocked: true, stepUpExp });
   }
   await recordAudit({ req, action: 'VAULT_UNLOCKED', status: 'FAILED' });
   return res.status(403).json({ error: 'Invalid Governance Key' });
 });
 
-router.get('/api/admin/check-access', adminAuth, (req, res) => {
+router.get('/api/admin/check-access', enforceAdminIpAllowlist, adminAuth, (req, res) => {
   res.status(200).json({ authorized: true, user: { id: req.user?._id, role: req.user?.role } });
 });
 
-router.get('/api/admin/ledger', adminAuth, async (req, res) => {
-  try {
-    await connectDB();
-    const query = buildLedgerQuery(req.query);
-    const ledgerEntries = await Ledger.find(query).sort({ timestamp: -1 });
-    return res.status(200).json(ledgerEntries);
-  } catch (error) {
-    console.error('CRITICAL_LEDGER_ERROR:', error);
-    return res.status(500).json({ message: 'Error fetching ledger', error: error.message });
+router.get(
+  '/api/admin/reserve',
+  enforceAdminIpAllowlist,
+  adminAuth,
+  requireRole('ADMIN'),
+  requireVaultStepUp,
+  async (req, res) => {
+    try {
+      await connectDB();
+      const reserve = await TreasuryReserve.findById('MAIN_INR').lean();
+      return res.status(200).json({
+        id: 'MAIN_INR',
+        currency: reserve?.currency || 'INR',
+        balance: reserve?.balance ?? 0,
+        updatedAt: reserve?.updatedAt || null
+      });
+    } catch (error) {
+      console.error('Reserve Fetch Error:', error);
+      return res.status(500).json({ error: 'Failed to load treasury reserve.' });
+    }
   }
-});
+);
 
-router.post('/api/admin/send-ledger-email', ledgerEmailLimiter, adminAuth, async (req, res) => {
-  const { recipientEmail, from, to, actionType } = req.body;
-  const emailCheck = validateEmailAddress(recipientEmail);
-  if (!emailCheck.valid) {
-    return res.status(400).json({ error: emailCheck.error });
+router.get(
+  '/api/admin/ledger',
+  enforceAdminIpAllowlist,
+  adminAuth,
+  requireRole('ADMIN'),
+  requireVaultStepUp,
+  async (req, res) => {
+    try {
+      await connectDB();
+      const query = buildLedgerQuery(req.query);
+      const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 200 });
+
+      const [items, total] = await Promise.all([
+        Ledger.find(query).sort({ timestamp: -1 }).skip(skip).limit(limit).lean(),
+        Ledger.countDocuments(query)
+      ]);
+
+      return res.status(200).json({
+        items,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / limit))
+        }
+      });
+    } catch (error) {
+      console.error('CRITICAL_LEDGER_ERROR:', error);
+      return res.status(500).json({ error: 'Error fetching ledger.' });
+    }
   }
+);
 
-  try {
-    await connectDB();
-    const query = buildLedgerQuery({ from, to, actionType });
+router.post(
+  '/api/admin/send-ledger-email',
+  ledgerEmailLimiter,
+  enforceAdminIpAllowlist,
+  adminAuth,
+  requireRole('ADMIN'),
+  requireVaultStepUp,
+  async (req, res) => {
+    const { recipientEmail, from, to, actionType } = req.body || {};
+    const emailCheck = validateEmailAddress(recipientEmail);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ error: emailCheck.error });
+    }
 
-    const [totalsAgg, ledgerEntries] = await Promise.all([
-      Ledger.aggregate([
-        { $match: query },
-        { $group: { _id: '$actionType', total: { $sum: '$amount' } } }
-      ]),
-      Ledger.find(query).sort({ timestamp: -1 }).limit(500)
-    ]);
+    try {
+      await connectDB();
+      const query = buildLedgerQuery({ from, to, actionType });
 
-    const totalsMap = Object.fromEntries(totalsAgg.map((t) => [t._id, t.total]));
-    const totalReceived = totalsMap.RECEIVED || 0;
-    const totalSpent = totalsMap.SPENT || 0;
+      const [totalsAgg, ledgerEntries] = await Promise.all([
+        Ledger.aggregate([
+          { $match: query },
+          { $group: { _id: '$actionType', total: { $sum: '$amount' } } }
+        ]),
+        Ledger.find(query).sort({ timestamp: -1 }).limit(500).lean()
+      ]);
 
-    const rows = ledgerEntries
-      .map(
-        (e) => `
+      const totalsMap = Object.fromEntries(totalsAgg.map((t) => [t._id, t.total]));
+      const totalReceived = totalsMap.RECEIVED || 0;
+      const totalSpent = totalsMap.SPENT || 0;
+
+      const rows = ledgerEntries
+        .map(
+          (e) => `
       <tr>
         <td style="padding: 8px; border: 1px solid #ddd;">${new Date(e.timestamp).toLocaleString('en-IN')}</td>
-        <td style="padding: 8px; border: 1px solid #ddd; font-weight: bold; color: ${e.actionType === 'RECEIVED' ? '#2e7d32' : '#c62828'};">${e.actionType}</td>
+        <td style="padding: 8px; border: 1px solid #ddd; font-weight: bold; color: ${e.actionType === 'RECEIVED' ? '#2e7d32' : '#c62828'};">${escapeHtml(String(e.actionType))}</td>
         <td style="padding: 8px; border: 1px solid #ddd;">${escapeHtml(e.target)}</td>
-        <td style="padding: 8px; border: 1px solid #ddd;">₹${e.amount.toLocaleString()}</td>
+        <td style="padding: 8px; border: 1px solid #ddd;">₹${Number(e.amount).toLocaleString('en-IN')}</td>
         <td style="padding: 8px; border: 1px solid #ddd; font-family: monospace; font-size: 11px;">${escapeHtml(e.transactionId)}</td>
       </tr>
     `
-      )
-      .join('');
+        )
+        .join('');
 
-    const reportHtml = renderOfficialEmailHtml({
-      title: `Amanah Audit Ledger Report (${new Date().toLocaleDateString('en-IN')})`,
-      preheader: `Official Amanah Network cryptographic audit report. Total entries: ${ledgerEntries.length}.`,
-      contentHtml: `
+      const reportHtml = renderOfficialEmailHtml({
+        title: `Amanah Audit Ledger Report (${new Date().toLocaleDateString('en-IN')})`,
+        preheader: `Official Amanah Network cryptographic audit report. Total entries: ${ledgerEntries.length}.`,
+        contentHtml: `
         <h2 style="color: #284D3D; margin-top: 0; font-size: 20px;">Cryptographic Audit Ledger Report</h2>
         <p style="margin: 4px 0 16px; color: #64748b; font-size: 13px;">Generated on ${new Date().toLocaleString('en-IN')} &bull; Total entries: <strong>${ledgerEntries.length}</strong></p>
 
@@ -280,68 +398,112 @@ router.post('/api/admin/send-ledger-email', ledgerEmailLimiter, adminAuth, async
           </table>
         </div>
       `,
-      footerNote: 'Amanah Governance System &bull; Cryptographically Verified Ledger'
-    });
+        footerNote: 'Amanah Governance System &bull; Cryptographically Verified Ledger'
+      });
 
-    const mailRes = await sendMailHelper({
-      to: emailCheck.email,
-      subject: `Amanah Audit Ledger Report (${new Date().toLocaleDateString('en-IN')})`,
-      fromName: 'Amanah Governance',
-      html: reportHtml,
-      text: `Amanah Audit Ledger Report generated on ${new Date().toLocaleDateString('en-IN')}.\nTotal records: ${ledgerEntries.length}\nTotal Received: INR ${totalReceived}\nTotal Disbursed: INR ${totalSpent}\nCurrent Reserve: INR ${totalReceived - totalSpent}.`
-    });
+      const mailRes = await sendMailHelper({
+        to: emailCheck.email,
+        subject: `Amanah Audit Ledger Report (${new Date().toLocaleDateString('en-IN')})`,
+        fromName: 'Amanah Governance',
+        html: reportHtml,
+        text: `Amanah Audit Ledger Report generated on ${new Date().toLocaleDateString('en-IN')}.\nTotal records: ${ledgerEntries.length}\nTotal Received: INR ${totalReceived}\nTotal Disbursed: INR ${totalSpent}\nCurrent Reserve: INR ${totalReceived - totalSpent}.`
+      });
 
-    if (!mailRes.success) {
-      return res.status(502).json({ error: mailRes.error || 'Failed to send ledger email via Resend.' });
+      if (!mailRes.success) {
+        return res.status(502).json({ error: mailRes.error || 'Failed to send ledger email via Resend.' });
+      }
+
+      return res.status(200).json({ message: `Ledger report sent successfully to ${emailCheck.email}` });
+    } catch (error) {
+      console.error('Send Ledger Email Error:', error);
+      return res.status(500).json({ error: 'Failed to send ledger email.' });
     }
-
-    return res.status(200).json({ message: `Ledger report sent successfully to ${emailCheck.email}` });
-  } catch (error) {
-    console.error('Send Ledger Email Error:', error);
-    return res.status(500).json({ error: error.message || 'Failed to send ledger email.' });
   }
-});
+);
 
-router.get('/api/donations', adminAuth, async (req, res) => {
-  try {
-    await connectDB();
-    const donations = await Donation.find().select('-__v');
-    return res.status(200).json(donations);
-  } catch {
-    return res.status(500).json({ error: 'Failed to fetch donations.' });
+router.get(
+  '/api/donations',
+  enforceAdminIpAllowlist,
+  adminAuth,
+  requireRole('ADMIN'),
+  requireVaultStepUp,
+  async (req, res) => {
+    try {
+      await connectDB();
+      const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 200 });
+
+      const [items, total] = await Promise.all([
+        Donation.find().sort({ createdAt: -1 }).skip(skip).limit(limit).select('-__v').lean(),
+        Donation.countDocuments()
+      ]);
+
+      return res.status(200).json({
+        items,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / limit))
+        }
+      });
+    } catch {
+      return res.status(500).json({ error: 'Failed to fetch donations.' });
+    }
   }
-});
+);
 
-router.get('/api/admin/analytics', adminAuth, async (req, res) => {
-  try {
-    await connectDB();
-    const totalsAgg = await Ledger.aggregate([
-      { $group: { _id: '$actionType', total: { $sum: '$amount' } } }
-    ]);
-    const totalsMap = Object.fromEntries(totalsAgg.map((t) => [t._id, t.total]));
-    const received = totalsMap.RECEIVED || 0;
-    const spent = totalsMap.SPENT || 0;
+router.get(
+  '/api/admin/analytics',
+  enforceAdminIpAllowlist,
+  adminAuth,
+  requireRole('ADMIN'),
+  async (req, res) => {
+    try {
+      await connectDB();
+      const totalsAgg = await Ledger.aggregate([
+        { $group: { _id: '$actionType', total: { $sum: '$amount' } } }
+      ]);
+      const totalsMap = Object.fromEntries(totalsAgg.map((t) => [t._id, t.total]));
+      const received = totalsMap.RECEIVED || 0;
+      const spent = totalsMap.SPENT || 0;
 
-    return res.json({
-      totalDonated: received,
-      totalSpent: spent,
-      balance: received - spent
-    });
-  } catch (error) {
-    console.error('Analytics Route Error:', error);
-    return res.status(500).json({ error: 'Failed to load analytics data' });
+      return res.json({
+        totalDonated: received,
+        totalSpent: spent,
+        balance: received - spent
+      });
+    } catch (error) {
+      console.error('Analytics Route Error:', error);
+      return res.status(500).json({ error: 'Failed to load analytics data' });
+    }
   }
-});
+);
 
-router.get('/api/admin/audit-logs', adminAuth, async (req, res) => {
-  try {
-    await connectDB();
-    const logs = await AuditLog.find().sort({ createdAt: -1 }).limit(100).select('-__v');
-    return res.status(200).json(logs);
-  } catch (error) {
-    console.error('Audit Logs Retrieval Error:', error);
-    return res.status(500).json({ error: 'Failed to retrieve audit trail.' });
+router.get(
+  '/api/admin/audit-chain/health',
+  enforceAdminIpAllowlist,
+  adminAuth,
+  requireRole('ADMIN'),
+  requireVaultStepUp,
+  async (req, res) => {
+    try {
+      await connectDB();
+      const allowSequenceGaps = req.query.allowSequenceGaps === 'true';
+      const result = await auditChainHealthCheck({ allowSequenceGaps });
+
+      return res.status(result.valid ? 200 : 409).json({
+        ok: result.valid,
+        checkedCount: result.checkedCount,
+        allowSequenceGaps,
+        errors: result.errors
+      });
+    } catch (err) {
+      console.error('[Admin] Audit chain health check failed:', err);
+      return res.status(500).json({
+        ok: false,
+        error: 'Failed to verify audit chain integrity.'
+      });
+    }
   }
-});
-
+);
 export default router;

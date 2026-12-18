@@ -22,10 +22,46 @@ import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService
 
 const router = express.Router();
 
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCK_DURATION_MS = 15 * 60 * 1000;
+
+async function handleFailedLogin(account) {
+  account.failedLoginAttempts = (account.failedLoginAttempts || 0) + 1;
+  if (account.failedLoginAttempts >= MAX_FAILED_ATTEMPTS) {
+    account.lockUntil = new Date(Date.now() + LOCK_DURATION_MS);
+  }
+  await account.save();
+}
+
+async function clearLoginLock(account) {
+  if (account.failedLoginAttempts || account.lockUntil) {
+    account.failedLoginAttempts = 0;
+    account.lockUntil = null;
+    await account.save();
+  }
+}
+
+function getRemainingLockMinutes(lockUntil) {
+  const remainingMs = new Date(lockUntil).getTime() - Date.now();
+  return remainingMs > 0 ? Math.ceil(remainingMs / 60000) : 0;
+}
+
+function getSafeClientUrl() {
+  const raw = (process.env.CLIENT_URL || '').trim().replace(/\/$/, '');
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
 router.post('/api/auth/login', authLimiter, botProtection, async (req, res) => {
   try {
     await connectDB();
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
 
     if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
       return res.status(400).json({ error: 'Email and password are required strings.' });
@@ -37,13 +73,47 @@ router.post('/api/auth/login', authLimiter, botProtection, async (req, res) => {
       return res.status(500).json({ error: 'Server Configuration Error: JWT_SECRET missing' });
     }
 
-    // 1. Check AuthorizedAgent collection
     const agent = await AuthorizedAgent.findOne({ email: cleanEmail }).select('+password');
     if (agent) {
+      if (agent.lockUntil && new Date(agent.lockUntil).getTime() > Date.now()) {
+        const mins = getRemainingLockMinutes(agent.lockUntil);
+        await recordAudit({
+          req,
+          action: 'LOGIN_LOCKED',
+          actorId: agent._id,
+          actorEmail: agent.email,
+          actorRole: 'AGENT',
+          status: 'BLOCKED',
+          details: { remainingMinutes: mins }
+        });
+        return res.status(429).json({
+          error: `Account temporarily locked. Try again in ${mins} minute(s).`
+        });
+      }
+
+      if (!agent.isVerified) {
+        await recordAudit({
+          req,
+          action: 'LOGIN_FAILED',
+          actorId: agent._id,
+          actorEmail: agent.email,
+          actorRole: 'AGENT',
+          status: 'BLOCKED',
+          details: { reason: 'Unverified agent account' }
+        });
+        return res.status(403).json({ error: 'Agent account is pending verification.' });
+      }
+
       if (agent.password) {
         const isMatch = await bcrypt.compare(password, agent.password);
         if (isMatch) {
-          const token = jwt.sign({ id: agent._id, role: 'AGENT' }, jwtSecret, { expiresIn: '1h' });
+          await clearLoginLock(agent);
+
+          const token = jwt.sign(
+            { id: agent._id, role: 'AGENT', tv: agent.tokenVersion ?? 0 },
+            jwtSecret,
+            { expiresIn: '1h' }
+          );
           res.cookie('token', token, getSecureCookieOptions(3600000));
 
           await recordAudit({
@@ -61,26 +131,56 @@ router.post('/api/auth/login', authLimiter, botProtection, async (req, res) => {
           });
         }
       }
+
+      await handleFailedLogin(agent);
       await recordAudit({
         req,
         action: 'LOGIN_FAILED',
+        actorId: agent._id,
         actorEmail: cleanEmail,
         actorRole: 'AGENT',
         status: 'FAILED',
-        details: { reason: 'Invalid password credentials' }
+        details: {
+          reason: 'Invalid password credentials',
+          failedLoginAttempts: agent.failedLoginAttempts
+        }
       });
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
-    // 2. Check User collection (Admin / Standard User)
     const user = await User.findOne({ email: cleanEmail }).select('+password');
     if (user && user.isVerified) {
-      if (!user.password) {
-        return res.status(401).json({ error: 'Password login not enabled for this account. Please verify via OTP.' });
+      if (user.lockUntil && new Date(user.lockUntil).getTime() > Date.now()) {
+        const mins = getRemainingLockMinutes(user.lockUntil);
+        await recordAudit({
+          req,
+          action: 'LOGIN_LOCKED',
+          actorId: user._id,
+          actorEmail: user.email,
+          actorRole: user.role || 'USER',
+          status: 'BLOCKED',
+          details: { remainingMinutes: mins }
+        });
+        return res.status(429).json({
+          error: `Account temporarily locked. Try again in ${mins} minute(s).`
+        });
       }
+
+      if (!user.password) {
+        return res.status(401).json({
+          error: 'Password login not enabled for this account. Please verify via OTP.'
+        });
+      }
+
       const isMatch = await bcrypt.compare(password, user.password);
       if (isMatch) {
-        const token = jwt.sign({ id: user._id, role: user.role || 'USER' }, jwtSecret, { expiresIn: '1h' });
+        await clearLoginLock(user);
+
+        const token = jwt.sign(
+          { id: user._id, role: user.role || 'USER', tv: user.tokenVersion ?? 0 },
+          jwtSecret,
+          { expiresIn: '1h' }
+        );
         res.cookie('token', token, getSecureCookieOptions(3600000));
 
         await recordAudit({
@@ -94,16 +194,36 @@ router.post('/api/auth/login', authLimiter, botProtection, async (req, res) => {
 
         return res.status(200).json({
           message: 'Login Successful',
-          user: { id: user._id, name: `${user.firstName} ${user.lastName}`, email: user.email, role: user.role }
+          user: {
+            id: user._id,
+            name: `${user.firstName} ${user.lastName}`,
+            email: user.email,
+            role: user.role
+          }
         });
       }
+
+      await handleFailedLogin(user);
+      await recordAudit({
+        req,
+        action: 'LOGIN_FAILED',
+        actorId: user._id,
+        actorEmail: cleanEmail,
+        actorRole: user.role || 'USER',
+        status: 'FAILED',
+        details: {
+          reason: 'Invalid password credentials',
+          failedLoginAttempts: user.failedLoginAttempts
+        }
+      });
+      return res.status(401).json({ error: 'Invalid credentials' });
     }
 
     await recordAudit({
       req,
       action: 'LOGIN_FAILED',
       actorEmail: cleanEmail,
-      actorRole: user?.role || 'USER',
+      actorRole: 'USER',
       status: 'FAILED',
       details: { reason: 'Invalid credentials or unverified account' }
     });
@@ -121,26 +241,41 @@ router.post('/api/auth/logout', async (req, res) => {
   res.status(200).json({ message: 'Logged out successfully' });
 });
 
-// Self-service GDPR Data Deletion (requires authenticated user session)
 router.post('/api/user/delete-data', userAuth, async (req, res) => {
   try {
     await connectDB();
     const userId = req.user?._id;
     if (!userId) {
-      return res.status(401).json({ error: 'Unauthorized: Valid user session required for data deletion.' });
+      return res
+        .status(401)
+        .json({ error: 'Unauthorized: Valid user session required for data deletion.' });
     }
 
-    const user = await User.findById(userId);
-    if (!user) {
+    const anonymizedEmail = `deleted_${Date.now()}_${crypto.randomBytes(4).toString('hex')}@anonymized.amanah`;
+    const updated = await User.findByIdAndUpdate(
+      userId,
+      {
+        $set: {
+          firstName: 'Anonymized',
+          lastName: 'User',
+          email: anonymizedEmail,
+          mobileNumber: '',
+          isVerified: false,
+          failedLoginAttempts: 0,
+          lockUntil: null
+        },
+        $inc: { tokenVersion: 1 },
+        $unset: {
+          password: '',
+          verificationToken: ''
+        }
+      },
+      { new: true }
+    );
+
+    if (!updated) {
       return res.status(404).json({ error: 'User account not found.' });
     }
-
-    user.firstName = 'Anonymized';
-    user.lastName = 'User';
-    user.email = `deleted_${Date.now()}_${crypto.randomBytes(4).toString('hex')}@anonymized.amanah`;
-    user.mobileNumber = '';
-    user.isVerified = false;
-    await user.save();
 
     await recordAudit({
       req,
@@ -152,7 +287,8 @@ router.post('/api/user/delete-data', userAuth, async (req, res) => {
     const { maxAge, ...clearOptions } = getSecureCookieOptions(0);
     res.clearCookie('token', clearOptions);
     return res.status(200).json({
-      message: 'Personal identifying information has been successfully removed in compliance with privacy policies.'
+      message:
+        'Personal identifying information has been successfully removed in compliance with privacy policies.'
     });
   } catch (error) {
     console.error('Data Deletion Error:', error);
@@ -163,7 +299,7 @@ router.post('/api/user/delete-data', userAuth, async (req, res) => {
 router.post('/api/register', authLimiter, botProtection, async (req, res) => {
   try {
     await connectDB();
-    const { firstName, lastName, email, mobileNumber, role } = req.body;
+    const { firstName, lastName, email, mobileNumber, role } = req.body || {};
 
     if (!email || !firstName || !lastName || typeof email !== 'string') {
       return res.status(400).json({ error: 'First Name, Last Name, and Email are required strings.' });
@@ -182,18 +318,19 @@ router.post('/api/register', authLimiter, botProtection, async (req, res) => {
     }
 
     const cleanEmail = emailCheck.email;
-    const otpRecord = await OtpVerification.findOne({
+
+    const existingUser = await User.findOne({ email: cleanEmail });
+    if (existingUser) {
+      return res.status(409).json({ error: 'An account with this email address already exists.' });
+    }
+
+    const otpRecord = await OtpVerification.findOneAndDelete({
       email: cleanEmail,
       verified: true,
       expiresAt: { $gt: new Date() }
     });
     if (!otpRecord) {
       return res.status(400).json({ error: 'Email address has not been verified via OTP.' });
-    }
-
-    const existingUser = await User.findOne({ email: cleanEmail });
-    if (existingUser) {
-      return res.status(400).json({ error: 'An account with this email address already exists.' });
     }
 
     const allowedRole = ['DONOR', 'BENEFICIARY'].includes(role) ? role : 'DONOR';
@@ -208,7 +345,6 @@ router.post('/api/register', authLimiter, botProtection, async (req, res) => {
       isVerified: true
     });
     await newUser.save();
-    await OtpVerification.deleteOne({ email: cleanEmail });
 
     try {
       const safeFirstName = escapeHtml(String(firstName).trim());
@@ -240,7 +376,10 @@ router.post('/api/register', authLimiter, botProtection, async (req, res) => {
     return res.status(201).json({ message: 'Registration successful! Account created.' });
   } catch (error) {
     console.error('Registration error:', error);
-    return res.status(400).json({ error: error.message || 'Registration failed' });
+    if (error?.code === 11000) {
+      return res.status(409).json({ error: 'An account with this email address already exists.' });
+    }
+    return res.status(400).json({ error: 'Registration failed' });
   }
 });
 
@@ -248,12 +387,12 @@ router.get('/api/verify/:token', async (req, res) => {
   try {
     await connectDB();
     const token = String(req.params.token || '').trim();
-    if (!token) {
+    if (!token || !/^[a-f0-9]{64}$/i.test(token)) {
       return res.status(400).send('Invalid or expired token.');
     }
     const user = await User.findOneAndUpdate(
       { verificationToken: token },
-      { isVerified: true, verificationToken: undefined }
+      { $set: { isVerified: true }, $unset: { verificationToken: '' } }
     );
     if (!user) return res.status(400).send('Invalid or expired token.');
     return res.send('<h1>Account Verified!</h1>');
@@ -264,7 +403,7 @@ router.get('/api/verify/:token', async (req, res) => {
 });
 
 router.post('/api/auth/send-otp', otpLimiter, botProtection, async (req, res) => {
-  const { email } = req.body;
+  const { email } = req.body || {};
   const emailCheck = validateEmailAddress(email);
   if (!emailCheck.valid) {
     return res.status(400).json({ error: emailCheck.error });
@@ -339,7 +478,7 @@ router.post('/api/auth/send-otp', otpLimiter, botProtection, async (req, res) =>
 });
 
 router.post('/api/auth/verify-otp', authLimiter, botProtection, async (req, res) => {
-  const { email, otp } = req.body;
+  const { email, otp } = req.body || {};
   if (!email || !otp) return res.status(400).json({ error: 'Email and OTP are required' });
   const cleanEmail = String(email).toLowerCase().trim();
   const cleanOtp = String(otp).trim();
@@ -366,9 +505,8 @@ router.post('/api/auth/verify-otp', authLimiter, botProtection, async (req, res)
   }
 });
 
-// DigiLocker OAuth with CSRF state cookie validation
 router.get('/api/auth/digilocker', (req, res) => {
-  if (!process.env.DL_ID) {
+  if (!process.env.DL_ID || !process.env.DL_SECRET) {
     return res.status(503).json({ error: 'DigiLocker integration is not configured.' });
   }
   const state = crypto.randomBytes(24).toString('hex');
@@ -382,11 +520,15 @@ router.get('/api/auth/digilocker', (req, res) => {
 });
 
 router.get('/api/auth/digilocker/callback', async (req, res) => {
-  const clientUrl = (process.env.CLIENT_URL || '').trim();
+  const clientUrl = getSafeClientUrl();
   const { code, state } = req.query;
   const expectedState = req.cookies?.dl_oauth_state;
   const { maxAge, ...clearOptions } = getSecureCookieOptions(0);
   res.clearCookie('dl_oauth_state', clearOptions);
+
+  if (!clientUrl) {
+    return res.status(500).json({ error: 'Server Configuration Error: CLIENT_URL is invalid or missing.' });
+  }
 
   if (!code || !state || !expectedState || !safeCompare(String(state), String(expectedState))) {
     return res.redirect(`${clientUrl}/enrollment?kycSuccess=false`);
@@ -402,10 +544,13 @@ router.get('/api/auth/digilocker/callback', async (req, res) => {
     const profile = await axios.get('https://api.digitallocker.gov.in/user', {
       headers: { Authorization: `Bearer ${tokenRes.data.access_token}` }
     });
-    // Store verified KYC status in an HttpOnly cookie rather than leaking PII in redirect URL
     const jwtSecret = process.env.JWT_SECRET;
     if (jwtSecret && profile?.data?.name) {
-      const kycToken = jwt.sign({ kycVerified: true, name: profile.data.name }, jwtSecret, { expiresIn: '15m' });
+      const kycToken = jwt.sign(
+        { kycVerified: true, name: profile.data.name, jti: crypto.randomUUID() },
+        jwtSecret,
+        { expiresIn: '15m' }
+      );
       res.cookie('dl_kyc', kycToken, getSecureCookieOptions(15 * 60 * 1000));
     }
     return res.redirect(`${clientUrl}/enrollment?kycSuccess=true`);

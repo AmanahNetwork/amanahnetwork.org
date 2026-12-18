@@ -1,8 +1,10 @@
 import express from 'express';
+import crypto from 'crypto';
 import mongoose from 'mongoose';
 import { body, validationResult } from 'express-validator';
-import adminAuth from '../middleware/adminAuth.js';
+import adminAuth, { requirePermission } from '../middleware/adminAuth.js';
 import TransferAid from '../models/TransferAid.js';
+import TreasuryReserve from '../models/TreasuryReserve.js';
 import { connectDB } from '../config/db.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { escapeHtml, maskAccountNumber, validateEmailAddress } from '../utils/security.js';
@@ -18,7 +20,7 @@ export function createTransferRouter(secretTransferPath) {
 
   const router = express.Router();
 
-  router.get(secretTransferPath, adminAuth, (req, res) => {
+  router.get(secretTransferPath, adminAuth, requirePermission('TRANSFER'), (req, res) => {
     res.status(200).json({ message: 'Aid transfer gate operational. Use POST to execute fund transfers.' });
   });
 
@@ -26,13 +28,16 @@ export function createTransferRouter(secretTransferPath) {
     secretTransferPath,
     transferIpLimiter,
     adminAuth,
+    requirePermission('TRANSFER'),
     transferUserLimiter,
     [
-      body('email').isEmail().normalizeEmail(),
+      body('email').optional().isEmail().normalizeEmail(),
       body('transferData.email').optional().isEmail().normalizeEmail(),
       body('transferData.accountNumber').isLength({ min: 9, max: 18 }).isNumeric(),
-      body('transferData.ifscCode').isLength({ min: 11, max: 11 }).trim().escape(),
-      body('transferData.orgName').trim().notEmpty().escape(),
+      body('transferData.ifscCode').matches(/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/).withMessage('Invalid IFSC code format.'),
+      body('transferData.address').optional().trim().isLength({ max: 300 }),
+      body('transferData.ciaNumber').optional().trim().isLength({ max: 64 }),
+      body('transferData.orgName').trim().notEmpty().isLength({ max: 150 }).escape(),
       body('transferData.amount').isFloat({ gt: 0 }).toFloat()
     ],
     async (req, res) => {
@@ -41,8 +46,20 @@ export function createTransferRouter(secretTransferPath) {
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { email, transferData } = req.body;
-      if (transferData?.email) {
+      const rawKey = req.headers['idempotency-key'] || req.body?.idempotencyKey || '';
+      const idempotencyKey = String(rawKey).trim();
+      if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
+        return res.status(400).json({
+          error: 'A valid Idempotency-Key header (8-128 characters) is required.'
+        });
+      }
+
+      const { email, transferData } = req.body || {};
+      if (!transferData || typeof transferData !== 'object') {
+        return res.status(400).json({ error: 'transferData payload is required.' });
+      }
+
+      if (transferData.email) {
         const recipientCheck = validateEmailAddress(transferData.email);
         if (!recipientCheck.valid) {
           return res.status(400).json({ error: recipientCheck.error });
@@ -50,60 +67,163 @@ export function createTransferRouter(secretTransferPath) {
       }
 
       let session = null;
+      let transferDoc = null;
+      let normalizedAmount = 0;
+
       try {
         await connectDB();
 
-        // Bank Verification (Razorpay or dev-only mock)
-        const verification = await verifyBankAccountWithGateway({
-          accountNumber: transferData.accountNumber,
-          ifsc: transferData.ifscCode,
-          orgName: transferData.orgName
-        });
-        if (!verification.valid) {
-          return res.status(400).json({ error: 'Bank account verification failed. Please check details.' });
+        const normalizedOrgName = String(transferData.orgName).trim();
+        const normalizedAccount = String(transferData.accountNumber).trim();
+        const normalizedIfsc = String(transferData.ifscCode).trim().toUpperCase();
+        normalizedAmount = Number(transferData.amount);
+        const maskedAcc = maskAccountNumber(normalizedAccount);
+
+        // 1. Replay / in-flight check before bank verification or reserve mutation
+        const existing = await TransferAid.findOne({ idempotencyKey }).lean();
+        if (existing) {
+          if (existing.status === 'SETTLED') {
+            return res.status(200).json(
+              existing.responsePayload || {
+                message: 'Payment Successful',
+                replayed: true,
+                status: existing.status,
+                transactionId: existing._id,
+                accountNumber: maskedAcc
+              }
+            );
+          }
+          if (existing.status === 'FAILED') {
+            return res.status(409).json({
+              error: 'Previous transfer with this Idempotency-Key failed.',
+              status: existing.status,
+              transactionId: existing._id,
+              failureReason: existing.failureReason
+            });
+          }
+          return res.status(409).json({
+            error: 'A transfer with this Idempotency-Key is already in progress.',
+            status: existing.status,
+            transactionId: existing._id
+          });
+        }
+
+        // 2. Claim idempotency key FIRST (PENDING)
+        const payload = {
+          orgName: normalizedOrgName,
+          address: String(transferData.address || '').trim(),
+          ciaNumber: String(transferData.ciaNumber || '').trim(),
+          email: transferData.email ? String(transferData.email).toLowerCase().trim() : '',
+          amount: normalizedAmount,
+          accountNumber: normalizedAccount,
+          ifscCode: normalizedIfsc,
+          idempotencyKey,
+          status: 'PENDING',
+          senderEmail:
+            req.user?.email ||
+            email ||
+            (process.env.GOVERNANCE_EMAIL || 'governance@amanahnetwork.org').trim(),
+          authorizedAt: new Date()
+        };
+
+        if (req.user?.role === 'AGENT') {
+          payload.agentId = req.user._id;
         }
 
         try {
+          transferDoc = await TransferAid.create(payload);
+        } catch (err) {
+          if (err?.code === 11000) {
+            return res.status(409).json({
+              error: 'Duplicate Idempotency-Key: transfer is already being processed.'
+            });
+          }
+          throw err;
+        }
+
+        // 3. Bank verification
+        const verification = await verifyBankAccountWithGateway({
+          accountNumber: normalizedAccount,
+          ifsc: normalizedIfsc,
+          orgName: normalizedOrgName
+        });
+        if (!verification.valid) {
+          await TransferAid.updateOne(
+            { _id: transferDoc._id, status: 'PENDING' },
+            { $set: { status: 'FAILED', failureReason: 'BANK_VERIFICATION_FAILED' } }
+          );
+          return res.status(400).json({ error: 'Bank account verification failed. Please check details.' });
+        }
+
+        // 4. Atomic reserve debit + ledger entry inside a MongoDB transaction
+        try {
           session = await mongoose.startSession();
           session.startTransaction();
-        } catch {
-          session = null;
+        } catch (txErr) {
+          console.error('MongoDB transaction unavailable for aid transfer:', txErr?.message || txErr);
+          await TransferAid.updateOne(
+            { _id: transferDoc._id, status: 'PENDING' },
+            { $set: { status: 'FAILED', failureReason: 'TRANSACTION_UNAVAILABLE' } }
+          );
+          return res.status(503).json({
+            error: 'Transactional aid transfers are temporarily unavailable. Please try again later.'
+          });
         }
 
-        const newTransfer = new TransferAid({
-          ...transferData,
-          agentId: req.user?._id || new mongoose.Types.ObjectId(),
-          senderEmail: req.user?.email || email || process.env.GOVERNANCE_EMAIL || 'governance@amanahnetwork.org'
-        });
-
-        if (session) {
-          await newTransfer.save({ session });
-          await createLedgerEntry('SPENT', transferData.orgName, transferData.amount, newTransfer._id, session);
-          await session.commitTransaction();
-        } else {
-          await newTransfer.save();
-          await createLedgerEntry('SPENT', transferData.orgName, transferData.amount, newTransfer._id, null);
+        const reserved = await TreasuryReserve.findOneAndUpdate(
+          { _id: 'MAIN_INR', balance: { $gte: normalizedAmount } },
+          { $inc: { balance: -normalizedAmount } },
+          { new: true, session }
+        );
+        if (!reserved) {
+          await session.abortTransaction();
+          await TransferAid.updateOne(
+            { _id: transferDoc._id },
+            { $set: { status: 'FAILED', failureReason: 'INSUFFICIENT_RESERVE' } }
+          );
+          return res.status(409).json({ error: 'Insufficient available reserve for disbursement.' });
         }
+
+        await TransferAid.updateOne(
+          { _id: transferDoc._id },
+          { $set: { status: 'INITIATED' } },
+          { session }
+        );
+        await createLedgerEntry('SPENT', normalizedOrgName, normalizedAmount, transferDoc._id, session);
+        await session.commitTransaction();
+
+        const responsePayload = {
+          message: 'Payment Successful',
+          status: 'SETTLED',
+          transactionId: transferDoc._id,
+          accountNumber: maskedAcc,
+          remainingBalance: reserved.balance
+        };
+
+        await TransferAid.updateOne(
+          { _id: transferDoc._id },
+          { $set: { status: 'SETTLED', responsePayload } }
+        );
 
         await recordAudit({
           req,
           action: 'AID_TRANSFER',
           actorId: req.user?._id,
           actorEmail: req.user?.email,
-          targetResource: transferData.orgName,
+          targetResource: normalizedOrgName,
           status: 'SUCCESS',
           details: {
-            amount: transferData.amount,
-            orgName: transferData.orgName,
-            maskedAccount: maskAccountNumber(transferData.accountNumber)
+            amount: normalizedAmount,
+            orgName: normalizedOrgName,
+            maskedAccount: maskedAcc,
+            idempotencyKey
           }
         });
 
-        if (transferData.email) {
+        if (payload.email) {
           try {
-            const safeOrgName = escapeHtml(String(transferData.orgName));
-            const safeDisbursedAmount = Number(transferData.amount).toLocaleString('en-IN');
-            const maskedAcc = maskAccountNumber(transferData.accountNumber);
+            const safeOrgName = escapeHtml(normalizedOrgName);
+            const safeDisbursedAmount = normalizedAmount.toLocaleString('en-IN');
 
             const disburseHtml = renderOfficialEmailHtml({
               title: 'Aid Disbursement Confirmation',
@@ -116,32 +236,28 @@ export function createTransferRouter(secretTransferPath) {
                   <p style="margin: 0 0 8px;"><strong>Organization / Beneficiary:</strong> ${safeOrgName}</p>
                   <p style="margin: 0 0 8px;"><strong>Disbursed Amount:</strong> ₹${safeDisbursedAmount}</p>
                   <p style="margin: 0 0 8px;"><strong>Account Number:</strong> ${maskedAcc}</p>
-                  <p style="margin: 0;"><strong>Transaction ID:</strong> <code style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-family: monospace;">${newTransfer._id}</code></p>
+                  <p style="margin: 0;"><strong>Transaction ID:</strong> <code style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-family: monospace;">${transferDoc._id}</code></p>
                 </div>
                 <p style="font-size: 13px; color: #64748b;">
                   This transaction has been cryptographically signed and logged onto the immutable Amanah Governance Ledger.
                 </p>
               `,
-              footerNote: `Disbursement Confirmation &bull; Reference ID: ${newTransfer._id}`
+              footerNote: `Disbursement Confirmation &bull; Reference ID: ${transferDoc._id}`
             });
 
             await sendMailHelper({
-              to: transferData.email,
+              to: payload.email,
               subject: 'Donation Disbursement Confirmation - Amanah Network',
               fromName: 'Amanah Governance',
               html: disburseHtml,
-              text: `Hello ${transferData.orgName}, your donation of INR ${transferData.amount} has been successfully processed and sent to account ${maskedAcc}. Transaction ID: ${newTransfer._id}.`
+              text: `Hello ${normalizedOrgName}, your donation of INR ${normalizedAmount} has been successfully processed and sent to account ${maskedAcc}. Transaction ID: ${transferDoc._id}.`
             });
           } catch (mailErr) {
             console.error('Disbursement Mail Warning:', mailErr.message);
           }
         }
 
-        return res.status(200).json({
-          message: 'Payment Successful',
-          transactionId: newTransfer._id,
-          accountNumber: maskAccountNumber(transferData.accountNumber)
-        });
+        return res.status(200).json(responsePayload);
       } catch (error) {
         if (session) {
           try {
@@ -150,11 +266,53 @@ export function createTransferRouter(secretTransferPath) {
             // Ignore abort errors
           }
         }
+
+        // Only refund reserve if debit committed and payout gateway explicitly rejected
+        const isConfirmedRejection = Boolean(error?.isDefinitiveFailure);
+        if (transferDoc && isConfirmedRejection && normalizedAmount > 0) {
+          try {
+            await TreasuryReserve.findOneAndUpdate(
+              { _id: 'MAIN_INR' },
+              { $inc: { balance: normalizedAmount } }
+            );
+            await TransferAid.updateOne(
+              { _id: transferDoc._id },
+              { $set: { status: 'FAILED', failureReason: error?.message || 'PAYOUT_REJECTED' } }
+            );
+            return res.status(502).json({
+              error: 'Payout rejected by provider; reserve refunded.',
+              status: 'FAILED',
+              transactionId: transferDoc._id
+            });
+          } catch (refundErr) {
+            console.error('Reserve Refund Error:', refundErr);
+          }
+        }
+
+        if (transferDoc && error?.code !== 11000) {
+          const current = await TransferAid.findById(transferDoc._id).select('status').lean();
+          if (current?.status === 'INITIATED') {
+            return res.status(202).json({
+              ok: false,
+              status: 'INITIATED',
+              transactionId: transferDoc._id,
+              message: 'Payout status is pending confirmation. Retry with the same Idempotency-Key.'
+            });
+          }
+          if (current?.status === 'PENDING') {
+            await TransferAid.updateOne(
+              { _id: transferDoc._id },
+              { $set: { status: 'FAILED', failureReason: error?.message || 'TRANSFER_ABORTED' } }
+            );
+          }
+        }
+
         if (error.status === 503) {
           return res.status(503).json({ error: error.message });
         }
         console.error('Transfer Transaction Aborted:', error);
-        return res.status(500).json({ error: error.message });
+        const isProd = process.env.NODE_ENV === 'production';
+        return res.status(500).json({ error: isProd ? 'Transfer failed.' : error.message });
       } finally {
         if (session) session.endSession();
       }

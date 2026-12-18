@@ -2,45 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
 import { validateFileUpload } from '../utils/uploadSecurity.js';
-
-// Reusable constant-time compare test
-const safeCompare = (a, b) => {
-  if (typeof a !== 'string' || typeof b !== 'string') return false;
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-};
-
-// Reusable NoSQL sanitizer test
-const sanitizeNoSqlInPlace = (target) => {
-  if (!target || typeof target !== 'object') return;
-  for (const key of Object.keys(target)) {
-    if (key.startsWith('$') || key.includes('.')) {
-      delete target[key];
-    } else if (typeof target[key] === 'object' && target[key] !== null) {
-      sanitizeNoSqlInPlace(target[key]);
-    }
-  }
-};
-
-// Reusable HTML escape test
-const escapeHtml = (str) => {
-  if (typeof str !== 'string') return '';
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-};
-
-// Reusable account masking test
-const maskAccountNumber = (acc) => {
-  const str = String(acc || '').trim();
-  if (str.length <= 4) return '****';
-  return str.slice(0, 2) + '****' + str.slice(-4);
-};
+import {
+  escapeHtml,
+  maskAccountNumber,
+  safeCompare,
+  sanitizeNoSqlInPlace
+} from '../utils/security.js';
 
 test('1. File Upload Security - Rejects unapproved MIME types and extensions', () => {
   assert.throws(() => {
@@ -63,7 +30,7 @@ test('1. File Upload Security - Rejects unapproved MIME types and extensions', (
     validateFileUpload({
       originalname: 'large.pdf',
       mimetype: 'application/pdf',
-      size: 10 * 1024 * 1024 // 10MB > 5MB limit
+      size: 10 * 1024 * 1024
     });
   }, /exceeds maximum permitted size/);
 
@@ -89,8 +56,8 @@ test('2. NoSQL Injection Prevention - Strips operators ($gt, $ne, $where)', () =
   sanitizeNoSqlInPlace(payload);
 
   assert.equal(payload.username, 'admin');
-  assert.equal(payload.password.$ne, undefined);
-  assert.equal(payload.nested.$gt, undefined);
+  assert.equal(payload.password?.$ne, undefined);
+  assert.equal(payload.nested?.$gt, undefined);
   assert.equal(payload.nested.safeKey, 'cleanValue');
 });
 
@@ -111,9 +78,9 @@ test('4. HTML Content Escaping - Prevents Cross-Site Scripting (XSS) in Emails',
   assert.equal(clean.includes('&#039;single&#039;'), true);
 });
 
-test('5. PII Masking - Trims API responses to protect sensitive financial accounts', () => {
-  assert.equal(maskAccountNumber('123456789012'), '12****9012');
-  assert.equal(maskAccountNumber('987654321'), '98****4321');
+test('5. PII Masking - Hides leading digits on financial accounts', () => {
+  assert.equal(maskAccountNumber('123456789012'), '****9012');
+  assert.equal(maskAccountNumber('987654321'), '****4321');
   assert.equal(maskAccountNumber('123'), '****');
 });
 

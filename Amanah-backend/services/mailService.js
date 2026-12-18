@@ -138,11 +138,11 @@ export const sendDonationEmail = async (donorEmail, donorName, amount, paymentId
     footerNote: `Official Receipt &bull; Payment Reference: ${safePaymentId}`
   });
 
-  await sendMailHelper({
+  return sendMailHelper({
     to: donorEmail,
     subject: 'Donation Receipt - Amanah Network',
     fromName: 'Amanah Network',
     html: receiptHtml,
-    text: `Dear ${donorName}, Thank you for your contribution of INR ${amount}. Payment ID: ${paymentId}.`
+    text: `Dear ${donorName || 'Valued Donor'}, Thank you for your contribution of INR ${amount}. Payment ID: ${paymentId}.`
   });
 };

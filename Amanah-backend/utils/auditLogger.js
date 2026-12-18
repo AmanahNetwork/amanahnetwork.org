@@ -1,7 +1,27 @@
+import AuditCounter from '../models/AuditCounter.js';
 import AuditLog from '../models/AuditLog.js';
 
+const GENESIS_HASH = 'GENESIS_BLOCK';
+const COUNTER_ID = 'audit_log_seq';
+
+function canonicalize(value) {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === 'object') {
+    return Object.keys(value)
+      .sort()
+      .reduce((acc, k) => {
+        acc[k] = canonicalize(value[k]);
+        return acc;
+      }, {});
+  }
+  return value;
+}
+
 /**
- * Record a tamper-evident audit event
+ * Record a tamper-evident audit event with atomic MongoDB sequence allocation.
+ * Note: Under high serverless concurrency, strict hash-chain linearizability
+ * still requires a single-writer lock or conditional update on previousHash;
+ * AuditCounter prevents duplicate/colliding seq numbers across isolates.
  */
 export const recordAudit = async ({
   req,
@@ -13,33 +33,54 @@ export const recordAudit = async ({
   status = 'SUCCESS',
   details = {}
 }) => {
-  try {
-    const ipAddress = req ? (req.headers['x-forwarded-for'] || req.socket?.remoteAddress || req.ip || '') : '';
-    const userAgent = req ? (req.headers['user-agent'] || '') : '';
-    const resolvedActorId = actorId || req?.user?._id || null;
-    const resolvedActorEmail = actorEmail || req?.user?.email || null;
-    const resolvedRole = actorRole !== 'ANONYMOUS' ? actorRole : (req?.user?.role || 'ANONYMOUS');
+  const ipAddress = req
+    ? req.headers['x-forwarded-for'] || req.socket?.remoteAddress || req.ip || ''
+    : '';
+  const userAgent = req ? req.headers['user-agent'] || '' : '';
+  const resolvedActorId = actorId || req?.user?._id || null;
+  const resolvedActorEmail = actorEmail || req?.user?.email || null;
+  const resolvedRole =
+    actorRole !== 'ANONYMOUS' ? actorRole : req?.user?.role || 'ANONYMOUS';
+  const normalizedIp = String(ipAddress).split(',')[0].trim();
+  const normalizedUa = String(userAgent).slice(0, 255);
+  const safeDetails = canonicalize(details);
 
-    // Retrieve the latest audit log entry to establish the cryptographic chain
-    const lastEntry = await AuditLog.findOne().sort({ createdAt: -1 }).select('entryHash');
-    const previousHash = lastEntry ? lastEntry.entryHash : 'GENESIS_BLOCK';
+  try {
+    const counter = await AuditCounter.findOneAndUpdate(
+      { _id: COUNTER_ID },
+      { $inc: { seq: 1 } },
+      { upsert: true, new: true }
+    );
+
+    const seq = counter.seq;
+    const prevEntry =
+      seq > 1
+        ? await AuditLog.findOne({ seq: { $lt: seq } })
+          .sort({ seq: -1 })
+          .select('entryHash')
+          .lean()
+        : null;
+    const previousHash = prevEntry?.entryHash || GENESIS_HASH;
+    const timestamp = new Date();
 
     const logEntry = new AuditLog({
+      seq,
       action,
       actorId: resolvedActorId ? String(resolvedActorId) : null,
       actorEmail: resolvedActorEmail,
       actorRole: resolvedRole,
       targetResource,
-      ipAddress: String(ipAddress).split(',')[0].trim(),
-      userAgent: String(userAgent).slice(0, 255),
+      ipAddress: normalizedIp,
+      userAgent: normalizedUa,
       status,
-      details,
-      previousHash
+      details: safeDetails,
+      previousHash,
+      timestamp
     });
 
     await logEntry.save();
   } catch (err) {
     // Non-blocking: audit logging failures must never bring down primary transactions
-    console.error("[WARN] Failed to write audit log entry:", err.message);
+    console.error('[WARN] Failed to write audit log entry:', err.message);
   }
 };

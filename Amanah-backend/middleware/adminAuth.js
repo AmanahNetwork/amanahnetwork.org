@@ -2,8 +2,8 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import User from '../models/User.js';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
+import { getSystemAdminId } from '../config/env.js';
 
-// Constant-time string comparison to prevent timing attacks
 const safeCompare = (a, b) => {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   const bufA = Buffer.from(a);
@@ -12,87 +12,201 @@ const safeCompare = (a, b) => {
   return crypto.timingSafeEqual(bufA, bufB);
 };
 
+const extractClientIp = (req) => {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  return String(req.ip || req.socket?.remoteAddress || '').trim();
+};
+
+const verifyStepUpCookie = (req, jwtSecret, expectedSubjectId) => {
+  const stepUpToken = req.cookies?.stepUpToken;
+  if (!stepUpToken || !jwtSecret) return null;
+  try {
+    const claims = jwt.verify(stepUpToken, jwtSecret);
+    if (claims?.purpose !== 'vault_step_up') return null;
+    if (expectedSubjectId && String(claims.sub) !== String(expectedSubjectId)) return null;
+    return claims;
+  } catch {
+    return null;
+  }
+};
+
+export const enforceAdminIpAllowlist = (req, res, next) => {
+  const allowlist = (process.env.ADMIN_ALLOWED_IPS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!allowlist.length) return next();
+
+  const clientIp = extractClientIp(req);
+  if (!allowlist.includes(clientIp)) {
+    return res.status(403).json({ error: 'Admin access blocked from this IP.' });
+  }
+  return next();
+};
+
 export const adminAuth = async (req, res, next) => {
+  const jwtSecret = process.env.JWT_SECRET;
+  const systemAdminId = getSystemAdminId();
+
+  // Optional static governance key path (keep disabled/deprecated in favor of DB admin + step-up MFA)
   const useSecretKey = (
     req.headers['x-governance-key'] ||
-    req.headers['use-secret-key'] ||
     req.headers['x-admin-key'] ||
-    req.headers['admin-key'] ||
     ''
   ).trim();
-
-  // 1. Check for Master Governance Key with constant-time comparison
   const adminKey = (process.env.ADMIN_KEY || '').trim();
+
   if (adminKey && useSecretKey && safeCompare(useSecretKey, adminKey)) {
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_STATIC_ADMIN_KEY !== 'true') {
+      return res.status(403).json({ error: 'Static governance key authentication is disabled.' });
+    }
+    const allowlist = (process.env.ADMIN_ALLOWED_IPS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (allowlist.length && !allowlist.includes(extractClientIp(req))) {
+      return res.status(403).json({ error: 'Admin access blocked from this IP.' });
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
     req.user = {
-      _id: process.env.SYSTEM_ADMIN_ID,
+      _id: systemAdminId,
       role: 'ADMIN',
-      email: 'governance@amanahnetwork.org'
+      email: (process.env.GOVERNANCE_EMAIL || 'governance@amanahnetwork.org').trim(),
+      vaultUnlocked: true
+    };
+    req.authClaims = {
+      sub: String(systemAdminId),
+      role: 'ADMIN',
+      vaultUnlocked: true,
+      stepUpExp: nowSec + 600
     };
     return next();
   }
 
-  // 2. Extract JWT token from HttpOnly cookie or Authorization Bearer header
   let token = req.cookies?.token;
-  if (!token && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+  if (!token && req.headers.authorization?.startsWith('Bearer ')) {
     token = req.headers.authorization.split(' ')[1];
   }
-
   if (!token) {
-    return res.status(401).json({ error: "Access Denied. Authentication token required." });
+    return res.status(401).json({ error: 'Access Denied. Authentication token required.' });
   }
 
   try {
-    const jwtSecret = process.env.JWT_SECRET;
     if (!jwtSecret) {
-      return res.status(500).json({ error: "Server Configuration Error: JWT_SECRET missing" });
+      return res.status(500).json({ error: 'Server Configuration Error: JWT_SECRET missing' });
     }
 
     const decoded = jwt.verify(token, jwtSecret);
+    const nowSec = Math.floor(Date.now() / 1000);
 
-    // 2b. Handle Vault-Unlocked Master Governance Session
-    const systemAdminId = process.env.SYSTEM_ADMIN_ID || 'system_master_admin';
     if (decoded.vaultUnlocked && decoded.role === 'ADMIN' && decoded.id === systemAdminId) {
+      const stepUpCookie = verifyStepUpCookie(req, jwtSecret, systemAdminId);
+      const stepUpExp =
+        typeof decoded.stepUpExp === 'number'
+          ? decoded.stepUpExp
+          : stepUpCookie?.exp ?? (typeof decoded.exp === 'number' ? decoded.exp : nowSec + 300);
+
       req.user = {
         _id: systemAdminId,
         role: 'ADMIN',
-        email: process.env.GOVERNANCE_EMAIL || 'governance@amanahnetwork.org',
+        email: (process.env.GOVERNANCE_EMAIL || 'governance@amanahnetwork.org').trim(),
         vaultUnlocked: true
+      };
+      req.authClaims = {
+        ...decoded,
+        sub: String(systemAdminId),
+        role: 'ADMIN',
+        vaultUnlocked: true,
+        stepUpExp
       };
       return next();
     }
 
-    // 3. Handle AGENT role
     if (decoded.role === 'AGENT') {
       const agent = await AuthorizedAgent.findById(decoded.id).select('-password');
-      if (agent) {
-        req.user = {
-          _id: agent._id,
-          name: agent.name,
-          email: agent.email,
-          role: 'AGENT',
-          permissions: agent.permissions || ['TRANSFER']
+      if (!agent || !agent.isVerified) {
+        return res.status(403).json({ error: 'Access Denied. Verified agent account required.' });
+      }
+      if (agent.lockUntil && new Date(agent.lockUntil).getTime() > Date.now()) {
+        return res.status(423).json({ error: 'Agent account is temporarily locked.' });
+      }
+      if (typeof decoded.tv === 'number' && typeof agent.tokenVersion === 'number' && decoded.tv !== agent.tokenVersion) {
+        return res.status(401).json({ error: 'Session has been revoked.' });
+      }
+      req.user = {
+        _id: agent._id,
+        name: agent.name,
+        email: agent.email,
+        role: 'AGENT',
+        permissions: agent.permissions || []
+      };
+      req.authClaims = {
+        ...decoded,
+        sub: String(agent._id),
+        role: 'AGENT'
+      };
+      return next();
+    }
+
+    const user = await User.findById(decoded.id).select('-verificationToken -password');
+    if (user && user.isVerified) {
+      if (user.lockUntil && new Date(user.lockUntil).getTime() > Date.now()) {
+        return res.status(423).json({ error: 'Account is temporarily locked.' });
+      }
+      if (typeof decoded.tv === 'number' && typeof user.tokenVersion === 'number' && decoded.tv !== user.tokenVersion) {
+        return res.status(401).json({ error: 'Session has been revoked.' });
+      }
+      if (user.role === 'ADMIN') {
+        const stepUpCookie = verifyStepUpCookie(req, jwtSecret, user._id);
+        req.user = user;
+        req.authClaims = {
+          ...decoded,
+          sub: String(user._id),
+          role: 'ADMIN',
+          stepUpExp: typeof decoded.stepUpExp === 'number' ? decoded.stepUpExp : stepUpCookie?.exp
         };
         return next();
       }
-      return res.status(403).json({ error: "Access Denied. Agent account not found or inactive." });
+      return res.status(403).json({ error: 'Access Denied. Administrator role required.' });
     }
 
-    // 4. Handle ADMIN / USER roles
-    const user = await User.findById(decoded.id).select('-verificationToken -password');
-    if (user && user.isVerified) {
-      if (user.role === 'ADMIN') {
-        req.user = user;
-        return next();
-      }
-      return res.status(403).json({ error: "Access Denied. Administrator role required." });
-    }
-
-    return res.status(403).json({ error: "Access Denied. Insufficient permissions or unverified account." });
+    return res.status(403).json({ error: 'Access Denied. Insufficient permissions.' });
   } catch (err) {
-    console.error("Auth Middleware JWT Verification Error:", err.message);
-    return res.status(401).json({ error: "Invalid or expired session token." });
+    console.error('Auth Middleware JWT Verification Error:', err.message);
+    return res.status(401).json({ error: 'Invalid or expired session token.' });
   }
+};
+
+export const requireVaultStepUp = (req, res, next) => {
+  const auth = req.authClaims;
+  if (!auth || auth.role !== 'ADMIN') {
+    return res.status(403).json({ error: 'Administrator role required.' });
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!auth.stepUpExp || auth.stepUpExp < nowSec) {
+    return res.status(428).json({ error: 'Step-up MFA verification required.' });
+  }
+  return next();
+};
+
+export const requireRole = (...roles) => (req, res, next) => {
+  if (!req.user || !roles.includes(req.user.role)) {
+    return res.status(403).json({ error: 'Access Denied. Insufficient role privileges.' });
+  }
+  return next();
+};
+
+export const requirePermission = (permission) => (req, res, next) => {
+  if (req.user?.role === 'ADMIN') return next();
+  const perms = Array.isArray(req.user?.permissions) ? req.user.permissions : [];
+  if (!perms.includes(permission)) {
+    return res.status(403).json({ error: `Access Denied. Missing ${permission} permission.` });
+  }
+  return next();
 };
 
 export default adminAuth;

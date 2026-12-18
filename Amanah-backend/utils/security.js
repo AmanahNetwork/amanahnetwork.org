@@ -1,89 +1,122 @@
 import crypto from 'crypto';
-import { getOtpSecret } from '../config/env.js';
 
-export const safeCompare = (a, b) => {
+const DISPOSABLE_DOMAINS = new Set([
+  'mailinator.com',
+  'guerrillamail.com',
+  '10minutemail.com',
+  'tempmail.com',
+  'throwaway.email',
+  'yopmail.com',
+  'sharklasers.com',
+  'trashmail.com'
+]);
+
+export function safeCompare(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) return false;
+  if (!a.length || a.length !== b.length) return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
   return crypto.timingSafeEqual(bufA, bufB);
-};
+}
 
-export const escapeRegex = (str) => {
-  if (typeof str !== 'string') return '';
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-};
+export function escapeRegex(str) {
+  return String(str ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
-export const maskAccountNumber = (acc) => {
-  const str = String(acc || '').trim();
-  if (str.length <= 4) return '****';
-  return '****' + str.slice(-4);
-};
+export function maskAccountNumber(accountNumber) {
+  const digits = String(accountNumber ?? '').replace(/\D/g, '');
+  if (digits.length <= 4) return '****';
+  return `****${digits.slice(-4)}`;
+}
 
-export const escapeHtml = (str) => {
-  if (typeof str !== 'string') return '';
-  return str
+export function escapeHtml(str) {
+  return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
-};
+}
 
-export const sanitizeNoSqlInPlace = (target) => {
-  if (!target || typeof target !== 'object') return;
-  for (const key of Object.keys(target)) {
+export function sanitizeNoSqlInPlace(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+
+  if (Array.isArray(obj)) {
+    for (let i = 0; i < obj.length; i += 1) {
+      sanitizeNoSqlInPlace(obj[i]);
+    }
+    return obj;
+  }
+
+  for (const key of Object.keys(obj)) {
     if (key.startsWith('$') || key.includes('.')) {
-      delete target[key];
-    } else if (typeof target[key] === 'object' && target[key] !== null) {
-      sanitizeNoSqlInPlace(target[key]);
+      delete obj[key];
+      continue;
+    }
+    const value = obj[key];
+    if (value && typeof value === 'object') {
+      sanitizeNoSqlInPlace(value);
     }
   }
-};
+  return obj;
+}
 
-export const hashOtp = (email, otp) =>
-  crypto
-    .createHmac('sha256', getOtpSecret())
-    .update(`${email}:${otp}`)
+export function hashOtp(email, otp) {
+  const secret = (process.env.OTP_SECRET || '').trim();
+  const normalizedEmail = String(email ?? '').toLowerCase().trim();
+  const normalizedOtp = String(otp ?? '').trim();
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`${normalizedEmail}:${normalizedOtp}`)
     .digest('hex');
+}
 
-const DISPOSABLE_EMAIL_DOMAINS = new Set([
-  'mailinator.com',
-  'tempmail.com',
-  'guerrillamail.com',
-  '10minutemail.com',
-  'yopmail.com',
-  'throwawaymail.com',
-  'fakeinbox.com',
-  'trashmail.com'
-]);
+export function validateEmailAddress(email) {
+  if (typeof email !== 'string') {
+    return { valid: false, error: 'Email address is required.' };
+  }
+  const normalized = email.trim().toLowerCase();
+  if (!normalized || normalized.length > 254) {
+    return { valid: false, error: 'Invalid email address.' };
+  }
+  const parts = normalized.split('@');
+  if (parts.length !== 2) {
+    return { valid: false, error: 'Invalid email address format.' };
+  }
+  const [local, domain] = parts;
+  if (!local || local.includes('..') || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/.test(local)) {
+    return { valid: false, error: 'Invalid email local part.' };
+  }
+  if (!domain || domain.includes('..') || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) {
+    return { valid: false, error: 'Invalid email domain.' };
+  }
+  if (DISPOSABLE_DOMAINS.has(domain)) {
+    return { valid: false, error: 'Disposable email addresses are not permitted.' };
+  }
+  return { valid: true, email: normalized };
+}
 
-export const validateEmailAddress = (rawEmail) => {
-  const cleanEmail = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
-  const emailRegex = /^[a-zA-Z0-9._%+-]+@(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$/;
-  if (!cleanEmail || cleanEmail.length > 254 || cleanEmail.includes('..') || !emailRegex.test(cleanEmail)) {
-    return { valid: false, email: cleanEmail, error: 'Please enter a valid email address.' };
+export function validatePhoneNumber(phone) {
+  if (typeof phone !== 'string' && typeof phone !== 'number') {
+    return { valid: false, error: 'Phone number is required.' };
   }
-  const domain = cleanEmail.split('@')[1];
-  if (DISPOSABLE_EMAIL_DOMAINS.has(domain)) {
-    return { valid: false, email: cleanEmail, error: 'Disposable email addresses are not permitted.' };
-  }
-  return { valid: true, email: cleanEmail };
-};
+  const raw = String(phone).trim();
+  const hasPlus = raw.startsWith('+');
+  const digits = raw.replace(/\D/g, '');
 
-export const validatePhoneNumber = (rawPhone) => {
-  const rawStr = String(rawPhone || '').trim();
-  const hasInternationalPrefix = rawStr.startsWith('+');
-  const cleanPhone = rawStr.replace(/[\s\-+()]/g, '');
-  if (!/^\d{10,15}$/.test(cleanPhone)) {
-    return { valid: false, phone: cleanPhone, error: 'Please enter a valid mobile number (10 to 15 digits).' };
+  if (/^(\d)\1{6,}$/.test(digits)) {
+    return { valid: false, error: 'Invalid phone number.' };
   }
-  if (/^(\d)\1+$/.test(cleanPhone) || '0123456789012345'.includes(cleanPhone) || '987654321098765'.includes(cleanPhone)) {
-    return { valid: false, phone: cleanPhone, error: 'Please enter a genuine mobile number.' };
+
+  if (hasPlus) {
+    if (digits.length < 8 || digits.length > 15) {
+      return { valid: false, error: 'Invalid international phone number.' };
+    }
+    return { valid: true, phone: `+${digits}` };
   }
-  // Enforce Indian mobile prefix only for local 10-digit numbers without an explicit international prefix
-  if (!hasInternationalPrefix && cleanPhone.length === 10 && !/^[6-9]\d{9}$/.test(cleanPhone)) {
-    return { valid: false, phone: cleanPhone, error: 'Please enter a valid 10-digit mobile number.' };
+
+  if (!/^[6-9]\d{9}$/.test(digits)) {
+    return { valid: false, error: 'Enter a valid 10-digit Indian mobile number.' };
   }
-  return { valid: true, phone: cleanPhone };
-};
+  return { valid: true, phone: digits };
+}

@@ -77,6 +77,16 @@ export const userAuth = async (req, res, next) => {
     if (!user || !user.isVerified) {
       return res.status(403).json({ error: 'Access Denied. Verified user account required.' });
     }
+    if (user.lockUntil && new Date(user.lockUntil).getTime() > Date.now()) {
+      return res.status(423).json({ error: 'Account is temporarily locked.' });
+    }
+    if (
+      typeof decoded.tv === 'number' &&
+      typeof user.tokenVersion === 'number' &&
+      decoded.tv !== user.tokenVersion
+    ) {
+      return res.status(401).json({ error: 'Session has been revoked.' });
+    }
     req.user = user;
     return next();
   } catch (err) {

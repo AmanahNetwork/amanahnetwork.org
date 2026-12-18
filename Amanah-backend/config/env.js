@@ -3,23 +3,22 @@ export const getAllowedOrigins = () =>
     process.env.CLIENT_URL,
     'https://amanahnetwork.org',
     'https://www.amanahnetwork.org',
-    'https://amanahnetwork-org.vercel.app',
     'https://amanahnetwork.in',
     'https://www.amanahnetwork.in',
-    'http://localhost:5173',
-    'http://localhost:5000',
-    'http://localhost:3000'
+    ...(process.env.NODE_ENV !== 'production'
+      ? ['http://localhost:5173', 'http://localhost:5000', 'http://localhost:3000']
+      : [])
   ].filter(Boolean);
 
 export const getSecretTransferPath = () => {
   const configured = (process.env.SECRET_TRANSFER_PATH || '').trim();
-  if (process.env.NODE_ENV === 'production') {
-    if (!configured || !configured.startsWith('/')) {
+  if (!configured || !configured.startsWith('/')) {
+    if (process.env.NODE_ENV === 'production') {
       throw new Error('Server Configuration Error: SECRET_TRANSFER_PATH must be configured in production.');
     }
-    return configured;
+    return '/api/admin/secure-aid-fund-transfer';
   }
-  return configured && configured.startsWith('/') ? configured : '/api/admin/secure-aid-fund-transfer';
+  return configured;
 };
 
 export const getOtpSecret = () => {
@@ -28,7 +27,7 @@ export const getOtpSecret = () => {
     if (process.env.NODE_ENV === 'production') {
       throw new Error('Server Configuration Error: OTP_SECRET or JWT_SECRET is required in production.');
     }
-    return 'amanah-dev-only-otp-secret';
+    return 'dev-only-otp-secret-change-me';
   }
   return secret;
 };
@@ -40,3 +39,17 @@ export const getSecureCookieOptions = (customMaxAge = 3600000) => ({
   maxAge: customMaxAge,
   path: '/'
 });
+
+export const getSystemAdminId = () =>
+  (process.env.SYSTEM_ADMIN_ID || 'system_master_admin').trim();
+
+export const validateStartupEnv = () => {
+  const required = ['MONGO_URI', 'JWT_SECRET', 'CLIENT_URL'];
+  if (process.env.NODE_ENV === 'production') {
+    required.push('APP_URL', 'SECRET_TRANSFER_PATH', 'RESEND_FROM_EMAIL');
+  }
+  const missing = required.filter((k) => !(process.env[k] || '').trim());
+  if (missing.length > 0) {
+    throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
+  }
+};

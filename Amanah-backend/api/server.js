@@ -4,28 +4,37 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
-import { getAllowedOrigins, getSecretTransferPath } from '../config/env.js';
+import { getAllowedOrigins, getSecretTransferPath, validateStartupEnv } from '../config/env.js';
 import { httpsRedirect, nosqlSanitizer } from '../middleware/security.js';
 import authRoutes from '../routes/auth.js';
 import paymentRoutes from '../routes/payments.js';
 import contactRoutes from '../routes/contact.js';
 import adminRoutes from '../routes/admin.js';
+import webhookRoutes from '../routes/webhooks.js';
 import { createTransferRouter } from '../routes/transfers.js';
+
+if (process.env.NODE_ENV !== 'test') {
+  validateStartupEnv();
+}
 
 const app = express();
 app.set('trust proxy', 1);
 
-const allowedOrigins = getAllowedOrigins();
+const allowedOrigins = new Set(getAllowedOrigins());
 const amanahOriginPattern = /^https:\/\/([a-z0-9-]+\.)?amanahnetwork\.(org|in)$/i;
+const previewOriginPattern =
+  process.env.ALLOW_VERCEL_PREVIEWS === 'true'
+    ? /^https:\/\/amanahnetwork-[a-z0-9-]+\.vercel\.app$/i
+    : null;
 
 app.use(
   cors({
     origin: (origin, callback) => {
       if (
         !origin ||
-        allowedOrigins.includes(origin) ||
-        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin) ||
-        amanahOriginPattern.test(origin)
+        allowedOrigins.has(origin) ||
+        amanahOriginPattern.test(origin) ||
+        (previewOriginPattern && previewOriginPattern.test(origin))
       ) {
         return callback(null, true);
       }
@@ -38,8 +47,6 @@ app.use(
   })
 );
 
-// Hardened Security Headers with Helmet
-// Note: 'unsafe-inline' is retained on scriptSrc for Razorpay checkout inline initialization.
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
@@ -57,7 +64,7 @@ app.use(
         scriptSrc: ["'self'", "'unsafe-inline'", 'https://checkout.razorpay.com'],
         frameSrc: ["'self'", 'https://api.razorpay.com'],
         imgSrc: ["'self'", 'data:', 'https:'],
-        connectSrc: ["'self'", 'https://api.razorpay.com', 'https://*.vercel.app'],
+        connectSrc: ["'self'", 'https://api.razorpay.com'],
         fontSrc: ["'self'", 'https:', 'data:'],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
@@ -77,6 +84,7 @@ app.use((req, res, next) => {
 
 app.use(httpsRedirect);
 app.use(cookieParser());
+app.use(webhookRoutes);
 app.use(express.json({ limit: '10kb' }));
 app.use(nosqlSanitizer);
 
@@ -88,7 +96,6 @@ app.use(contactRoutes);
 app.use(adminRoutes);
 app.use(createTransferRouter(secretTransferPath));
 
-// --- HEALTH CHECK & OBSERVABILITY ---
 app.get('/api/health', (req, res) => {
   const dbState = mongoose.connection.readyState;
   const statusMap = { 0: 'disconnected', 1: 'connected', 2: 'connecting', 3: 'disconnecting' };
@@ -105,7 +112,6 @@ app.get('/', (req, res) => {
   res.send('Amanah Network API is running. Use /api/ for endpoints.');
 });
 
-// Global Error Handling Middleware
 app.use((err, req, res, next) => {
   console.error('--- GLOBAL API ERROR ---', err.stack || err.message || err);
   const isProd = process.env.NODE_ENV === 'production';

@@ -1,14 +1,6 @@
 import path from 'path';
 import crypto from 'crypto';
 
-/**
- * Strict file upload security utility
- * - Enforces allowed MIME types (images, PDF)
- * - Limits maximum file size (5MB default)
- * - Sanitizes filenames and eliminates path traversal attempts
- * - Validates extensions against approved list
- */
-
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
   'image/png',
@@ -26,34 +18,65 @@ const ALLOWED_EXTENSIONS = new Set([
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
+const hasValidMagicBytes = (ext, buffer) => {
+  if (!buffer || !Buffer.isBuffer(buffer) || buffer.length < 4) return true;
+
+  if (ext === '.jpg' || ext === '.jpeg') {
+    return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (ext === '.png') {
+    return (
+      buffer.length >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47 &&
+      buffer[4] === 0x0d &&
+      buffer[5] === 0x0a &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0x0a
+    );
+  }
+  if (ext === '.webp') {
+    return (
+      buffer.length >= 12 &&
+      buffer.toString('ascii', 0, 4) === 'RIFF' &&
+      buffer.toString('ascii', 8, 12) === 'WEBP'
+    );
+  }
+  if (ext === '.pdf') {
+    return buffer.toString('ascii', 0, 5) === '%PDF-';
+  }
+  return false;
+};
+
 export const validateFileUpload = ({ originalname, mimetype, size, buffer }) => {
   if (!originalname || typeof originalname !== 'string') {
-    throw new Error("Invalid file name.");
+    throw new Error('Invalid file name.');
   }
 
-  // 1. Check file size
   if (size && size > MAX_FILE_SIZE_BYTES) {
     throw new Error(`File exceeds maximum permitted size of ${MAX_FILE_SIZE_BYTES / (1024 * 1024)}MB.`);
   }
 
-  // 2. Check extension
   const ext = path.extname(originalname).toLowerCase();
   if (!ALLOWED_EXTENSIONS.has(ext)) {
     throw new Error(`File extension '${ext}' is not permitted. Allowed: .jpg, .png, .webp, .pdf`);
   }
 
-  // 3. Check MIME type
   if (mimetype && !ALLOWED_MIME_TYPES.has(mimetype.toLowerCase())) {
     throw new Error(`MIME type '${mimetype}' is not permitted.`);
   }
 
-  // 4. Prevent double extensions / null-byte injection (e.g. evil.php.jpg)
   const baseNameWithoutExt = path.basename(originalname, ext);
   if (baseNameWithoutExt.includes('.') || originalname.includes('\0')) {
-    throw new Error("Dangerous or double file extensions detected.");
+    throw new Error('Dangerous or double file extensions detected.');
   }
 
-  // 5. Generate secure randomized filename
+  if (!hasValidMagicBytes(ext, buffer)) {
+    throw new Error(`File content does not match declared '${ext}' format.`);
+  }
+
   const secureFilename = `${Date.now()}_${crypto.randomBytes(16).toString('hex')}${ext}`;
 
   return {

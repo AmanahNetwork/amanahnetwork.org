@@ -11,7 +11,6 @@ export const createMongoStore = (windowMs) => {
         const now = new Date();
         const nextReset = new Date(now.getTime() + windowMs);
 
-        // Single atomic pipeline update avoids race conditions between expiry reset and increment
         const doc = await RateLimitRecord.findOneAndUpdate(
           { key },
           [
@@ -43,16 +42,16 @@ export const createMongoStore = (windowMs) => {
         };
       } catch (err) {
         console.error('[RateLimit Store Error]', err?.message || err);
-        return { totalHits: 1, resetTime: new Date(Date.now() + windowMs) };
+        return {
+          totalHits: Number.MAX_SAFE_INTEGER,
+          resetTime: new Date(Date.now() + windowMs)
+        };
       }
     },
     async decrement(key) {
       try {
         await connectDB();
-        await RateLimitRecord.updateOne(
-          { key, hits: { $gt: 0 } },
-          { $inc: { hits: -1 } }
-        );
+        await RateLimitRecord.updateOne({ key, hits: { $gt: 0 } }, { $inc: { hits: -1 } });
       } catch (err) {
         console.error('[RateLimit Decrement Error]', err?.message || err);
       }
