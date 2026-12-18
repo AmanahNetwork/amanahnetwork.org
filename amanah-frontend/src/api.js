@@ -16,13 +16,4 @@ const api = axios.create({
   withCredentials: true,
 });
 
-api.interceptors.request.use(config => {
-  const key = localStorage.getItem('governanceKey');
-  if (key) {
-    config.headers['x-governance-key'] = key;
-    config.headers['use-secret-key'] = key;
-  }
-  return config;
-});
-
 export default api;

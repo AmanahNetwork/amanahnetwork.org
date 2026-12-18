@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api';
+import { validateEmailAddress } from '../../utils/validation';
 
 export default function EnrollAgent() {
   const navigate = useNavigate();
@@ -8,22 +9,27 @@ export default function EnrollAgent() {
   const [formData, setFormData] = useState({ email: '', otp: '', password: '', name: '' });
   const [isVerified, setIsVerified] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   const sendOtp = async () => {
-    const cleanEmail = (formData.email || '').trim().toLowerCase();
-    if (!cleanEmail) {
-      alert("Please enter your email address.");
+    if (resendCooldown > 0) return;
+    const emailCheck = validateEmailAddress(formData.email);
+    if (!emailCheck.valid) {
+      alert(emailCheck.error);
       return;
     }
-    const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-    if (!emailRegex.test(cleanEmail)) {
-      alert("Please enter a valid email address (e.g., user@domain.com).");
-      return;
-    }
+    const cleanEmail = emailCheck.email;
     setFormData(prev => ({ ...prev, email: cleanEmail }));
     setIsLoading(true);
     try {
       const res = await api.post('/api/auth/send-otp', { email: cleanEmail });
+      setResendCooldown(30);
       if (res.data?.debugOtp) {
         setFormData(prev => ({ ...prev, otp: res.data.debugOtp }));
         alert(`OTP generated (${res.data.debugOtp}). Please enter it and click 'Verify OTP'.`);
@@ -31,6 +37,9 @@ export default function EnrollAgent() {
         alert("OTP sent to your email");
       }
     } catch (err) {
+      if (err.response?.data?.retryAfter) {
+        setResendCooldown(Number(err.response.data.retryAfter));
+      }
       alert(err.response?.data?.error || "Failed to send OTP.");
     } finally {
       setIsLoading(false);
@@ -81,18 +90,10 @@ export default function EnrollAgent() {
 
     setIsLoading(true);
     try {
-      const govKey = (localStorage.getItem('governanceKey') || '').trim();
       await api.post('/api/admin/enroll-agent', {
         name: formData.name.trim(),
         email: formData.email.trim().toLowerCase(),
-        password: formData.password,
-        otpVerified: isVerified,
-        secretKey: govKey
-      }, {
-        headers: {
-          'x-governance-key': govKey,
-          'use-secret-key': govKey
-        }
+        password: formData.password
       });
       alert("Agent Enrollment Successful! Redirecting to login...");
       navigate('/admin-login');
@@ -124,11 +125,11 @@ export default function EnrollAgent() {
 
             <button
               type="button"
-              disabled={isLoading}
+              disabled={isLoading || resendCooldown > 0}
               className="bg-black text-white py-3 font-bold uppercase hover:bg-[#284D3D] transition-colors disabled:bg-gray-400"
               onClick={sendOtp}
             >
-              {isLoading ? 'Sending...' : 'Send Verification OTP'}
+              {isLoading ? 'Sending...' : resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Send Verification OTP'}
             </button>
 
             <div className="mt-2">

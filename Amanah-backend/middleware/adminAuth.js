@@ -24,8 +24,8 @@ export const adminAuth = async (req, res, next) => {
   // 1. Check for Master Governance Key with constant-time comparison
   const adminKey = (process.env.ADMIN_KEY || '').trim();
   if (adminKey && useSecretKey && safeCompare(useSecretKey, adminKey)) {
-    req.user = { 
-      _id: process.env.SYSTEM_ADMIN_ID || 'system_master_admin', 
+    req.user = {
+      _id: process.env.SYSTEM_ADMIN_ID,
       role: 'ADMIN',
       email: 'governance@amanahnetwork.org'
     };
@@ -49,6 +49,18 @@ export const adminAuth = async (req, res, next) => {
     }
 
     const decoded = jwt.verify(token, jwtSecret);
+
+    // 2b. Handle Vault-Unlocked Master Governance Session
+    const systemAdminId = process.env.SYSTEM_ADMIN_ID || 'system_master_admin';
+    if (decoded.vaultUnlocked && decoded.role === 'ADMIN' && decoded.id === systemAdminId) {
+      req.user = {
+        _id: systemAdminId,
+        role: 'ADMIN',
+        email: process.env.GOVERNANCE_EMAIL || 'governance@amanahnetwork.org',
+        vaultUnlocked: true
+      };
+      return next();
+    }
 
     // 3. Handle AGENT role
     if (decoded.role === 'AGENT') {

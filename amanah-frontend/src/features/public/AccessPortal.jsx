@@ -19,7 +19,7 @@ export default function AccessPortal() {
       if (res.data && res.data.unlocked) {
         sessionStorage.setItem('transferGovAuth', 'true');
         sessionStorage.setItem('govAuth', 'true');
-        localStorage.setItem('governanceKey', cleanKey);
+        localStorage.removeItem('governanceKey');
         setKey('');
         navigate('/admin-login');
       } else {

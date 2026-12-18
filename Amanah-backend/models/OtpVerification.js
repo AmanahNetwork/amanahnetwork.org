@@ -20,6 +20,10 @@ const otpVerificationSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  lastSentAt: {
+    type: Date,
+    default: Date.now
+  },
   expiresAt: {
     type: Date,
     required: true,

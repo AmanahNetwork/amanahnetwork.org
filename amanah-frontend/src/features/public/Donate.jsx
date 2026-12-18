@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api';
+import { validateEmailAddress, validatePhoneNumber } from '../../utils/validation';
 
 export default function Donate() {
   const navigate = useNavigate();
@@ -16,6 +17,13 @@ export default function Donate() {
   const [isEmailVerified, setIsEmailVerified] = useState(false);
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   const [isLoading, setIsLoading] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
@@ -37,12 +45,13 @@ export default function Donate() {
 
   const handleSendOtp = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
-    const cleanEmail = (donorEmail || '').trim().toLowerCase();
-    const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-    if (!cleanEmail || !emailRegex.test(cleanEmail)) {
-      setMessage({ type: 'error', text: 'Please enter a valid email address before requesting an OTP.' });
+    if (resendCooldown > 0) return;
+    const emailCheck = validateEmailAddress(donorEmail);
+    if (!emailCheck.valid) {
+      setMessage({ type: 'error', text: emailCheck.error });
       return;
     }
+    const cleanEmail = emailCheck.email;
 
     setDonorEmail(cleanEmail);
     setIsSendingOtp(true);
@@ -51,6 +60,7 @@ export default function Donate() {
     try {
       const res = await api.post('/api/auth/send-otp', { email: cleanEmail });
       setOtpSent(true);
+      setResendCooldown(30);
       if (res.data?.debugOtp) {
         setOtp(res.data.debugOtp);
         setMessage({
@@ -65,6 +75,9 @@ export default function Donate() {
       }
     } catch (err) {
       console.error("Send OTP Error:", err);
+      if (err.response?.data?.retryAfter) {
+        setResendCooldown(Number(err.response.data.retryAfter));
+      }
       const errMsg = err.response?.data?.error || err.message || 'Failed to send verification OTP. Please try again.';
       setMessage({ type: 'error', text: errMsg });
     } finally {
@@ -190,15 +203,20 @@ export default function Donate() {
       return;
     }
 
+    const emailCheck = validateEmailAddress(donorEmail);
+    if (!emailCheck.valid) {
+      setMessage({ type: 'error', text: emailCheck.error });
+      return;
+    }
+
     if (!isEmailVerified) {
       setMessage({ type: 'error', text: 'Please verify your email address via OTP before proceeding.' });
       return;
     }
 
-    const cleanPhone = (mobileNumber || '').trim().replace(/[\s\-\+]/g, '');
-    const phoneRegex = /^\d{10,15}$/;
-    if (!mobileNumber || !phoneRegex.test(cleanPhone)) {
-      setMessage({ type: 'error', text: 'Please enter a valid mobile number (10 to 15 digits).' });
+    const phoneCheck = validatePhoneNumber(mobileNumber);
+    if (!phoneCheck.valid) {
+      setMessage({ type: 'error', text: phoneCheck.error });
       return;
     }
 
@@ -280,6 +298,7 @@ export default function Donate() {
                 setDonorEmail(e.target.value);
                 setIsEmailVerified(false);
                 setOtpSent(false);
+                setResendCooldown(0);
               }}
               required
               disabled={isEmailVerified}
@@ -290,10 +309,16 @@ export default function Donate() {
               <button
                 type="button"
                 onClick={handleSendOtp}
-                disabled={isSendingOtp || !donorEmail}
+                disabled={isSendingOtp || !donorEmail || resendCooldown > 0}
                 className="px-6 py-4 bg-[#284D3D] text-white font-bold uppercase tracking-widest border-2 border-black hover:bg-black transition-all whitespace-nowrap disabled:bg-gray-400"
               >
-                {isSendingOtp ? 'Sending...' : otpSent ? 'Resend OTP' : 'Send OTP'}
+                {isSendingOtp
+                  ? 'Sending...'
+                  : resendCooldown > 0
+                    ? `Resend in ${resendCooldown}s`
+                    : otpSent
+                      ? 'Resend OTP'
+                      : 'Send OTP'}
               </button>
             )}
           </div>

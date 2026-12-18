@@ -33,9 +33,17 @@ const app = express();
 app.set('trust proxy', 1);
 let isConnecting = false;
 
+const getOtpSecret = () => {
+  const secret = process.env.OTP_SECRET || process.env.JWT_SECRET;
+  if (!secret && process.env.NODE_ENV === 'production') {
+    throw new Error('Server Configuration Error: OTP_SECRET or JWT_SECRET is required in production.');
+  }
+  return secret;
+};
+
 const hashOtp = (email, otp) =>
   crypto
-    .createHmac('sha256', process.env.JWT_SECRET || 'amanah-otp-fallback-secret')
+    .createHmac('sha256', getOtpSecret())
     .update(`${email}:${otp}`)
     .digest('hex');
 
@@ -52,6 +60,38 @@ const safeCompare = (a, b) => {
 const escapeRegex = (str) => {
   if (typeof str !== 'string') return '';
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+};
+
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  'mailinator.com', 'tempmail.com', 'guerrillamail.com', '10minutemail.com',
+  'yopmail.com', 'throwawaymail.com', 'fakeinbox.com', 'trashmail.com'
+]);
+
+const validateEmailAddress = (rawEmail) => {
+  const cleanEmail = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+  const emailRegex = /^[a-zA-Z0-9._%+-]+@(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$/;
+  if (!cleanEmail || cleanEmail.length > 254 || cleanEmail.includes('..') || !emailRegex.test(cleanEmail)) {
+    return { valid: false, email: cleanEmail, error: "Please enter a valid email address." };
+  }
+  const domain = cleanEmail.split('@')[1];
+  if (DISPOSABLE_EMAIL_DOMAINS.has(domain)) {
+    return { valid: false, email: cleanEmail, error: "Disposable email addresses are not permitted." };
+  }
+  return { valid: true, email: cleanEmail };
+};
+
+const validatePhoneNumber = (rawPhone) => {
+  const cleanPhone = String(rawPhone || '').trim().replace(/[\s\-\+\(\)]/g, '');
+  if (!/^\d{10,15}$/.test(cleanPhone)) {
+    return { valid: false, phone: cleanPhone, error: "Please enter a valid mobile number (10 to 15 digits)." };
+  }
+  if (/^(\d)\1+$/.test(cleanPhone) || '0123456789012345'.includes(cleanPhone) || '987654321098765'.includes(cleanPhone)) {
+    return { valid: false, phone: cleanPhone, error: "Please enter a genuine mobile number." };
+  }
+  if (cleanPhone.length === 10 && !/^[6-9]\d{9}$/.test(cleanPhone)) {
+    return { valid: false, phone: cleanPhone, error: "Please enter a valid 10-digit mobile number." };
+  }
+  return { valid: true, phone: cleanPhone };
 };
 
 // PII Masking utility for financial accounts
@@ -506,7 +546,7 @@ const apiLimiter = createMongoLimiter({
 });
 
 // --- ADMIN ROUTES ---
-app.post('/api/admin/create-member', (req, res, next) => {
+app.post('/api/admin/create-member', apiLimiter, (req, res, next) => {
   if (typeof adminAuth === 'function') return adminAuth(req, res, next);
   next();
 }, async (req, res) => {
@@ -515,7 +555,17 @@ app.post('/api/admin/create-member', (req, res, next) => {
     if (!firstName || !lastName || !email) {
       return res.status(400).json({ error: "First Name, Last Name, and Email are required." });
     }
-    const cleanEmail = String(email).toLowerCase().trim();
+    const emailCheck = validateEmailAddress(email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ error: emailCheck.error });
+    }
+    if (mobileNumber && String(mobileNumber).trim()) {
+      const phoneCheck = validatePhoneNumber(mobileNumber);
+      if (!phoneCheck.valid) {
+        return res.status(400).json({ error: phoneCheck.error });
+      }
+    }
+    const cleanEmail = emailCheck.email;
     const newAdmin = new User({
       firstName: String(firstName).trim(),
       lastName: String(lastName).trim(),
@@ -728,7 +778,7 @@ app.post('/api/user/delete-data', adminAuth, async (req, res) => {
   }
 });
 // registration
-app.post('/api/register', authLimiter, async (req, res) => {
+app.post('/api/register', authLimiter, botProtection, async (req, res) => {
   try {
     await connectDB();
     const { firstName, lastName, email, mobileNumber, role, otpVerified } = req.body;
@@ -737,20 +787,19 @@ app.post('/api/register', authLimiter, async (req, res) => {
       return res.status(400).json({ error: "First Name, Last Name, and Email are required strings." });
     }
 
-    const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-    if (!emailRegex.test(email.toLowerCase().trim())) {
-      return res.status(400).json({ error: "Please enter a valid email address." });
+    const emailCheck = validateEmailAddress(email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ error: emailCheck.error });
     }
 
     if (mobileNumber && String(mobileNumber).trim()) {
-      const cleanPhone = String(mobileNumber).trim().replace(/[\s\-\+]/g, '');
-      const phoneRegex = /^\d{10,15}$/;
-      if (!phoneRegex.test(cleanPhone)) {
-        return res.status(400).json({ error: "Please enter a valid mobile number (10 to 15 digits)." });
+      const phoneCheck = validatePhoneNumber(mobileNumber);
+      if (!phoneCheck.valid) {
+        return res.status(400).json({ error: phoneCheck.error });
       }
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const cleanEmail = emailCheck.email;
 
     const otpRecord = await OtpVerification.findOne({
       email: cleanEmail,
@@ -821,7 +870,7 @@ app.get('/api/verify/:token', async (req, res) => {
 });
 
 // --- PAYMENT INTEGRATION ---
-app.post('/api/payment/create-order', paymentLimiter, async (req, res) => {
+app.post('/api/payment/create-order', paymentLimiter, botProtection, async (req, res) => {
   const { amount, donorEmail, projectTitle, donorName, mobileNumber } = req.body;
   if (!amount || !donorEmail || !donorName || !mobileNumber) {
     return res.status(400).json({ error: "Missing required donation details" });
@@ -829,6 +878,15 @@ app.post('/api/payment/create-order', paymentLimiter, async (req, res) => {
 
   if (String(donorName).trim().length > 25) {
     return res.status(400).json({ error: "Donor name cannot exceed 25 characters." });
+  }
+
+  const emailCheck = validateEmailAddress(donorEmail);
+  if (!emailCheck.valid) {
+    return res.status(400).json({ error: emailCheck.error });
+  }
+  const phoneCheck = validatePhoneNumber(mobileNumber);
+  if (!phoneCheck.valid) {
+    return res.status(400).json({ error: phoneCheck.error });
   }
 
   const numericAmount = Number(amount);
@@ -974,23 +1032,35 @@ app.post("/api/payment/verify", paymentLimiter, async (req, res) => {
   }
 });
 
-app.post('/api/auth/send-otp', otpLimiter, async (req, res) => {
+app.post('/api/auth/send-otp', otpLimiter, botProtection, async (req, res) => {
   const { email } = req.body;
-  if (!email || typeof email !== 'string') return res.status(400).json({ error: "Valid email string is required" });
-  const cleanEmail = email.toLowerCase().trim();
-  const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-  if (!emailRegex.test(cleanEmail)) {
-    return res.status(400).json({ error: "Please enter a valid email address." });
+  const emailCheck = validateEmailAddress(email);
+  if (!emailCheck.valid) {
+    return res.status(400).json({ error: emailCheck.error });
   }
+  const cleanEmail = emailCheck.email;
+  const OTP_COOLDOWN_MS = 30 * 1000;
   const otp = crypto.randomInt(100000, 1000000).toString();
   try {
     await connectDB();
+    const existingOtp = await OtpVerification.findOne({ email: cleanEmail });
+    if (existingOtp?.lastSentAt) {
+      const elapsedMs = Date.now() - new Date(existingOtp.lastSentAt).getTime();
+      if (elapsedMs < OTP_COOLDOWN_MS) {
+        const retryAfter = Math.ceil((OTP_COOLDOWN_MS - elapsedMs) / 1000);
+        return res.status(429).json({
+          error: `Please wait ${retryAfter} seconds before resending OTP.`,
+          retryAfter
+        });
+      }
+    }
     await OtpVerification.findOneAndUpdate(
       { email: cleanEmail },
       {
         otpHash: hashOtp(cleanEmail, otp),
         verified: false,
         attempts: 0,
+        lastSentAt: new Date(),
         expiresAt: new Date(Date.now() + 10 * 60 * 1000)
       },
       { upsert: true, new: true }
@@ -1037,7 +1107,7 @@ app.post('/api/auth/send-otp', otpLimiter, async (req, res) => {
   });
 });
 
-app.post('/api/auth/verify-otp', authLimiter, async (req, res) => {
+app.post('/api/auth/verify-otp', authLimiter, botProtection, async (req, res) => {
   const { email, otp } = req.body;
   if (!email || !otp) return res.status(400).json({ error: "Email and OTP are required" });
   const cleanEmail = String(email).toLowerCase().trim();
@@ -1079,9 +1149,15 @@ app.post('/api/contact', contactLimiter, botProtection, async (req, res) => {
     return res.status(400).json({ error: "Why do you want to join section cannot exceed 500 characters." });
   }
 
-  const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-  if (!emailRegex.test(String(email).toLowerCase().trim())) {
-    return res.status(400).json({ error: "Please enter a valid email address." });
+  const emailCheck = validateEmailAddress(email);
+  if (!emailCheck.valid) {
+    return res.status(400).json({ error: emailCheck.error });
+  }
+  if (mobile && String(mobile).trim()) {
+    const phoneCheck = validatePhoneNumber(mobile);
+    if (!phoneCheck.valid) {
+      return res.status(400).json({ error: phoneCheck.error });
+    }
   }
 
   const recipient = (process.env.CONTACT_RECEIVER_EMAIL || process.env.EMAIL_USER || 'amanahnetwork.org@gmail.com').trim();
@@ -1149,6 +1225,7 @@ app.get('/api/auth/digilocker/callback', async (req, res) => {
 
 app.post('/api/admin/enroll-agent',
   authLimiter,
+  adminAuth,
   [
     body('email').isEmail().normalizeEmail(),
     body('name').trim().isLength({ max: 25 }).withMessage('Full Name cannot exceed 25 characters.').escape()
@@ -1158,31 +1235,21 @@ app.post('/api/admin/enroll-agent',
     if (!errors.isEmpty()) {
       return res.status(400).json({ error: errors.array()[0]?.msg || "Validation error" });
     }
-    const { name, email, password, kyc, secretKey, otpVerified } = req.body || {};
+    const { name, email, password, kyc } = req.body || {};
 
     if (name && String(name).trim().length > 25) {
       return res.status(400).json({ error: "Full Name cannot exceed 25 characters." });
     }
 
-    // 1. Verify Governance Key with timing-safe comparison
-    const adminKey = (process.env.ADMIN_KEY || '').trim();
-    const providedKey = (
-      secretKey ||
-      req.headers['x-governance-key'] ||
-      req.headers['use-secret-key'] ||
-      req.headers['x-admin-key'] ||
-      ''
-    ).trim();
-
-    if (!adminKey || !providedKey || !safeCompare(providedKey, adminKey)) {
-      return res.status(403).json({ error: "Unauthorized: Invalid Governance Key" });
+    if (req.user?.role !== 'ADMIN') {
+      return res.status(403).json({ error: "Unauthorized: Administrator session required." });
     }
 
-    const cleanEmail = (email || '').toLowerCase().trim();
-    const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-    if (!emailRegex.test(cleanEmail)) {
-      return res.status(400).json({ error: "Please enter a valid email address." });
+    const emailCheck = validateEmailAddress(email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ error: emailCheck.error });
     }
+    const cleanEmail = emailCheck.email;
 
     // 2. Password Strength Validation: At least 6 characters, 1 uppercase letter, 1 special character
     const passwordRegex = /^(?=.*[A-Z])(?=.*[@$!%*?&#^()_+\-=\[\]{};':"\\|,.<>\/?]).{6,}$/;
@@ -1272,7 +1339,7 @@ app.post('/api/verify-bank', apiLimiter, [
   }
 });
 
-const secretTransferPath = process.env.SECRET_TRANSFER_PATH || '/api/admin/secure-aid-fund-transfer';
+const secretTransferPath = process.env.SECRET_TRANSFER_PATH;
 
 const transferIpLimiter = createMongoLimiter({
   prefix: 'transfer_ip',
@@ -1421,7 +1488,18 @@ app.post('/api/admin/verify-vault', authLimiter, async (req, res) => {
   const adminKey = (process.env.ADMIN_KEY || '').trim();
   const inputKey = (key || '').trim();
   if (adminKey && inputKey && safeCompare(inputKey, adminKey)) {
-    await recordAudit({ req, action: 'VAULT_UNLOCKED', status: 'SUCCESS' });
+    const jwtSecret = process.env.JWT_SECRET;
+    if (!jwtSecret) {
+      return res.status(500).json({ error: "Server Configuration Error: JWT_SECRET missing" });
+    }
+    const systemAdminId = process.env.SYSTEM_ADMIN_ID || 'system_master_admin';
+    const token = jwt.sign(
+      { id: systemAdminId, role: 'ADMIN', vaultUnlocked: true },
+      jwtSecret,
+      { expiresIn: '1h' }
+    );
+    res.cookie('token', token, getSecureCookieOptions(3600000));
+    await recordAudit({ req, action: 'VAULT_UNLOCKED', actorId: systemAdminId, status: 'SUCCESS' });
     return res.status(200).json({ unlocked: true });
   }
   await recordAudit({ req, action: 'VAULT_UNLOCKED', status: 'FAILED' });
