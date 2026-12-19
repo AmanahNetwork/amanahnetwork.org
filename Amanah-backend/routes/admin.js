@@ -12,7 +12,6 @@ import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import OtpVerification from '../models/OtpVerification.js';
 import Ledger from '../models/Ledger.js';
 import Donation from '../models/Donation.js';
-import AuditLog from '../models/AuditLog.js';
 import TreasuryReserve from '../models/TreasuryReserve.js';
 import { connectDB } from '../config/db.js';
 import { getSecureCookieOptions, getSystemAdminId } from '../config/env.js';
@@ -26,10 +25,12 @@ import {
 } from '../utils/security.js';
 import { apiLimiter, authLimiter, ledgerEmailLimiter } from '../middleware/rateLimiters.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
+import { verifyAdminStepUp } from '../services/mfaService.js';
 
 const router = express.Router();
 
 const ALLOWED_ACTION_TYPES = new Set(['RECEIVED', 'SPENT']);
+const VAULT_STEP_UP_MS = 10 * 60 * 1000;
 
 const parsePagination = (query, { defaultLimit = 50, maxLimit = 200 } = {}) => {
   const page = Math.max(1, Number.parseInt(query?.page, 10) || 1);
@@ -56,6 +57,29 @@ const buildLedgerQuery = ({ from, to, actionType }) => {
     }
   }
   return query;
+};
+
+const mintVaultCookies = (res, adminId, method) => {
+  const jwtSecret = process.env.JWT_SECRET;
+  if (!jwtSecret) {
+    return { ok: false, status: 500, error: 'Server Configuration Error: JWT_SECRET missing' };
+  }
+
+  const stepUpExp = Math.floor((Date.now() + VAULT_STEP_UP_MS) / 1000);
+  const token = jwt.sign(
+    { id: String(adminId), role: 'ADMIN', vaultUnlocked: true, authMethod: method, stepUpExp },
+    jwtSecret,
+    { expiresIn: '1h' }
+  );
+  const stepUpToken = jwt.sign(
+    { sub: String(adminId), purpose: 'vault_step_up', authMethod: method },
+    jwtSecret,
+    { expiresIn: '10m' }
+  );
+
+  res.cookie('token', token, getSecureCookieOptions(3600000));
+  res.cookie('stepUpToken', stepUpToken, getSecureCookieOptions(VAULT_STEP_UP_MS));
+  return { ok: true, stepUpExp };
 };
 
 router.post(
@@ -215,42 +239,84 @@ router.post(
 );
 
 router.post('/api/admin/verify-vault', authLimiter, enforceAdminIpAllowlist, async (req, res) => {
-  const { key } = req.body || {};
-  const adminKey = (process.env.ADMIN_KEY || '').trim();
-  const inputKey = typeof key === 'string' ? key.trim() : '';
+  const { key, totpCode, webauthnAssertion, email } = req.body || {};
 
-  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_STATIC_ADMIN_KEY !== 'true') {
-    await recordAudit({ req, action: 'VAULT_UNLOCKED', status: 'BLOCKED', details: { reason: 'Static key disabled' } });
-    return res.status(403).json({ error: 'Static vault key unlock is disabled. Use TOTP/WebAuthn step-up.' });
-  }
+  try {
+    await connectDB();
 
-  if (adminKey && inputKey && safeCompare(inputKey, adminKey)) {
-    const jwtSecret = process.env.JWT_SECRET;
-    if (!jwtSecret) {
-      return res.status(500).json({ error: 'Server Configuration Error: JWT_SECRET missing' });
+    if (totpCode || webauthnAssertion) {
+      const verified = await verifyAdminStepUp({
+        adminId: req.user?._id || req.admin?.id,
+        email: email || req.user?.email,
+        totpCode,
+        webauthnAssertion,
+        req
+      });
+
+      if (!verified?.ok || !verified?.adminId) {
+        await recordAudit({
+          req,
+          action: 'VAULT_UNLOCKED',
+          status: 'FAILED',
+          details: { reason: verified?.reason || 'Step-up failed' }
+        });
+        return res.status(401).json({ error: 'Invalid TOTP code or WebAuthn assertion.' });
+      }
+
+      const method = verified.method || (webauthnAssertion ? 'webauthn' : 'totp');
+      const minted = mintVaultCookies(res, verified.adminId, method);
+      if (!minted.ok) {
+        return res.status(minted.status).json({ error: minted.error });
+      }
+
+      await recordAudit({
+        req,
+        action: 'VAULT_UNLOCKED',
+        actorId: verified.adminId,
+        status: 'SUCCESS',
+        details: { method }
+      });
+      return res.status(200).json({ unlocked: true, method, stepUpExp: minted.stepUpExp });
     }
-    const systemAdminId = getSystemAdminId();
-    const stepUpMs = 10 * 60 * 1000;
-    const stepUpExp = Math.floor((Date.now() + stepUpMs) / 1000);
 
-    const token = jwt.sign(
-      { id: systemAdminId, role: 'ADMIN', vaultUnlocked: true, stepUpExp },
-      jwtSecret,
-      { expiresIn: '1h' }
-    );
-    const stepUpToken = jwt.sign(
-      { sub: String(systemAdminId), purpose: 'vault_step_up' },
-      jwtSecret,
-      { expiresIn: '10m' }
-    );
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_STATIC_ADMIN_KEY !== 'true') {
+      await recordAudit({
+        req,
+        action: 'VAULT_UNLOCKED',
+        status: 'BLOCKED',
+        details: { reason: 'Static key disabled' }
+      });
+      return res.status(403).json({
+        error: 'Static vault key unlock is disabled. Use TOTP/WebAuthn step-up.'
+      });
+    }
 
-    res.cookie('token', token, getSecureCookieOptions(3600000));
-    res.cookie('stepUpToken', stepUpToken, getSecureCookieOptions(stepUpMs));
-    await recordAudit({ req, action: 'VAULT_UNLOCKED', actorId: systemAdminId, status: 'SUCCESS' });
-    return res.status(200).json({ unlocked: true, stepUpExp });
+    const adminKey = (process.env.ADMIN_KEY || '').trim();
+    const inputKey = typeof key === 'string' ? key.trim() : '';
+
+    if (adminKey && inputKey && safeCompare(inputKey, adminKey)) {
+      const systemAdminId = getSystemAdminId();
+      const minted = mintVaultCookies(res, systemAdminId, 'static_key');
+      if (!minted.ok) {
+        return res.status(minted.status).json({ error: minted.error });
+      }
+
+      await recordAudit({
+        req,
+        action: 'VAULT_UNLOCKED',
+        actorId: systemAdminId,
+        status: 'SUCCESS',
+        details: { method: 'static_key' }
+      });
+      return res.status(200).json({ unlocked: true, method: 'static_key', stepUpExp: minted.stepUpExp });
+    }
+
+    await recordAudit({ req, action: 'VAULT_UNLOCKED', status: 'FAILED' });
+    return res.status(403).json({ error: 'Invalid Governance Key' });
+  } catch (error) {
+    console.error('Verify Vault Error:', error);
+    return res.status(500).json({ error: 'Failed to verify vault step-up.' });
   }
-  await recordAudit({ req, action: 'VAULT_UNLOCKED', status: 'FAILED' });
-  return res.status(403).json({ error: 'Invalid Governance Key' });
 });
 
 router.get('/api/admin/check-access', enforceAdminIpAllowlist, adminAuth, (req, res) => {
@@ -506,4 +572,5 @@ router.get(
     }
   }
 );
+
 export default router;

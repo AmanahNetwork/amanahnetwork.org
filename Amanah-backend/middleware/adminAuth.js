@@ -82,6 +82,7 @@ export const adminAuth = async (req, res, next) => {
       sub: String(systemAdminId),
       role: 'ADMIN',
       vaultUnlocked: true,
+      authMethod: 'static_key',
       stepUpExp: nowSec + 600
     };
     return next();
@@ -103,12 +104,14 @@ export const adminAuth = async (req, res, next) => {
     const decoded = jwt.verify(token, jwtSecret);
     const nowSec = Math.floor(Date.now() / 1000);
 
-    if (decoded.vaultUnlocked && decoded.role === 'ADMIN' && decoded.id === systemAdminId) {
+    if (decoded.vaultUnlocked && decoded.role === 'ADMIN' && String(decoded.id) === String(systemAdminId)) {
       const stepUpCookie = verifyStepUpCookie(req, jwtSecret, systemAdminId);
       const stepUpExp =
-        typeof decoded.stepUpExp === 'number'
-          ? decoded.stepUpExp
-          : stepUpCookie?.exp ?? (typeof decoded.exp === 'number' ? decoded.exp : nowSec + 300);
+        typeof stepUpCookie?.exp === 'number'
+          ? stepUpCookie.exp
+          : typeof decoded.stepUpExp === 'number'
+            ? decoded.stepUpExp
+            : 0;
 
       req.user = {
         _id: systemAdminId,
@@ -121,6 +124,8 @@ export const adminAuth = async (req, res, next) => {
         sub: String(systemAdminId),
         role: 'ADMIN',
         vaultUnlocked: true,
+        authMethod: decoded.authMethod || stepUpCookie?.authMethod || 'unknown',
+        stepUpVerified: Boolean(stepUpCookie),
         stepUpExp
       };
       return next();
@@ -167,7 +172,9 @@ export const adminAuth = async (req, res, next) => {
           ...decoded,
           sub: String(user._id),
           role: 'ADMIN',
-          stepUpExp: typeof decoded.stepUpExp === 'number' ? decoded.stepUpExp : stepUpCookie?.exp
+          authMethod: decoded.authMethod || stepUpCookie?.authMethod || 'unknown',
+          stepUpVerified: Boolean(stepUpCookie),
+          stepUpExp: typeof stepUpCookie?.exp === 'number' ? stepUpCookie.exp : decoded.stepUpExp
         };
         return next();
       }
@@ -186,10 +193,28 @@ export const requireVaultStepUp = (req, res, next) => {
   if (!auth || auth.role !== 'ADMIN') {
     return res.status(403).json({ error: 'Administrator role required.' });
   }
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (!auth.stepUpExp || auth.stepUpExp < nowSec) {
+
+  const jwtSecret = process.env.JWT_SECRET;
+  const stepUpCookie = verifyStepUpCookie(req, jwtSecret, auth.sub || req.user?._id);
+  if (!stepUpCookie) {
     return res.status(428).json({ error: 'Step-up MFA verification required.' });
   }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const effectiveExp = typeof stepUpCookie.exp === 'number' ? stepUpCookie.exp : auth.stepUpExp;
+  if (!effectiveExp || effectiveExp <= nowSec) {
+    return res.status(428).json({ error: 'Step-up MFA verification expired.' });
+  }
+
+  const method = auth.authMethod || stepUpCookie.authMethod;
+  if (
+    process.env.NODE_ENV === 'production' &&
+    process.env.ALLOW_STATIC_ADMIN_KEY !== 'true' &&
+    method === 'static_key'
+  ) {
+    return res.status(403).json({ error: 'Static vault key session is not permitted.' });
+  }
+
   return next();
 };
 
