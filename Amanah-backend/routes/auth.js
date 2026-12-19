@@ -67,7 +67,8 @@ router.post('/api/auth/login', authLimiter, botProtection, async (req, res) => {
       return res.status(400).json({ error: 'Email and password are required strings.' });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
+    const emailCheck = validateEmailAddress(email);
+    const cleanEmail = emailCheck.valid ? emailCheck.email : email.toLowerCase().trim();
     const jwtSecret = process.env.JWT_SECRET;
     if (!jwtSecret) {
       return res.status(500).json({ error: 'Server Configuration Error: JWT_SECRET missing' });
@@ -237,6 +238,7 @@ router.post('/api/auth/login', authLimiter, botProtection, async (req, res) => {
 router.post('/api/auth/logout', async (req, res) => {
   const { maxAge, ...clearOptions } = getSecureCookieOptions(0);
   res.clearCookie('token', clearOptions);
+  res.clearCookie('stepUpToken', clearOptions);
   await recordAudit({ req, action: 'LOGOUT', status: 'SUCCESS' });
   res.status(200).json({ message: 'Logged out successfully' });
 });
@@ -286,6 +288,7 @@ router.post('/api/user/delete-data', userAuth, async (req, res) => {
 
     const { maxAge, ...clearOptions } = getSecureCookieOptions(0);
     res.clearCookie('token', clearOptions);
+    res.clearCookie('stepUpToken', clearOptions);
     return res.status(200).json({
       message:
         'Personal identifying information has been successfully removed in compliance with privacy policies.'
@@ -480,8 +483,14 @@ router.post('/api/auth/send-otp', otpLimiter, botProtection, async (req, res) =>
 router.post('/api/auth/verify-otp', authLimiter, botProtection, async (req, res) => {
   const { email, otp } = req.body || {};
   if (!email || !otp) return res.status(400).json({ error: 'Email and OTP are required' });
-  const cleanEmail = String(email).toLowerCase().trim();
+
+  const emailCheck = validateEmailAddress(email);
+  if (!emailCheck.valid) {
+    return res.status(400).json({ error: emailCheck.error });
+  }
+  const cleanEmail = emailCheck.email;
   const cleanOtp = String(otp).trim();
+
   try {
     await connectDB();
     const record = await OtpVerification.findOne({ email: cleanEmail });

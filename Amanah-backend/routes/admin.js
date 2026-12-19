@@ -32,6 +32,15 @@ const router = express.Router();
 const ALLOWED_ACTION_TYPES = new Set(['RECEIVED', 'SPENT']);
 const VAULT_STEP_UP_MS = 10 * 60 * 1000;
 
+const normalizeEmail = (rawEmail) => {
+  if (typeof rawEmail !== 'string') return '';
+  const emailCheck = validateEmailAddress(rawEmail.trim());
+  if (emailCheck?.valid && emailCheck.email) {
+    return String(emailCheck.email).trim().toLowerCase();
+  }
+  return rawEmail.trim().toLowerCase();
+};
+
 const attachOptionalSessionUser = (req, _res, next) => {
   const jwtSecret = process.env.JWT_SECRET;
   if (!jwtSecret) return next();
@@ -140,7 +149,7 @@ router.post(
 
       const cleanFirstName = String(firstName).trim();
       const cleanLastName = String(lastName).trim();
-      const cleanEmail = emailCheck.email;
+      const cleanEmail = normalizeEmail(emailCheck.email);
       const verificationToken = crypto.randomBytes(32).toString('hex');
 
       const newAdmin = new User({
@@ -200,7 +209,7 @@ router.post(
   requireRole('ADMIN'),
   requireVaultStepUp,
   [
-    body('email').isEmail().normalizeEmail(),
+    body('email').trim().isEmail().withMessage('Valid email is required.'),
     body('name').trim().isLength({ min: 1, max: 100 }).withMessage('Full Name must be between 1 and 100 characters.')
   ],
   async (req, res) => {
@@ -214,7 +223,7 @@ router.post(
     if (!emailCheck.valid) {
       return res.status(400).json({ error: emailCheck.error });
     }
-    const cleanEmail = emailCheck.email;
+    const cleanEmail = normalizeEmail(emailCheck.email);
 
     const passwordRegex = /^(?=.*[A-Z])(?=.*[@$!%*?&#^()_+\-=\[\]{};':"\\|,.<>\/?]).{6,}$/;
     if (!password || !passwordRegex.test(password)) {
@@ -242,7 +251,7 @@ router.post(
       });
 
       await newAgent.save();
-      await OtpVerification.deleteOne({ email: cleanEmail });
+      await OtpVerification.deleteMany({ email: cleanEmail });
 
       await recordAudit({
         req,
@@ -272,7 +281,7 @@ router.post(
   requireRole('ADMIN'),
   requireVaultStepUp,
   [
-    body('email').optional().isEmail().normalizeEmail(),
+    body('email').optional().trim().isEmail().withMessage('Valid email is required.'),
     body('agentId').optional().isMongoId().withMessage('Invalid agentId format.')
   ],
   async (req, res) => {
@@ -289,7 +298,7 @@ router.post(
       if (!emailCheck.valid) {
         return res.status(400).json({ error: emailCheck.error });
       }
-      cleanEmail = emailCheck.email;
+      cleanEmail = normalizeEmail(emailCheck.email);
     }
 
     if (!agentId && !cleanEmail) {
