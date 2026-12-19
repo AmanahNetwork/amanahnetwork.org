@@ -265,6 +265,90 @@ router.post(
 );
 
 router.post(
+  '/api/admin/approve-agent',
+  apiLimiter,
+  enforceAdminIpAllowlist,
+  adminAuth,
+  requireRole('ADMIN'),
+  requireVaultStepUp,
+  [
+    body('email').optional().isEmail().normalizeEmail(),
+    body('agentId').optional().isMongoId().withMessage('Invalid agentId format.')
+  ],
+  async (req, res) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ error: errors.array()[0]?.msg || 'Validation error' });
+    }
+
+    const { agentId, email } = req.body || {};
+    let cleanEmail = '';
+
+    if (email) {
+      const emailCheck = validateEmailAddress(email);
+      if (!emailCheck.valid) {
+        return res.status(400).json({ error: emailCheck.error });
+      }
+      cleanEmail = emailCheck.email;
+    }
+
+    if (!agentId && !cleanEmail) {
+      return res.status(400).json({ error: 'Provide either agentId or email to approve an agent.' });
+    }
+
+    try {
+      await connectDB();
+
+      const filter = agentId ? { _id: agentId } : { email: cleanEmail };
+      const agent = await AuthorizedAgent.findOne(filter);
+      if (!agent) {
+        return res.status(404).json({ error: 'Authorized agent not found.' });
+      }
+
+      if (agent.isVerified) {
+        return res.status(200).json({
+          message: 'Agent is already verified.',
+          agent: {
+            id: agent._id,
+            name: agent.name,
+            email: agent.email,
+            isVerified: true
+          }
+        });
+      }
+
+      agent.isVerified = true;
+      agent.failedLoginAttempts = 0;
+      agent.lockUntil = null;
+      await agent.save();
+
+      await recordAudit({
+        req,
+        action: 'APPROVE_AGENT',
+        actorId: req.user?._id,
+        actorEmail: req.user?.email,
+        targetResource: agent.email,
+        status: 'SUCCESS',
+        details: { agentId: String(agent._id) }
+      });
+
+      return res.status(200).json({
+        message: 'Agent account verified and approved for login.',
+        agent: {
+          id: agent._id,
+          name: agent.name,
+          email: agent.email,
+          isVerified: true
+        }
+      });
+    } catch (error) {
+      console.error('Approve Agent Error:', error);
+      return res.status(500).json({ error: 'Failed to approve agent account.' });
+    }
+  }
+);
+
+router.post(
   '/api/admin/verify-vault',
   authLimiter,
   enforceAdminIpAllowlist,
