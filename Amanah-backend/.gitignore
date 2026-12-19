@@ -26,3 +26,5 @@ Thumbs.db
 .idea/
 coverage/
 .vercel/
+.vercel
+.env*
