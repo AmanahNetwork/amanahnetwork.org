@@ -4,47 +4,95 @@ import logo from '../../amanahlogo.png';
 import api from '../../api.js';
 
 export default function AccessPortal() {
-  const [key, setKey] = useState('');
+  const [email, setEmail] = useState('networkamanah60@gmail.com');
+  const [totpCode, setTotpCode] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
 
   const handleUnlock = async (e) => {
     if (e) e.preventDefault();
-    const cleanKey = (key || '').trim();
-    if (!cleanKey) return;
+    if (isLoading) return;
+
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanTotp = totpCode.replace(/\s+/g, '');
+
+    if (!cleanEmail || !/^\d{6}$/.test(cleanTotp)) {
+      setErrorMsg('Enter your admin email and a valid 6-digit authenticator code.');
+      return;
+    }
 
     setIsLoading(true);
+    setErrorMsg('');
+
     try {
-      const res = await api.post('/api/admin/verify-vault', { key: cleanKey });
-      if (res.data && res.data.unlocked) {
+      const res = await api.post('/api/admin/verify-vault', {
+        email: cleanEmail,
+        totpCode: cleanTotp
+      });
+
+      if (res.data?.unlocked) {
         sessionStorage.setItem('transferGovAuth', 'true');
         sessionStorage.setItem('govAuth', 'true');
         localStorage.removeItem('governanceKey');
-        setKey('');
+        setTotpCode('');
         navigate('/admin-login');
       } else {
-        alert("Invalid Governance Key");
-        setKey('');
+        setErrorMsg('Vault verification did not unlock access.');
+        setTotpCode('');
       }
     } catch (err) {
-      alert(err.response?.data?.error || "Invalid Governance Key");
-      setKey('');
+      setErrorMsg(
+        err.response?.data?.error || 'Invalid or expired authenticator code.'
+      );
+      setTotpCode('');
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <form onSubmit={handleUnlock} className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-10">
-      <img src={logo} alt="Amanah Network Logo" className="h-20 w-auto mb-6 object-contain" />
-      <h2 className="text-xl font-bold mb-6 uppercase tracking-widest text-[#284D3D]">Governance Access</h2>
-      <input
-        type="password"
-        className="border-2 border-black p-3 mb-4 w-64 text-center"
-        value={key}
-        onChange={(e) => setKey(e.target.value)}
-        placeholder="Enter Governance Key"
+    <form
+      onSubmit={handleUnlock}
+      className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-10"
+    >
+      <img
+        src={logo}
+        alt="Amanah Network Logo"
+        className="h-20 w-auto mb-6 object-contain"
       />
+      <h2 className="text-xl font-bold mb-6 uppercase tracking-widest text-[#284D3D]">
+        Governance Access
+      </h2>
+
+      <input
+        type="email"
+        className="border-2 border-black p-3 mb-3 w-72 text-center font-mono text-sm"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        placeholder="Admin Email"
+        autoComplete="username"
+        required
+      />
+
+      <input
+        type="text"
+        inputMode="numeric"
+        maxLength={6}
+        className="border-2 border-black p-3 mb-4 w-72 text-center font-mono tracking-widest"
+        value={totpCode}
+        onChange={(e) => setTotpCode(e.target.value)}
+        placeholder="6-Digit TOTP Code"
+        autoComplete="one-time-code"
+        required
+      />
+
+      {errorMsg && (
+        <p className="text-xs font-bold text-red-600 mb-4 max-w-72 text-center">
+          {errorMsg}
+        </p>
+      )}
+
       <button
         type="submit"
         disabled={isLoading}

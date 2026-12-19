@@ -1,5 +1,14 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import api from '../api';
+
+const TRANSFER_ENDPOINT = '/api/admin/secure-aid-fund-transfer';
+
+const createIdempotencyKey = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `tx_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+};
 
 export default function TransferAid() {
   const [formData, setFormData] = useState({
@@ -13,21 +22,42 @@ export default function TransferAid() {
     email: ''
   });
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [stepUpOpen, setStepUpOpen] = useState(false);
   const [stepUpEmail, setStepUpEmail] = useState('networkamanah60@gmail.com');
   const [totpCode, setTotpCode] = useState('');
   const [stepUpError, setStepUpError] = useState('');
   const [isVerifyingStepUp, setIsVerifyingStepUp] = useState(false);
-  const [pendingPayload, setPendingPayload] = useState(null);
+  const [pendingAttempt, setPendingAttempt] = useState(null);
+
+  const activeKeyRef = useRef(null);
+
+  const buildNormalizedTransferData = (source = formData) => ({
+    orgName: String(source.orgName || '').trim(),
+    address: String(source.address || '').trim(),
+    ciaNumber: String(source.ciaNumber || '').trim(),
+    amount: Number(source.amount),
+    date: new Date().toISOString().split('T')[0],
+    accountNumber: String(source.accountNumber || '').trim(),
+    ifscCode: String(source.ifscCode || '').trim().toUpperCase(),
+    email: String(source.email || '').trim().toLowerCase()
+  });
 
   const verifyBankDetails = async () => {
-    if (formData.accountNumber.length > 8 && formData.ifscCode.length === 11) {
+    const cleanAccount = String(formData.accountNumber || '').trim();
+    const cleanIfsc = String(formData.ifscCode || '').trim().toUpperCase();
+
+    if (cleanIfsc !== formData.ifscCode) {
+      setFormData((prev) => ({ ...prev, ifscCode: cleanIfsc }));
+    }
+
+    if (/^\d{9,18}$/.test(cleanAccount) && /^[A-Z]{4}0[A-Z0-9]{6}$/.test(cleanIfsc)) {
       try {
         const response = await api.post('/api/verify-bank', {
-          accountNumber: formData.accountNumber,
-          ifsc: formData.ifscCode
+          accountNumber: cleanAccount,
+          ifsc: cleanIfsc
         });
-        if (response.data.valid) {
+        if (response.data?.valid) {
           alert('Bank account verified successfully!');
         }
       } catch (error) {
@@ -37,46 +67,82 @@ export default function TransferAid() {
     }
   };
 
-  const executeTransferRequest = async (payload) => {
-    const transferEndpoint = '/api/admin/secure-aid-fund-transfer';
-    await api.post(transferEndpoint, payload);
-    alert('Funds sent and confirmation email triggered!');
+  const executeTransferRequest = async (transferData, idempotencyKey) => {
+    return api.post(
+      TRANSFER_ENDPOINT,
+      {
+        email: transferData.email,
+        idempotencyKey,
+        transferData
+      },
+      {
+        headers: {
+          'Idempotency-Key': idempotencyKey
+        }
+      }
+    );
   };
 
   const handleTransfer = async () => {
+    if (isSubmitting || isVerifyingStepUp) return;
+
     const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-    if (!formData.email || !emailRegex.test(formData.email.trim())) {
+    const normalized = buildNormalizedTransferData(formData);
+
+    if (!normalized.email || !emailRegex.test(normalized.email)) {
       alert('Please enter a valid receiving organization email address.');
       return;
     }
 
-    if (!formData.orgName || !formData.accountNumber || !formData.ifscCode || !formData.amount) {
-      alert('Please fill in all required fields.');
+    if (
+      !normalized.orgName ||
+      !normalized.accountNumber ||
+      !normalized.ifscCode ||
+      !Number.isFinite(normalized.amount) ||
+      normalized.amount <= 0
+    ) {
+      alert('Please fill in all required fields with a valid amount greater than 0.');
       return;
     }
 
-    const payload = {
-      ...formData,
-      date: new Date().toISOString().split('T')[0]
-    };
+    const idempotencyKey = activeKeyRef.current || createIdempotencyKey();
+    activeKeyRef.current = idempotencyKey;
 
+    setIsSubmitting(true);
     try {
-      await executeTransferRequest(payload);
+      await executeTransferRequest(normalized, idempotencyKey);
+      activeKeyRef.current = null;
+      alert('Funds sent and confirmation email triggered!');
     } catch (error) {
       if (error.response?.status === 428) {
-        setPendingPayload(payload);
+        setPendingAttempt({ transferData: normalized, idempotencyKey });
         setStepUpError('');
         setTotpCode('');
         setStepUpOpen(true);
         return;
       }
+
+      const status = error.response?.status;
+      if (status === 409) {
+        alert(error.response?.data?.error || 'Duplicate or in-flight transfer detected.');
+        return;
+      }
+
       console.error('Transfer error:', error);
-      alert(`Transfer failed: ${error.response?.data?.error || error.message}`);
+      const firstValidationError = error.response?.data?.errors?.[0]?.msg;
+      alert(
+        `Transfer failed: ${firstValidationError || error.response?.data?.error || error.message
+        }`
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleStepUpSubmit = async (e) => {
     e.preventDefault();
+    if (isVerifyingStepUp) return;
+
     const cleanEmail = stepUpEmail.trim().toLowerCase();
     const cleanCode = totpCode.replace(/\s+/g, '');
 
@@ -99,17 +165,22 @@ export default function TransferAid() {
         return;
       }
 
-      const payloadToRetry = pendingPayload || {
-        ...formData,
-        date: new Date().toISOString().split('T')[0]
-      };
+      const retryData = pendingAttempt?.transferData || buildNormalizedTransferData(formData);
+      const retryKey =
+        pendingAttempt?.idempotencyKey || activeKeyRef.current || createIdempotencyKey();
 
+      await executeTransferRequest(retryData, retryKey);
+
+      activeKeyRef.current = null;
       setStepUpOpen(false);
-      setPendingPayload(null);
+      setPendingAttempt(null);
       setTotpCode('');
-      await executeTransferRequest(payloadToRetry);
+      alert('Funds sent and confirmation email triggered!');
     } catch (error) {
-      setStepUpError(error.response?.data?.error || 'Invalid or expired TOTP code.');
+      const firstValidationError = error.response?.data?.errors?.[0]?.msg;
+      setStepUpError(
+        firstValidationError || error.response?.data?.error || 'Invalid or expired TOTP code.'
+      );
     } finally {
       setIsVerifyingStepUp(false);
     }
@@ -122,27 +193,49 @@ export default function TransferAid() {
       <div className="grid grid-cols-1 gap-4">
         <input
           placeholder="Receiving Org Name"
-          onChange={(e) => setFormData({ ...formData, orgName: e.target.value })}
+          value={formData.orgName}
+          onChange={(e) => {
+            activeKeyRef.current = null;
+            setFormData({ ...formData, orgName: e.target.value });
+          }}
           className="border-2 p-2"
         />
         <textarea
           placeholder="Complete Address"
-          onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+          value={formData.address}
+          onChange={(e) => {
+            activeKeyRef.current = null;
+            setFormData({ ...formData, address: e.target.value });
+          }}
           className="border-2 p-2"
         />
         <input
           placeholder="CIA Number"
-          onChange={(e) => setFormData({ ...formData, ciaNumber: e.target.value })}
+          value={formData.ciaNumber}
+          onChange={(e) => {
+            activeKeyRef.current = null;
+            setFormData({ ...formData, ciaNumber: e.target.value });
+          }}
           className="border-2 p-2"
         />
         <input
           type="number"
           min="0"
+          step="any"
           placeholder="Amount"
           value={formData.amount}
           onChange={(e) => {
-            const val = Math.max(0, parseFloat(e.target.value) || 0);
-            setFormData({ ...formData, amount: val });
+            activeKeyRef.current = null;
+            const raw = e.target.value;
+            if (raw === '') {
+              setFormData({ ...formData, amount: '' });
+              return;
+            }
+            const parsed = parseFloat(raw);
+            setFormData({
+              ...formData,
+              amount: Number.isNaN(parsed) ? '' : Math.max(0, parsed)
+            });
           }}
           className="border-2 p-2"
         />
@@ -155,29 +248,41 @@ export default function TransferAid() {
         <input
           placeholder="Account Number"
           value={formData.accountNumber}
-          onChange={(e) => setFormData({ ...formData, accountNumber: e.target.value })}
+          onChange={(e) => {
+            activeKeyRef.current = null;
+            setFormData({ ...formData, accountNumber: e.target.value });
+          }}
           onBlur={verifyBankDetails}
           className="border-2 p-2"
         />
         <input
           placeholder="IFSC Code"
           value={formData.ifscCode}
-          onChange={(e) => setFormData({ ...formData, ifscCode: e.target.value })}
+          onChange={(e) => {
+            activeKeyRef.current = null;
+            setFormData({ ...formData, ifscCode: e.target.value.toUpperCase() });
+          }}
           onBlur={verifyBankDetails}
-          className="border-2 p-2"
+          className="border-2 p-2 uppercase"
         />
         <input
           type="email"
           placeholder="Receiving Org Email"
-          onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+          value={formData.email}
+          onChange={(e) => {
+            activeKeyRef.current = null;
+            setFormData({ ...formData, email: e.target.value });
+          }}
           className="border-2 p-2"
         />
 
         <button
+          type="button"
           onClick={handleTransfer}
-          className="bg-black text-white p-4 font-bold hover:bg-green-800 transition"
+          disabled={isSubmitting || isVerifyingStepUp}
+          className="bg-black text-white p-4 font-bold hover:bg-green-800 transition disabled:bg-gray-400 disabled:cursor-not-allowed"
         >
-          EXECUTE SECURE TRANSFER
+          {isSubmitting ? 'PROCESSING TRANSFER...' : 'EXECUTE SECURE TRANSFER'}
         </button>
       </div>
 
@@ -222,7 +327,8 @@ export default function TransferAid() {
                 type="button"
                 onClick={() => {
                   setStepUpOpen(false);
-                  setPendingPayload(null);
+                  setPendingAttempt(null);
+                  activeKeyRef.current = null;
                   setStepUpError('');
                 }}
                 className="border-2 border-black px-4 py-2 text-xs font-bold uppercase"
