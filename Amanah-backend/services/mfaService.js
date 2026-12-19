@@ -5,6 +5,7 @@ const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const TOTP_STEP_SECONDS = 30;
 const TOTP_DIGITS = 6;
 const TOTP_WINDOW = 1; // ±1 step (~90s total tolerance)
+const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 
 const decodeBase32 = (input) => {
     const cleaned = String(input || '')
@@ -59,7 +60,7 @@ const getEncryptionKey = () => {
 };
 
 /**
- * Expected format: "<ivHex>:<authTagHex>:<cipherTextHex>"
+- Expected format: "<ivHex>:<authTagHex>:<cipherTextHex>"
  */
 export const decryptTotpSecret = (payload) => {
     if (!payload || typeof payload !== 'string') return null;
@@ -129,8 +130,12 @@ const verifyTotpAgainstSecret = (secretBase32, code, lastUsedStep, nowMs = Date.
 };
 
 const resolveAgentQuery = ({ adminId, email }) => {
-    if (adminId) return { _id: adminId };
-    if (email) return { email: String(email).trim().toLowerCase() };
+    if (adminId && OBJECT_ID_REGEX.test(String(adminId).trim())) {
+        return { _id: String(adminId).trim() };
+    }
+    if (email) {
+        return { email: String(email).trim().toLowerCase() };
+    }
     return null;
 };
 
@@ -188,8 +193,8 @@ const verifyWebAuthnAssertion = async (agent, assertion, req) => {
 };
 
 /**
- * Verifies TOTP or WebAuthn step-up for an AuthorizedAgent.
- * Returns { ok: true, adminId, method } or { ok: false, reason }.
+- Verifies TOTP or WebAuthn step-up for an AuthorizedAgent.
+- Returns { ok: true, adminId, method } or { ok: false, reason }.
  */
 export const verifyAdminStepUp = async ({ adminId, email, totpCode, webauthnAssertion, req }) => {
     const filter = resolveAgentQuery({ adminId, email });
@@ -236,7 +241,7 @@ export const verifyAdminStepUp = async ({ adminId, email, totpCode, webauthnAsse
             {
                 $set: { lastUsedTotpStep: check.step }
             },
-            { new: true }
+            { returnDocument: 'after' }
         ).lean();
 
         if (!updated) {

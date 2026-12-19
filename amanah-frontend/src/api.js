@@ -16,4 +16,23 @@ const api = axios.create({
   withCredentials: true,
 });
 
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 428 && typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('vault:step-up-required', {
+          detail: {
+            status: 428,
+            url: error.config?.url || '',
+            method: error.config?.method || 'get',
+            data: error.response?.data || null,
+          },
+        })
+      );
+    }
+    return Promise.reject(error);
+  }
+);
+
 export default api;

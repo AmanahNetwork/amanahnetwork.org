@@ -104,8 +104,9 @@ export const adminAuth = async (req, res, next) => {
     const decoded = jwt.verify(token, jwtSecret);
     const nowSec = Math.floor(Date.now() / 1000);
 
-    if (decoded.vaultUnlocked && decoded.role === 'ADMIN' && String(decoded.id) === String(systemAdminId)) {
-      const stepUpCookie = verifyStepUpCookie(req, jwtSecret, systemAdminId);
+    if (decoded.vaultUnlocked && decoded.role === 'ADMIN' && decoded.id) {
+      const subjectId = String(decoded.id);
+      const stepUpCookie = verifyStepUpCookie(req, jwtSecret, subjectId);
       const stepUpExp =
         typeof stepUpCookie?.exp === 'number'
           ? stepUpCookie.exp
@@ -113,15 +114,44 @@ export const adminAuth = async (req, res, next) => {
             ? decoded.stepUpExp
             : 0;
 
-      req.user = {
-        _id: systemAdminId,
-        role: 'ADMIN',
-        email: (process.env.GOVERNANCE_EMAIL || 'governance@amanahnetwork.org').trim(),
-        vaultUnlocked: true
-      };
+      const isSystemAdmin = subjectId === String(systemAdminId);
+      const agent = !isSystemAdmin
+        ? await AuthorizedAgent.findById(subjectId).select('-password').lean()
+        : null;
+
+      if (!isSystemAdmin && (!agent || !agent.isVerified)) {
+        return res.status(403).json({ error: 'Access Denied. Verified admin or agent account required.' });
+      }
+      if (agent?.lockUntil && new Date(agent.lockUntil).getTime() > Date.now()) {
+        return res.status(423).json({ error: 'Agent account is temporarily locked.' });
+      }
+      if (
+        agent &&
+        typeof decoded.tv === 'number' &&
+        typeof agent.tokenVersion === 'number' &&
+        decoded.tv !== agent.tokenVersion
+      ) {
+        return res.status(401).json({ error: 'Session has been revoked.' });
+      }
+
+      req.user = agent
+        ? {
+          _id: agent._id,
+          name: agent.name,
+          email: agent.email,
+          role: 'ADMIN',
+          permissions: agent.permissions || [],
+          vaultUnlocked: true
+        }
+        : {
+          _id: systemAdminId,
+          role: 'ADMIN',
+          email: (process.env.GOVERNANCE_EMAIL || 'governance@amanahnetwork.org').trim(),
+          vaultUnlocked: true
+        };
       req.authClaims = {
         ...decoded,
-        sub: String(systemAdminId),
+        sub: subjectId,
         role: 'ADMIN',
         vaultUnlocked: true,
         authMethod: decoded.authMethod || stepUpCookie?.authMethod || 'unknown',
