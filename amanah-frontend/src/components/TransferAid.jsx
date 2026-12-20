@@ -29,7 +29,7 @@ export default function TransferAid({ onAuthReset }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [stepUpOpen, setStepUpOpen] = useState(false);
-  const [stepUpEmail, setStepUpEmail] = useState('networkamanah60@gmail.com');
+  const [stepUpEmail, setStepUpEmail] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [stepUpError, setStepUpError] = useState('');
   const [isVerifyingStepUp, setIsVerifyingStepUp] = useState(false);
