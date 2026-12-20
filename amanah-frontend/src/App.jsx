@@ -111,7 +111,7 @@ function AppShell() {
           path="/transferaid"
           element={
             <AdminGuard>
-              <TransferAid />
+              <TransferAid onAuthReset={handleAuthReset} />
             </AdminGuard>
           }
         />

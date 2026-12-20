@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api from '../api';
+import { logoutAndRedirect } from '../utils/authLogout';
 
 const TRANSFER_ENDPOINT = '/api/admin/secure-aid-fund-transfer';
 
@@ -10,7 +12,9 @@ const createIdempotencyKey = () => {
   return `tx_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
 };
 
-export default function TransferAid() {
+export default function TransferAid({ onAuthReset }) {
+  const navigate = useNavigate();
+
   const [formData, setFormData] = useState({
     orgName: '',
     address: '',
@@ -23,6 +27,7 @@ export default function TransferAid() {
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [stepUpOpen, setStepUpOpen] = useState(false);
   const [stepUpEmail, setStepUpEmail] = useState('networkamanah60@gmail.com');
   const [totpCode, setTotpCode] = useState('');
@@ -31,6 +36,16 @@ export default function TransferAid() {
   const [pendingAttempt, setPendingAttempt] = useState(null);
 
   const activeKeyRef = useRef(null);
+
+  const handlePortalLogout = async () => {
+    if (loggingOut || isSubmitting || isVerifyingStepUp) return;
+    setLoggingOut(true);
+    try {
+      await logoutAndRedirect(navigate, { onReset: onAuthReset });
+    } finally {
+      setLoggingOut(false);
+    }
+  };
 
   const buildNormalizedTransferData = (source = formData) => ({
     orgName: String(source.orgName || '').trim(),
@@ -84,7 +99,7 @@ export default function TransferAid() {
   };
 
   const handleTransfer = async () => {
-    if (isSubmitting || isVerifyingStepUp) return;
+    if (isSubmitting || isVerifyingStepUp || loggingOut) return;
 
     const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
     const normalized = buildNormalizedTransferData(formData);
@@ -131,8 +146,7 @@ export default function TransferAid() {
       console.error('Transfer error:', error);
       const firstValidationError = error.response?.data?.errors?.[0]?.msg;
       alert(
-        `Transfer failed: ${firstValidationError || error.response?.data?.error || error.message
-        }`
+        `Transfer failed: ${firstValidationError || error.response?.data?.error || error.message}`
       );
     } finally {
       setIsSubmitting(false);
@@ -141,7 +155,7 @@ export default function TransferAid() {
 
   const handleStepUpSubmit = async (e) => {
     e.preventDefault();
-    if (isVerifyingStepUp) return;
+    if (isVerifyingStepUp || loggingOut) return;
 
     const cleanEmail = stepUpEmail.trim().toLowerCase();
     const cleanCode = totpCode.replace(/\s+/g, '');
@@ -188,7 +202,17 @@ export default function TransferAid() {
 
   return (
     <div className="p-10 max-w-2xl mx-auto font-mono">
-      <h1 className="text-2xl font-black mb-6">AID DISBURSEMENT PORTAL</h1>
+      <div className="flex items-center justify-between gap-4 mb-6">
+        <h1 className="text-2xl font-black">AID DISBURSEMENT PORTAL</h1>
+        <button
+          type="button"
+          disabled={loggingOut || isSubmitting || isVerifyingStepUp}
+          onClick={handlePortalLogout}
+          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-60"
+        >
+          {loggingOut ? 'Logging out...' : 'Logout'}
+        </button>
+      </div>
 
       <div className="grid grid-cols-1 gap-4">
         <input
@@ -279,7 +303,7 @@ export default function TransferAid() {
         <button
           type="button"
           onClick={handleTransfer}
-          disabled={isSubmitting || isVerifyingStepUp}
+          disabled={isSubmitting || isVerifyingStepUp || loggingOut}
           className="bg-black text-white p-4 font-bold hover:bg-green-800 transition disabled:bg-gray-400 disabled:cursor-not-allowed"
         >
           {isSubmitting ? 'PROCESSING TRANSFER...' : 'EXECUTE SECURE TRANSFER'}
@@ -318,7 +342,7 @@ export default function TransferAid() {
             <div className="flex gap-2 mt-2">
               <button
                 type="submit"
-                disabled={isVerifyingStepUp}
+                disabled={isVerifyingStepUp || loggingOut}
                 className="flex-1 bg-black text-white py-2 text-xs font-bold uppercase disabled:bg-gray-400"
               >
                 {isVerifyingStepUp ? 'Verifying...' : 'Verify & Retry'}
