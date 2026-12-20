@@ -12,10 +12,14 @@ if (issuerFlagIndex !== -1) {
     args.splice(issuerFlagIndex, 2);
 }
 
-const email = (args[0] || process.env.ADMIN_TOTP_EMAIL || 'networkamanah60@gmail.com')
-    .trim()
-    .toLowerCase();
-const providedSecret = args[1] ? args[1].replace(/\s+/g, '').toUpperCase() : undefined;
+const email = (args[0] || '').trim().toLowerCase();
+if (!email) {
+    throw new Error('Usage: node scripts/setup-totp.js <admin-email> [BASE32_SECRET]');
+}
+
+const providedSecret = args[1]
+    ? args[1].replace(/\s+/g, '').toUpperCase()
+    : undefined;
 
 const run = async () => {
     if (!process.env.MFA_ENCRYPTION_KEY) {
