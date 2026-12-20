@@ -4,7 +4,7 @@ import logo from '../../amanahlogo.png';
 import api from '../../api.js';
 
 export default function AccessPortal() {
-  const [email, setEmail] = useState('networkamanah60@gmail.com');
+  const [email, setEmail] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);

@@ -13,7 +13,7 @@ export default function Dashboard() {
   const [isCheckingSession, setIsCheckingSession] = useState(true);
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [vaultForm, setVaultForm] = useState({
-    email: 'networkamanah60@gmail.com',
+    email: '',
     totpCode: ''
   });
 
