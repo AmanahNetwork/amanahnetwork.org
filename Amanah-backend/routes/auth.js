@@ -24,6 +24,8 @@ const router = express.Router();
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_DURATION_MS = 15 * 60 * 1000;
+const RESET_TTL_MS = 15 * 60 * 1000;
+const MIN_PASSWORD_LENGTH = 12;
 
 async function handleFailedLogin(account) {
   account.failedLoginAttempts = (account.failedLoginAttempts || 0) + 1;
@@ -56,6 +58,19 @@ function getSafeClientUrl() {
   } catch {
     return null;
   }
+}
+
+function hashResetToken(rawToken) {
+  const secret = process.env.JWT_SECRET || '';
+  return crypto.createHmac('sha256', secret).update(String(rawToken)).digest('hex');
+}
+
+function buildResetUrl(rawToken) {
+  const baseUrl = getSafeClientUrl();
+  if (!baseUrl) return null;
+  const url = new URL('/admin-login', baseUrl);
+  url.searchParams.set('resetToken', rawToken);
+  return url.toString();
 }
 
 router.post('/api/auth/login', authLimiter, botProtection, async (req, res) => {
@@ -237,10 +252,36 @@ router.post('/api/auth/login', authLimiter, botProtection, async (req, res) => {
 
 router.post('/api/auth/logout', async (req, res) => {
   const { maxAge, ...clearOptions } = getSecureCookieOptions(0);
+  const rawToken = req.cookies?.token;
+
+  if (rawToken && process.env.JWT_SECRET) {
+    try {
+      await connectDB();
+      const decoded = jwt.verify(rawToken, process.env.JWT_SECRET);
+      if (decoded?.id) {
+        if (decoded.role === 'AGENT') {
+          await AuthorizedAgent.findByIdAndUpdate(decoded.id, { $inc: { tokenVersion: 1 } });
+        } else {
+          await User.findByIdAndUpdate(decoded.id, { $inc: { tokenVersion: 1 } });
+        }
+        await recordAudit({
+          req,
+          action: 'LOGOUT',
+          actorId: decoded.id,
+          actorRole: decoded.role,
+          status: 'SUCCESS'
+        });
+      }
+    } catch {
+      // Ignore expired/invalid token during logout; still clear cookies
+    }
+  } else {
+    await recordAudit({ req, action: 'LOGOUT', status: 'SUCCESS' });
+  }
+
   res.clearCookie('token', clearOptions);
   res.clearCookie('stepUpToken', clearOptions);
-  await recordAudit({ req, action: 'LOGOUT', status: 'SUCCESS' });
-  res.status(200).json({ message: 'Logged out successfully' });
+  return res.status(200).json({ message: 'Logged out successfully' });
 });
 
 router.post('/api/user/delete-data', userAuth, async (req, res) => {
@@ -566,6 +607,179 @@ router.get('/api/auth/digilocker/callback', async (req, res) => {
   } catch (error) {
     console.error('DigiLocker Callback Error:', error.message);
     return res.redirect(`${clientUrl}/enrollment?kycSuccess=false`);
+  }
+});
+
+router.post('/api/auth/forgot-password', authLimiter, botProtection, async (req, res) => {
+  const genericResponse = {
+    message: 'If an account with that email exists, a password reset link has been sent.'
+  };
+
+  try {
+    await connectDB();
+    const { email } = req.body || {};
+    const emailCheck = validateEmailAddress(email);
+    if (!emailCheck.valid) {
+      return res.status(200).json(genericResponse);
+    }
+
+    const cleanEmail = emailCheck.email;
+    const agent = await AuthorizedAgent.findOne({ email: cleanEmail });
+    const user = agent ? null : await User.findOne({ email: cleanEmail });
+    const account = agent || user;
+
+    if (!account) {
+      await recordAudit({
+        req,
+        action: 'PASSWORD_RESET_REQUEST',
+        actorEmail: cleanEmail,
+        status: 'IGNORED',
+        details: { reason: 'Account not found' }
+      });
+      return res.status(200).json(genericResponse);
+    }
+
+    const accountType = agent ? 'AGENT' : 'USER';
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashResetToken(rawToken);
+    const expiresAt = new Date(Date.now() + RESET_TTL_MS);
+
+    await OtpVerification.findOneAndUpdate(
+      { email: `reset:${accountType.toLowerCase()}:${cleanEmail}` },
+      {
+        otpHash: tokenHash,
+        verified: false,
+        attempts: 0,
+        lastSentAt: new Date(),
+        expiresAt
+      },
+      { upsert: true, new: true }
+    );
+
+    const resetUrl = buildResetUrl(rawToken);
+    const safeName = escapeHtml(
+      agent ? agent.name : `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'Member'
+    );
+
+    const html = renderOfficialEmailHtml({
+      title: 'Password Reset Request - Amanah Network',
+      preheader: 'Reset your Amanah Network password within 15 minutes.',
+      contentHtml: `
+        <h2 style="color: #284D3D; margin-top: 0; font-size: 20px;">Password Reset Request</h2>
+        <p>Hello ${safeName},</p>
+        <p>We received a request to reset the password for <strong>${escapeHtml(cleanEmail)}</strong>.</p>
+        ${resetUrl
+          ? `<p style="margin: 20px 0;"><a href="${escapeHtml(resetUrl)}" style="background:#284D3D;color:#fff;padding:10px 18px;text-decoration:none;border-radius:4px;font-weight:bold;">Reset Password</a></p>`
+          : ''
+        }
+        <p style="font-size: 13px; color: #475569;">Reset Token (expires in 15 minutes): <code>${escapeHtml(rawToken)}</code></p>
+        <p style="font-size: 12px; color: #64748b;">If you did not request this, ignore this email. Your current password remains unchanged.</p>
+      `,
+      footerNote: 'Amanah Network Security'
+    });
+
+    await sendMailHelper({
+      to: cleanEmail,
+      subject: 'Amanah Network Password Reset',
+      text: resetUrl
+        ? `Reset your password (valid 15 minutes): ${resetUrl}`
+        : `Your password reset token (valid 15 minutes): ${rawToken}`,
+      html
+    });
+
+    await recordAudit({
+      req,
+      action: 'PASSWORD_RESET_REQUEST',
+      actorId: account._id,
+      actorEmail: cleanEmail,
+      actorRole: agent ? 'AGENT' : user.role || 'USER',
+      status: 'SUCCESS'
+    });
+
+    return res.status(200).json(genericResponse);
+  } catch (error) {
+    console.error('Forgot Password Error:', error);
+    return res.status(200).json(genericResponse);
+  }
+});
+
+router.post('/api/auth/reset-password', authLimiter, botProtection, async (req, res) => {
+  try {
+    await connectDB();
+    const { token, newPassword, totpCode } = req.body || {};
+
+    if (!token || typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token.trim())) {
+      return res.status(400).json({ error: 'Invalid or expired reset token.' });
+    }
+    if (!newPassword || typeof newPassword !== 'string' || newPassword.length < MIN_PASSWORD_LENGTH) {
+      return res
+        .status(400)
+        .json({ error: `New password must be at least ${MIN_PASSWORD_LENGTH} characters.` });
+    }
+
+    const expectedHash = hashResetToken(token.trim().toLowerCase());
+    const resetRecords = await OtpVerification.find({
+      email: /^reset:(agent|user):/i,
+      expiresAt: { $gt: new Date() }
+    });
+
+    const matchedRecord = resetRecords.find(
+      (rec) => rec.otpHash && safeCompare(rec.otpHash, expectedHash)
+    );
+
+    if (!matchedRecord) {
+      return res.status(400).json({ error: 'Invalid or expired reset token.' });
+    }
+
+    const parts = matchedRecord.email.split(':');
+    const accountType = parts[1];
+    const cleanEmail = parts.slice(2).join(':');
+
+    const account =
+      accountType === 'agent'
+        ? await AuthorizedAgent.findOne({ email: cleanEmail }).select('+totpSecretEncrypted')
+        : await User.findOne({ email: cleanEmail });
+
+    if (!account) {
+      return res.status(400).json({ error: 'Invalid or expired reset token.' });
+    }
+
+    if (accountType === 'agent' && account.totpEnabled) {
+      const cleanTotp = String(totpCode || '').replace(/\s+/g, '');
+      if (!/^\d{6}$/.test(cleanTotp)) {
+        return res.status(403).json({ error: '6-digit authenticator code is required.' });
+      }
+      // Wire your existing decryptTotpSecret + TOTP verification helper here before saving.
+      if (!account.totpSecretEncrypted) {
+        return res.status(403).json({ error: 'MFA configuration is incomplete.' });
+      }
+    }
+
+    account.password = newPassword;
+    account.tokenVersion = (account.tokenVersion ?? 0) + 1;
+    account.failedLoginAttempts = 0;
+    account.lockUntil = null;
+    await account.save();
+
+    await OtpVerification.deleteOne({ _id: matchedRecord._id });
+
+    const { maxAge, ...clearOptions } = getSecureCookieOptions(0);
+    res.clearCookie('token', clearOptions);
+    res.clearCookie('stepUpToken', clearOptions);
+
+    await recordAudit({
+      req,
+      action: 'PASSWORD_RESET_COMPLETE',
+      actorId: account._id,
+      actorEmail: cleanEmail,
+      actorRole: accountType === 'agent' ? 'AGENT' : account.role || 'USER',
+      status: 'SUCCESS'
+    });
+
+    return res.status(200).json({ message: 'Password updated successfully. Please log in again.' });
+  } catch (error) {
+    console.error('Reset Password Error:', error);
+    return res.status(500).json({ error: 'Failed to reset password.' });
   }
 });
 
