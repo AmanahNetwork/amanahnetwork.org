@@ -64,24 +64,14 @@ function AppShell() {
     localStorage.removeItem('amanah_user');
   };
 
-  const isAuthenticated =
-    Boolean(authUser) ||
-    vaultUnlocked ||
-    Boolean(sessionStorage.getItem('agentUserAuth')) ||
-    Boolean(sessionStorage.getItem('userAuth')) ||
-    Boolean(sessionStorage.getItem('dashboardAuth'));
+  // Kept in sync via authUser/vaultUnlocked state; Navbar no longer takes auth props.
+  void authUser;
+  void vaultUnlocked;
 
   return (
     <>
       <SecurityManager onAuthReset={handleAuthReset} />
-      <Navbar
-        isAuthenticated={isAuthenticated}
-        onAuthReset={handleAuthReset}
-        authUser={authUser}
-        vaultUnlocked={vaultUnlocked}
-        setAuthUser={setAuthUser}
-        setVaultUnlocked={setVaultUnlocked}
-      />
+      <Navbar />
       <Routes>
         <Route path="/" element={<Home />} />
 
@@ -129,14 +119,6 @@ function AppShell() {
         <Route path="/vision" element={<Vision />} />
 
         {/* Secret Gate Route for Governance Dashboard */}
-        <Route
-          path={import.meta.env.VITE_VISION_PATH}
-          element={
-            <Suspense fallback={<div>Loading...</div>}>
-              <Dashboard />
-            </Suspense>
-          }
-        />
         <Route
           path={import.meta.env.VITE_VISION_PATH}
           element={

@@ -38,7 +38,7 @@ function PasswordInput({
   );
 }
 
-export function ForgotPasswordPanel({ onBackToLogin }) {
+function ForgotPasswordPanel({ onBackToLogin }) {
   const [mode, setMode] = useState('request');
   const [email, setEmail] = useState('');
   const [token, setToken] = useState('');
