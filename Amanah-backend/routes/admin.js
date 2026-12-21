@@ -23,7 +23,7 @@ import {
   validateEmailAddress,
   validatePhoneNumber
 } from '../utils/security.js';
-import { apiLimiter, authLimiter, ledgerEmailLimiter } from '../middleware/rateLimiters.js';
+import { apiLimiter, authLimiter, ledgerEmailLimiter, verifyVaultLimiter } from '../middleware/rateLimiters.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
 import { verifyAdminStepUp } from '../services/mfaService.js';
 
@@ -359,7 +359,7 @@ router.post(
 
 router.post(
   '/api/admin/verify-vault',
-  authLimiter,
+  verifyVaultLimiter,
   enforceAdminIpAllowlist,
   attachOptionalSessionUser,
   async (req, res) => {

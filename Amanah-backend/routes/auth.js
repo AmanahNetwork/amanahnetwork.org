@@ -65,14 +65,6 @@ function hashResetToken(rawToken) {
   return crypto.createHmac('sha256', secret).update(String(rawToken)).digest('hex');
 }
 
-function buildResetUrl(rawToken) {
-  const baseUrl = getSafeClientUrl();
-  if (!baseUrl) return null;
-  const url = new URL('/admin-login', baseUrl);
-  url.searchParams.set('resetToken', rawToken);
-  return url.toString();
-}
-
 router.post('/api/auth/login', authLimiter, botProtection, async (req, res) => {
   try {
     await connectDB();
