@@ -2,7 +2,6 @@ import express from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import axios from 'axios';
 import User from '../models/User.js';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import OtpVerification from '../models/OtpVerification.js';
@@ -16,7 +15,7 @@ import {
   validateEmailAddress,
   validatePhoneNumber
 } from '../utils/security.js';
-import { botProtection, userAuth } from '../middleware/security.js';
+import { botProtection } from '../middleware/security.js';
 import { authLimiter, otpLimiter } from '../middleware/rateLimiters.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
 
@@ -276,62 +275,6 @@ router.post('/api/auth/logout', async (req, res) => {
   return res.status(200).json({ message: 'Logged out successfully' });
 });
 
-router.post('/api/user/delete-data', userAuth, async (req, res) => {
-  try {
-    await connectDB();
-    const userId = req.user?._id;
-    if (!userId) {
-      return res
-        .status(401)
-        .json({ error: 'Unauthorized: Valid user session required for data deletion.' });
-    }
-
-    const anonymizedEmail = `deleted_${Date.now()}_${crypto.randomBytes(4).toString('hex')}@anonymized.amanah`;
-    const updated = await User.findByIdAndUpdate(
-      userId,
-      {
-        $set: {
-          firstName: 'Anonymized',
-          lastName: 'User',
-          email: anonymizedEmail,
-          mobileNumber: '',
-          isVerified: false,
-          failedLoginAttempts: 0,
-          lockUntil: null
-        },
-        $inc: { tokenVersion: 1 },
-        $unset: {
-          password: '',
-          verificationToken: ''
-        }
-      },
-      { new: true }
-    );
-
-    if (!updated) {
-      return res.status(404).json({ error: 'User account not found.' });
-    }
-
-    await recordAudit({
-      req,
-      action: 'GDPR_DATA_DELETION',
-      actorId: userId,
-      status: 'SUCCESS'
-    });
-
-    const { maxAge, ...clearOptions } = getSecureCookieOptions(0);
-    res.clearCookie('token', clearOptions);
-    res.clearCookie('stepUpToken', clearOptions);
-    return res.status(200).json({
-      message:
-        'Personal identifying information has been successfully removed in compliance with privacy policies.'
-    });
-  } catch (error) {
-    console.error('Data Deletion Error:', error);
-    return res.status(500).json({ error: 'Failed to process data deletion request.' });
-  }
-});
-
 router.post('/api/register', authLimiter, botProtection, async (req, res) => {
   try {
     await connectDB();
@@ -544,61 +487,6 @@ router.post('/api/auth/verify-otp', authLimiter, botProtection, async (req, res)
   } catch (err) {
     console.error('OTP Verify Error:', err);
     return res.status(500).json({ error: 'Failed to verify OTP. Please try again.' });
-  }
-});
-
-router.get('/api/auth/digilocker', (req, res) => {
-  if (!process.env.DL_ID || !process.env.DL_SECRET) {
-    return res.status(503).json({ error: 'DigiLocker integration is not configured.' });
-  }
-  const state = crypto.randomBytes(24).toString('hex');
-  res.cookie('dl_oauth_state', state, getSecureCookieOptions(10 * 60 * 1000));
-  const params = new URLSearchParams({
-    client_id: process.env.DL_ID,
-    response_type: 'code',
-    state
-  });
-  return res.redirect(`https://api.digitallocker.gov.in/authorize?${params.toString()}`);
-});
-
-router.get('/api/auth/digilocker/callback', async (req, res) => {
-  const clientUrl = getSafeClientUrl();
-  const { code, state } = req.query;
-  const expectedState = req.cookies?.dl_oauth_state;
-  const { maxAge, ...clearOptions } = getSecureCookieOptions(0);
-  res.clearCookie('dl_oauth_state', clearOptions);
-
-  if (!clientUrl) {
-    return res.status(500).json({ error: 'Server Configuration Error: CLIENT_URL is invalid or missing.' });
-  }
-
-  if (!code || !state || !expectedState || !safeCompare(String(state), String(expectedState))) {
-    return res.redirect(`${clientUrl}/enrollment?kycSuccess=false`);
-  }
-
-  try {
-    const tokenRes = await axios.post('https://api.digitallocker.gov.in/token', {
-      code,
-      client_id: process.env.DL_ID,
-      client_secret: process.env.DL_SECRET,
-      grant_type: 'authorization_code'
-    });
-    const profile = await axios.get('https://api.digitallocker.gov.in/user', {
-      headers: { Authorization: `Bearer ${tokenRes.data.access_token}` }
-    });
-    const jwtSecret = process.env.JWT_SECRET;
-    if (jwtSecret && profile?.data?.name) {
-      const kycToken = jwt.sign(
-        { kycVerified: true, name: profile.data.name, jti: crypto.randomUUID() },
-        jwtSecret,
-        { expiresIn: '15m' }
-      );
-      res.cookie('dl_kyc', kycToken, getSecureCookieOptions(15 * 60 * 1000));
-    }
-    return res.redirect(`${clientUrl}/enrollment?kycSuccess=true`);
-  } catch (error) {
-    console.error('DigiLocker Callback Error:', error.message);
-    return res.redirect(`${clientUrl}/enrollment?kycSuccess=false`);
   }
 });
 

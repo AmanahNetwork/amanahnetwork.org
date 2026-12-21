@@ -1,5 +1,3 @@
-import jwt from 'jsonwebtoken';
-import User from '../models/User.js';
 import { getAllowedOrigins } from '../config/env.js';
 import { sanitizeNoSqlInPlace } from '../utils/security.js';
 
@@ -57,40 +55,4 @@ export const httpsRedirect = (req, res, next) => {
     return res.redirect(301, `https://${req.headers.host}${req.url}`);
   }
   next();
-};
-
-export const userAuth = async (req, res, next) => {
-  let token = req.cookies?.token;
-  if (!token && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
-    token = req.headers.authorization.split(' ')[1];
-  }
-  if (!token) {
-    return res.status(401).json({ error: 'Access Denied. Authentication token required.' });
-  }
-  try {
-    const jwtSecret = process.env.JWT_SECRET;
-    if (!jwtSecret) {
-      return res.status(500).json({ error: 'Server Configuration Error: JWT_SECRET missing' });
-    }
-    const decoded = jwt.verify(token, jwtSecret);
-    const user = await User.findById(decoded.id).select('-verificationToken -password');
-    if (!user || !user.isVerified) {
-      return res.status(403).json({ error: 'Access Denied. Verified user account required.' });
-    }
-    if (user.lockUntil && new Date(user.lockUntil).getTime() > Date.now()) {
-      return res.status(423).json({ error: 'Account is temporarily locked.' });
-    }
-    if (
-      typeof decoded.tv === 'number' &&
-      typeof user.tokenVersion === 'number' &&
-      decoded.tv !== user.tokenVersion
-    ) {
-      return res.status(401).json({ error: 'Session has been revoked.' });
-    }
-    req.user = user;
-    return next();
-  } catch (err) {
-    console.error('User Auth Verification Error:', err.message);
-    return res.status(401).json({ error: 'Invalid or expired session token.' });
-  }
 };

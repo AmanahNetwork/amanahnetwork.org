@@ -36,19 +36,27 @@ test('2. CORS rejects disallowed origins and allows configured origins', async (
   assert.equal(allowed.headers['access-control-allow-origin'], 'https://amanahnetwork.org');
 });
 
-test('3. Unauthenticated access to admin, transfer, and GDPR endpoints is rejected with 401', async () => {
+test('3. Unauthenticated access to admin and transfer endpoints is rejected with 401', async () => {
   const endpoints = [
     { method: 'get', path: '/api/admin/ledger' },
     { method: 'get', path: '/api/admin/analytics' },
     { method: 'post', path: '/api/admin/create-member' },
-    { method: 'post', path: '/api/admin/secure-aid-fund-transfer' },
-    { method: 'post', path: '/api/user/delete-data' }
+    { method: 'post', path: '/api/admin/secure-aid-fund-transfer' }
   ];
 
   for (const ep of endpoints) {
     const res = await request(app)[ep.method](ep.path).send({});
     assert.equal(res.status, 401, `${ep.method.toUpperCase()} ${ep.path} should return 401`);
   }
+});
+
+test('3b. Removed unused routes (delete-data, digilocker) return 404', async () => {
+  const del = await request(app).post('/api/user/delete-data').send({});
+  assert.equal(del.status, 404);
+  const dl = await request(app).get('/api/auth/digilocker');
+  assert.equal(dl.status, 404);
+  const dlCb = await request(app).get('/api/auth/digilocker/callback');
+  assert.equal(dlCb.status, 404);
 });
 
 test('4. POST /api/contact validates inputs and does not mask delivery errors as 200', async () => {
