@@ -1,9 +1,10 @@
 import { getAllowedOrigins } from '../config/env.js';
 import { sanitizeNoSqlInPlace } from '../utils/security.js';
+import logger from '../utils/logger.js';
 
 export const botProtection = (req, res, next) => {
   if (req.body && req.body._hp_website) {
-    console.warn(`[BOT BLOCKED] Honeypot triggered from IP ${req.ip}`);
+    logger.warn({ ip: req.ip }, 'Bot honeypot triggered');
     return res.status(400).json({ error: 'Automated submission rejected.' });
   }
   const ua = req.headers['user-agent'] || '';

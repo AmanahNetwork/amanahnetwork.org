@@ -9,6 +9,7 @@ import { connectDB } from '../config/db.js';
 import { createLedgerEntry } from '../services/ledgerService.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { safeCompare } from '../utils/security.js';
+import logger from '../utils/logger.js';
 
 const router = express.Router();
 
@@ -305,7 +306,7 @@ router.post(
             if (err?.status === 404) {
                 return res.status(404).json({ error: err.message });
             }
-            console.error('[Webhook] Payout reconciliation error:', err);
+            logger.error({ err: err?.message || err }, 'Payout webhook reconciliation error');
             return res.status(500).json({ error: 'Payout reconciliation failed.' });
         } finally {
             await session.endSession();

@@ -1,5 +1,6 @@
 import RateLimitRecord from '../models/RateLimitRecord.js';
 import { connectDB } from '../config/db.js';
+import logger from '../utils/logger.js';
 
 export const createMongoStore = (windowMs) => {
   if (!process.env.MONGO_URI) return undefined;
@@ -41,7 +42,7 @@ export const createMongoStore = (windowMs) => {
           resetTime: doc.expiresAt
         };
       } catch (err) {
-        console.error('[RateLimit Store Error]', err?.message || err);
+        logger.error({ err: err?.message || err }, 'RateLimit store increment error');
         return {
           totalHits: Number.MAX_SAFE_INTEGER,
           resetTime: new Date(Date.now() + windowMs)
@@ -53,7 +54,7 @@ export const createMongoStore = (windowMs) => {
         await connectDB();
         await RateLimitRecord.updateOne({ key, hits: { $gt: 0 } }, { $inc: { hits: -1 } });
       } catch (err) {
-        console.error('[RateLimit Decrement Error]', err?.message || err);
+        logger.error({ err: err?.message || err }, 'RateLimit store decrement error');
       }
     },
     async resetKey(key) {
@@ -61,7 +62,7 @@ export const createMongoStore = (windowMs) => {
         await connectDB();
         await RateLimitRecord.deleteOne({ key });
       } catch (err) {
-        console.error('[RateLimit Reset Error]', err?.message || err);
+        logger.error({ err: err?.message || err }, 'RateLimit store reset error');
       }
     }
   };

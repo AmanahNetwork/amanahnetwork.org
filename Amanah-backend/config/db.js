@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import logger from '../utils/logger.js';
 
 let connectPromise = null;
 
@@ -21,11 +22,11 @@ export const connectDB = async () => {
         maxPoolSize: Number(process.env.MONGO_MAX_POOL_SIZE || 20)
       })
       .then(() => {
-        console.log('Connected to MongoDB Atlas');
+        logger.info('Connected to MongoDB Atlas');
         return mongoose.connection;
       })
       .catch((err) => {
-        console.error('--- DATABASE CONNECTION FAILURE ---', err.message);
+        logger.error({ err: err.message }, 'Database connection failure');
         throw err;
       })
       .finally(() => {

@@ -1,13 +1,14 @@
 import { Resend } from 'resend';
 import { escapeHtml } from '../utils/security.js';
+import logger from '../utils/logger.js';
 
 const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
 const resend = resendApiKey ? new Resend(resendApiKey) : null;
 
 if (resend) {
-  console.log('[INFO] Resend email service initialized successfully');
+  logger.info('Resend email service initialized successfully');
 } else {
-  console.warn('[WARN] RESEND_API_KEY is not configured in environment variables');
+  logger.warn('RESEND_API_KEY is not configured in environment variables');
 }
 
 export const renderOfficialEmailHtml = ({ title, preheader, contentHtml, footerNote }) => {
@@ -78,12 +79,12 @@ export const renderOfficialEmailHtml = ({ title, preheader, contentHtml, footerN
 export const sendMailHelper = async ({ to, subject, html, text, replyTo, fromName = 'Amanah Network' }) => {
   const cleanTo = String(to).toLowerCase().trim();
   if (!cleanTo || !cleanTo.includes('@')) {
-    console.error('[ERROR] Invalid recipient email provided to sendMailHelper:', to);
+    logger.error('Invalid recipient email provided to sendMailHelper');
     return { success: false, error: 'Invalid recipient email' };
   }
 
   if (!resend) {
-    console.warn(`[WARN] Email sending skipped for ${cleanTo}: RESEND_API_KEY not configured`);
+    logger.warn('Email sending skipped: RESEND_API_KEY not configured');
     return { success: false, error: 'Resend API key is not configured' };
   }
 
@@ -102,14 +103,14 @@ export const sendMailHelper = async ({ to, subject, html, text, replyTo, fromNam
 
     const { data, error } = await resend.emails.send(payload);
     if (error) {
-      console.error(`[ERROR] Resend API failed for ${cleanTo}:`, error.message || error);
+      logger.error({ err: error.message || error }, 'Resend API delivery failed');
       return { success: false, error: error.message || 'Resend delivery failed' };
     }
 
-    console.log(`[INFO] Email delivered via Resend API to: ${cleanTo} (ID: ${data?.id || 'delivered'})`);
+    logger.info({ emailId: data?.id || 'delivered' }, 'Email delivered via Resend API');
     return { success: true, provider: 'resend', id: data?.id };
   } catch (resendErr) {
-    console.error(`[ERROR] Resend exception sending to ${cleanTo}:`, resendErr.message);
+    logger.error({ err: resendErr.message }, 'Resend delivery exception');
     return { success: false, error: resendErr.message };
   }
 };

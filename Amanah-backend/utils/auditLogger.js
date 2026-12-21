@@ -1,6 +1,7 @@
 import AuditCounter from '../models/AuditCounter.js';
 import AuditLog from '../models/AuditLog.js';
 import { GENESIS_HASH } from './verifyAuditChain.js';
+import logger from './logger.js';
 
 const COUNTER_ID = 'audit_log_seq';
 
@@ -81,6 +82,6 @@ export const recordAudit = async ({
     await logEntry.save();
   } catch (err) {
     // Non-blocking: audit logging failures must never bring down primary transactions
-    console.error('[WARN] Failed to write audit log entry:', err.message);
+    logger.error({ err: err.message, action }, 'Failed to write audit log entry');
   }
 };

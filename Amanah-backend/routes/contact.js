@@ -3,6 +3,7 @@ import { escapeHtml, validateEmailAddress, validatePhoneNumber } from '../utils/
 import { botProtection } from '../middleware/security.js';
 import { contactLimiter } from '../middleware/rateLimiters.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
+import logger from '../utils/logger.js';
 
 const router = express.Router();
 
@@ -70,14 +71,14 @@ router.post('/api/contact', contactLimiter, botProtection, async (req, res) => {
     });
 
     if (!mailResult.success) {
-      console.error('[Contact] Mail delivery failed:', mailResult.error);
+      logger.error({ err: mailResult.error }, 'Contact mail delivery failed');
       return res.status(502).json({ error: 'Unable to deliver contact application right now. Please try again later.' });
     }
 
-    console.log(`[INFO] Contact application from ${safeName} (${safeEmail}) delivered via Resend`);
+    logger.info('Contact application delivered via Resend');
     return res.status(200).json({ message: 'Application submitted successfully.' });
   } catch (err) {
-    console.error('[Contact] Unexpected mailer error:', err.message);
+    logger.error({ err: err.message }, 'Unexpected contact mailer error');
     return res.status(500).json({ error: 'Failed to process contact submission.' });
   }
 });

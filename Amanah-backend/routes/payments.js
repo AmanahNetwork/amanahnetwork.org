@@ -16,6 +16,7 @@ import {
 } from '../services/paymentService.js';
 import { createLedgerEntry } from '../services/ledgerService.js';
 import { sendDonationEmail } from '../services/mailService.js';
+import logger from '../utils/logger.js';
 
 const router = express.Router();
 
@@ -72,7 +73,7 @@ router.post('/api/payment/create-order', paymentLimiter, botProtection, async (r
 
     return res.status(200).json(order);
   } catch (error) {
-    console.error('Payment Creation Error:', error);
+    logger.error({ err: error?.message || error }, 'Payment creation error');
     return res.status(500).json({ error: 'Failed to create payment order.' });
   }
 });
@@ -101,7 +102,7 @@ router.post('/api/payment/verify', paymentLimiter, async (req, res) => {
       signature: razorpay_signature
     });
     if (!signatureValid) {
-      console.warn('HMAC Signature mismatch for payment:', razorpay_payment_id);
+      logger.warn({ paymentId: razorpay_payment_id }, 'HMAC signature mismatch for payment');
       return res.status(400).json({ error: 'Invalid payment signature.' });
     }
 
@@ -111,7 +112,7 @@ router.post('/api/payment/verify', paymentLimiter, async (req, res) => {
       expectedAmountInr: amount
     });
     if (!reconciliation.valid) {
-      console.warn('Payment reconciliation failed:', reconciliation.reason);
+      logger.warn({ reason: reconciliation.reason }, 'Payment reconciliation failed');
       return res.status(400).json({ error: reconciliation.reason || 'Payment reconciliation failed.' });
     }
 
@@ -184,7 +185,7 @@ router.post('/api/payment/verify', paymentLimiter, async (req, res) => {
         razorpay_payment_id
       );
     } catch (mailErr) {
-      console.error('Donation receipt email warning:', mailErr?.message || mailErr);
+      logger.error({ err: mailErr?.message || mailErr }, 'Donation receipt email warning');
     }
 
     return res.status(200).json({ status: 'success', message: 'Donation verified.' });
@@ -192,7 +193,7 @@ router.post('/api/payment/verify', paymentLimiter, async (req, res) => {
     if (error?.status === 503) {
       return res.status(503).json({ error: error.message });
     }
-    console.error('Payment Verification Error:', error);
+    logger.error({ err: error?.message || error }, 'Payment verification error');
     if (error?.code === 11000 || (error?.message && error.message.includes('duplicate key'))) {
       return res.status(200).json({ status: 'success', message: 'Donation verified and recorded.' });
     }

@@ -12,6 +12,7 @@ import contactRoutes from '../routes/contact.js';
 import adminRoutes from '../routes/admin.js';
 import webhookRoutes from '../routes/webhooks.js';
 import { createTransferRouter } from '../routes/transfers.js';
+import logger from '../utils/logger.js';
 
 if (process.env.NODE_ENV !== 'test') {
   validateStartupEnv();
@@ -113,7 +114,7 @@ app.get('/', (req, res) => {
 });
 
 app.use((err, req, res, next) => {
-  console.error('--- GLOBAL API ERROR ---', err.stack || err.message || err);
+  logger.error({ err: err.message, status: err.status || 500, path: req.path }, 'Global API error');
   const isProd = process.env.NODE_ENV === 'production';
   const status = err.status || 500;
   res.status(status).json({
@@ -124,7 +125,7 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 5000;
 if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
   app.listen(PORT, () => {
-    console.log('Amanah Backend Server running');
+    logger.info({ port: PORT }, 'Amanah Backend Server running');
   });
 }
 

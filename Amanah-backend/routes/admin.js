@@ -26,6 +26,7 @@ import {
 import { apiLimiter, authLimiter, ledgerEmailLimiter, verifyVaultLimiter } from '../middleware/rateLimiters.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
 import { verifyAdminStepUp } from '../services/mfaService.js';
+import logger from '../utils/logger.js';
 
 const router = express.Router();
 
@@ -192,7 +193,7 @@ router.post(
         inviteSent: Boolean(mailRes?.success)
       });
     } catch (error) {
-      console.error('Create Member Error:', error);
+      logger.error({ err: error?.message || error }, 'Create member error');
       if (error?.code === 11000) {
         return res.status(409).json({ error: 'An account with this email already exists.' });
       }
@@ -264,7 +265,7 @@ router.post(
 
       return res.status(201).json({ message: 'Agent enrolled successfully.' });
     } catch (error) {
-      console.error('Enrollment Error:', error);
+      logger.error({ err: error?.message || error }, 'Agent enrollment error');
       if (error?.code === 11000) {
         return res.status(409).json({ error: 'Enrollment failed. Email already exists in the system.' });
       }
@@ -351,7 +352,7 @@ router.post(
         }
       });
     } catch (error) {
-      console.error('Approve Agent Error:', error);
+      logger.error({ err: error?.message || error }, 'Approve agent error');
       return res.status(500).json({ error: 'Failed to approve agent account.' });
     }
   }
@@ -437,7 +438,7 @@ router.post(
       await recordAudit({ req, action: 'VAULT_UNLOCKED', status: 'FAILED' });
       return res.status(403).json({ error: 'Invalid Governance Key' });
     } catch (error) {
-      console.error('Verify Vault Error:', error);
+      logger.error({ err: error?.message || error }, 'Verify vault error');
       return res.status(500).json({ error: 'Failed to verify vault step-up.' });
     }
   }
@@ -464,7 +465,7 @@ router.get(
         updatedAt: reserve?.updatedAt || null
       });
     } catch (error) {
-      console.error('Reserve Fetch Error:', error);
+      logger.error({ err: error?.message || error }, 'Reserve fetch error');
       return res.status(500).json({ error: 'Failed to load treasury reserve.' });
     }
   }
@@ -497,7 +498,7 @@ router.get(
         }
       });
     } catch (error) {
-      console.error('CRITICAL_LEDGER_ERROR:', error);
+      logger.error({ err: error?.message || error }, 'Ledger fetch error');
       return res.status(500).json({ error: 'Error fetching ledger.' });
     }
   }
@@ -605,7 +606,7 @@ router.post(
 
       return res.status(200).json({ message: `Ledger report sent successfully to ${emailCheck.email}` });
     } catch (error) {
-      console.error('Send Ledger Email Error:', error);
+      logger.error({ err: error?.message || error }, 'Send ledger email error');
       return res.status(500).json({ error: 'Failed to send ledger email.' });
     }
   }
@@ -663,7 +664,7 @@ router.get(
         balance: received - spent
       });
     } catch (error) {
-      console.error('Analytics Route Error:', error);
+      logger.error({ err: error?.message || error }, 'Analytics route error');
       return res.status(500).json({ error: 'Failed to load analytics data' });
     }
   }
@@ -688,7 +689,7 @@ router.get(
         errors: result.errors
       });
     } catch (err) {
-      console.error('[Admin] Audit chain health check failed:', err);
+      logger.error({ err: err?.message || err }, 'Audit chain health check failed');
       return res.status(500).json({
         ok: false,
         error: 'Failed to verify audit chain integrity.'

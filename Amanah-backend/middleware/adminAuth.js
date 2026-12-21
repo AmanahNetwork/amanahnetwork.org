@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import User from '../models/User.js';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import { getSystemAdminId } from '../config/env.js';
+import logger from '../utils/logger.js';
 
 const safeCompare = (a, b) => {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
@@ -213,7 +214,7 @@ export const adminAuth = async (req, res, next) => {
 
     return res.status(403).json({ error: 'Access Denied. Insufficient permissions.' });
   } catch (err) {
-    console.error('Auth Middleware JWT Verification Error:', err.message);
+    logger.error({ err: err.message }, 'Auth middleware JWT verification error');
     return res.status(401).json({ error: 'Invalid or expired session token.' });
   }
 };

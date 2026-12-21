@@ -11,6 +11,7 @@ import { transferIpLimiter, transferUserLimiter } from '../middleware/rateLimite
 import { verifyBankAccountWithGateway } from '../services/paymentService.js';
 import { createLedgerEntry } from '../services/ledgerService.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
+import logger from '../utils/logger.js';
 
 export function createTransferRouter(secretTransferPath) {
   if (!secretTransferPath || typeof secretTransferPath !== 'string' || !secretTransferPath.startsWith('/')) {
@@ -159,7 +160,7 @@ export function createTransferRouter(secretTransferPath) {
           session = await mongoose.startSession();
           session.startTransaction();
         } catch (txErr) {
-          console.error('MongoDB transaction unavailable for aid transfer:', txErr?.message || txErr);
+          logger.error({ err: txErr?.message || txErr }, 'MongoDB transaction unavailable for aid transfer');
           await TransferAid.updateOne(
             { _id: transferDoc._id, status: 'PENDING' },
             { $set: { status: 'FAILED', failureReason: 'TRANSACTION_UNAVAILABLE' } }
@@ -252,7 +253,7 @@ export function createTransferRouter(secretTransferPath) {
               text: `Hello ${normalizedOrgName}, your donation of INR ${normalizedAmount} has been successfully processed and sent to account ${maskedAcc}. Transaction ID: ${transferDoc._id}.`
             });
           } catch (mailErr) {
-            console.error('Disbursement Mail Warning:', mailErr.message);
+            logger.error({ err: mailErr.message }, 'Disbursement mail warning');
           }
         }
 
@@ -284,7 +285,7 @@ export function createTransferRouter(secretTransferPath) {
               transactionId: transferDoc._id
             });
           } catch (refundErr) {
-            console.error('Reserve Refund Error:', refundErr);
+            logger.error({ err: refundErr?.message || refundErr }, 'Reserve refund error');
           }
         }
 
@@ -309,7 +310,7 @@ export function createTransferRouter(secretTransferPath) {
         if (error.status === 503) {
           return res.status(503).json({ error: error.message });
         }
-        console.error('Transfer Transaction Aborted:', error);
+        logger.error({ err: error?.message || error }, 'Transfer transaction aborted');
         const isProd = process.env.NODE_ENV === 'production';
         return res.status(500).json({ error: isProd ? 'Transfer failed.' : error.message });
       } finally {

@@ -18,6 +18,7 @@ import {
 import { botProtection } from '../middleware/security.js';
 import { authLimiter, otpLimiter } from '../middleware/rateLimiters.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
+import logger from '../utils/logger.js';
 
 const router = express.Router();
 
@@ -239,7 +240,7 @@ router.post('/api/auth/login', authLimiter, botProtection, async (req, res) => {
     });
     return res.status(401).json({ error: 'Invalid credentials' });
   } catch (error) {
-    console.error('Login Endpoint Error:', error);
+    logger.error({ err: error?.message || error }, 'Login endpoint error');
     return res.status(500).json({ error: 'Internal Server Error during authentication.' });
   }
 });
@@ -352,12 +353,12 @@ router.post('/api/register', authLimiter, botProtection, async (req, res) => {
         text: `Hello ${firstName},\n\nWe are thrilled to welcome you to the Amanah Network! Your account has been created successfully.\nThank you for joining us in making a difference!`
       });
     } catch (emailErr) {
-      console.error('Email notification warning:', emailErr.message);
+      logger.error({ err: emailErr.message }, 'Welcome email notification warning');
     }
 
     return res.status(201).json({ message: 'Registration successful! Account created.' });
   } catch (error) {
-    console.error('Registration error:', error);
+    logger.error({ err: error?.message || error }, 'Registration error');
     if (error?.code === 11000) {
       return res.status(409).json({ error: 'An account with this email address already exists.' });
     }
@@ -379,7 +380,7 @@ router.get('/api/verify/:token', async (req, res) => {
     if (!user) return res.status(400).send('Invalid or expired token.');
     return res.send('<h1>Account Verified!</h1>');
   } catch (error) {
-    console.error('Token Verification Error:', error);
+    logger.error({ err: error?.message || error }, 'Token verification error');
     return res.status(500).send('Verification service unavailable.');
   }
 });
@@ -419,7 +420,7 @@ router.post('/api/auth/send-otp', otpLimiter, botProtection, async (req, res) =>
       { upsert: true, new: true }
     );
   } catch (err) {
-    console.error('OTP Store Error:', err);
+    logger.error({ err: err?.message || err }, 'OTP store error');
     return res.status(500).json({ error: 'Failed to generate OTP. Please try again.' });
   }
 
@@ -452,7 +453,7 @@ router.post('/api/auth/send-otp', otpLimiter, botProtection, async (req, res) =>
     return res.json({ message: 'OTP Sent successfully to your email.' });
   }
 
-  console.warn(`[OTP Notice] Direct delivery returned warning for ${cleanEmail}. Internal OTP generated.`);
+  logger.warn('OTP direct delivery returned warning; internal OTP generated');
   return res.json({
     message: 'OTP Sent',
     ...(process.env.NODE_ENV === 'development' ? { debugOtp: otp } : {})
@@ -488,7 +489,7 @@ router.post('/api/auth/verify-otp', authLimiter, botProtection, async (req, res)
     await record.save();
     return res.status(400).json({ error: 'Invalid OTP' });
   } catch (err) {
-    console.error('OTP Verify Error:', err);
+    logger.error({ err: err?.message || err }, 'OTP verify error');
     return res.status(500).json({ error: 'Failed to verify OTP. Please try again.' });
   }
 });
@@ -576,7 +577,7 @@ router.post('/api/auth/forgot-password', authLimiter, botProtection, async (req,
 
     return res.status(200).json(genericResponse);
   } catch (error) {
-    console.error('Forgot Password Error:', error);
+    logger.error({ err: error?.message || error }, 'Forgot password error');
     return res.status(200).json(genericResponse);
   }
 });
@@ -656,7 +657,7 @@ router.post('/api/auth/reset-password', authLimiter, botProtection, async (req, 
 
     return res.status(200).json({ message: 'Password updated successfully. Please log in again.' });
   } catch (error) {
-    console.error('Reset Password Error:', error);
+    logger.error({ err: error?.message || error }, 'Reset password error');
     return res.status(500).json({ error: 'Failed to reset password.' });
   }
 });
