@@ -46,10 +46,12 @@ export const getSystemAdminId = () =>
 export const validateStartupEnv = () => {
   const required = ['MONGO_URI', 'JWT_SECRET', 'CLIENT_URL'];
   if (process.env.NODE_ENV === 'production') {
-    required.push('APP_URL', 'SECRET_TRANSFER_PATH', 'RESEND_FROM_EMAIL');
+    required.push('APP_URL', 'SECRET_TRANSFER_PATH', 'RESEND_FROM_EMAIL', 'OTP_SECRET', 'MFA_ENCRYPTION_KEY');
   }
   const missing = required.filter((k) => !(process.env[k] || '').trim());
   if (missing.length > 0) {
-    throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
+    throw new Error(
+      `Startup aborted — missing required environment variable(s): ${missing.join(', ')}. See Amanah-backend/.env.example.`
+    );
   }
 };

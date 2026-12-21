@@ -14,7 +14,7 @@ if (issuerFlagIndex !== -1) {
 
 const email = (args[0] || '').trim().toLowerCase();
 if (!email) {
-    throw new Error('Usage: node scripts/setup-totp.js <admin-email> [BASE32_SECRET]');
+    throw new Error('Usage: node scripts/enroll-totp.mjs <admin-email> [BASE32_SECRET]');
 }
 
 const providedSecret = args[1]
@@ -25,8 +25,8 @@ const run = async () => {
     if (!process.env.MFA_ENCRYPTION_KEY) {
         throw new Error('MFA_ENCRYPTION_KEY is missing. Set it to the same value used in Vercel Production.');
     }
-    if (!process.env.MONGO_URI && !process.env.MONGODB_URI) {
-        throw new Error('MONGO_URI (or MONGODB_URI) is missing in your environment.');
+    if (!process.env.MONGO_URI) {
+        throw new Error('MONGO_URI is missing in your environment.');
     }
 
     await connectDB();
