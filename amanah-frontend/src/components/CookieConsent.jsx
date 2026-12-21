@@ -1,37 +1,46 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
 const STORAGE_KEY = 'amanah_cookie_consent';
 
+const loadInitialPreferences = () => {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (!stored) return { essential: true, analytics: false, functional: false };
+    const parsed = JSON.parse(stored);
+    if (parsed && typeof parsed.analytics === 'boolean') {
+      return {
+        essential: true,
+        analytics: parsed.analytics,
+        functional: parsed.functional ?? false
+      };
+    }
+  } catch {
+    // Fall back to safe defaults if stored JSON is malformed
+  }
+  return { essential: true, analytics: false, functional: false };
+};
+
+const shouldShowBannerInitially = () => {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (!stored) return true;
+    JSON.parse(stored);
+    return false;
+  } catch {
+    return true;
+  }
+};
+
 export default function CookieConsent() {
   const [showBanner, setShowBanner] = useState(false);
   const [showModal, setShowModal] = useState(false);
-  const [preferences, setPreferences] = useState({
-    essential: true,
-    analytics: false,
-    functional: false
-  });
+  const [preferences, setPreferences] = useState(loadInitialPreferences);
 
   useEffect(() => {
-    // Check existing consent
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (!stored) {
-      // Small delay for smooth entrance
-      const timer = setTimeout(() => setShowBanner(true), 800);
-      return () => clearTimeout(timer);
-    } else {
-      try {
-        const parsed = JSON.parse(stored);
-        if (parsed && typeof parsed.analytics === 'boolean') {
-          setPreferences({
-            essential: true,
-            analytics: parsed.analytics,
-            functional: parsed.functional ?? false
-          });
-        }
-      } catch {
-        setShowBanner(true);
-      }
+    let timer;
+    if (shouldShowBannerInitially()) {
+      timer = setTimeout(() => setShowBanner(true), 800);
     }
 
     // Global listener to re-open settings from footer or policy pages
@@ -41,7 +50,10 @@ export default function CookieConsent() {
     };
 
     window.addEventListener('open-cookie-settings', handleOpenSettings);
-    return () => window.removeEventListener('open-cookie-settings', handleOpenSettings);
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('open-cookie-settings', handleOpenSettings);
+    };
   }, []);
 
   const saveConsent = (prefs) => {

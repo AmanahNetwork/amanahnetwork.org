@@ -69,15 +69,38 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!isUnlocked) return;
-    fetchVaultData().catch((err) => {
-      const status = err.response?.status;
-      if (status === 428 || status === 401 || status === 403) {
-        setIsUnlocked(false);
-      } else {
-        console.error('Sync Error:', err);
+    let active = true;
+    const syncVaultData = async () => {
+      try {
+        const [analyticsRes, ledgerRes] = await Promise.all([
+          api.get('/api/admin/analytics'),
+          api.get('/api/admin/ledger', {
+            params: { from: dates.from, to: dates.to, actionType: filter.actionType }
+          })
+        ]);
+        if (!active) return;
+        setAnalytics(analyticsRes.data || { totalDonated: 0, totalSpent: 0, balance: 0 });
+        const items = Array.isArray(ledgerRes.data?.items)
+          ? ledgerRes.data.items
+          : Array.isArray(ledgerRes.data)
+            ? ledgerRes.data
+            : [];
+        setLedger(items);
+      } catch (err) {
+        if (!active) return;
+        const status = err.response?.status;
+        if (status === 428 || status === 401 || status === 403) {
+          setIsUnlocked(false);
+        } else {
+          console.error('Sync Error:', err);
+        }
       }
-    });
-  }, [isUnlocked, fetchVaultData]);
+    };
+    syncVaultData();
+    return () => {
+      active = false;
+    };
+  }, [isUnlocked, dates.from, dates.to, filter.actionType]);
 
   // 3. THE VAULT GATE (TOTP Step-Up)
   const handleUnlock = async (e) => {

@@ -7,7 +7,6 @@ export default function EnrollAgent() {
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
   const [formData, setFormData] = useState({ email: '', otp: '', password: '', name: '' });
-  const [isVerified, setIsVerified] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
 
@@ -57,7 +56,6 @@ export default function EnrollAgent() {
     try {
       const res = await api.post('/api/auth/verify-otp', { email: cleanEmail, otp: cleanOtp });
       if (res.data?.verified) {
-        setIsVerified(true);
         setStep(2);
         alert("Email verified successfully! Please complete Step 2.");
       } else {
@@ -82,7 +80,7 @@ export default function EnrollAgent() {
     }
 
     // Password Strength Check: At least 6 chars, 1 uppercase letter, 1 special character
-    const passwordRegex = /^(?=.*[A-Z])(?=.*[@$!%*?&#^()_+\-=\[\]{};':"\\|,.<>\/?]).{6,}$/;
+    const passwordRegex = /^(?=.*[A-Z])(?=.*[@$!%*?&#^()_+\-=[\]{};':"\\|,.<>/?]).{6,}$/;
     if (!passwordRegex.test(formData.password)) {
       alert("Password must be at least 6 characters long and contain at least 1 uppercase letter (A-Z) and 1 special character (e.g., @, #, !).");
       return;
