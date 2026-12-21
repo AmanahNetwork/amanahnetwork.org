@@ -1,14 +1,22 @@
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
-import { createMongoStore } from '../services/rateLimitStore.js';
+import { createRedisRateLimitStore } from '../services/rateLimitStore.js';
 
 const extractNormalizedEmail = (req, field = 'email') => {
   const raw = req.body?.[field] ?? req.body?.email;
   return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
 };
 
-const createMongoLimiter = ({ prefix, windowMs, max, message, keyGenerator, skipSuccessfulRequests = false }) =>
+const createRedisLimiter = ({
+  prefix,
+  windowMs,
+  max,
+  message,
+  keyGenerator,
+  skipSuccessfulRequests = false,
+  failurePolicy = 'local-fallback'
+}) =>
   rateLimit({
-    store: createMongoStore(windowMs, prefix),
+    store: createRedisRateLimitStore(windowMs, { prefix, failurePolicy }),
     windowMs,
     max,
     standardHeaders: true,
@@ -18,30 +26,34 @@ const createMongoLimiter = ({ prefix, windowMs, max, message, keyGenerator, skip
     message
   });
 
-const authIpLimiter = createMongoLimiter({
+const authIpLimiter = createRedisLimiter({
   prefix: 'auth_ip',
   windowMs: 15 * 60 * 1000,
   max: 5,
   skipSuccessfulRequests: true,
+  failurePolicy: 'local-fallback',
   message: { error: 'Too many authentication attempts. Please try again in 15 minutes.' }
 });
 
-const authEmailLimiter = createMongoLimiter({
+const authEmailLimiter = createRedisLimiter({
   prefix: 'auth_email',
   windowMs: 15 * 60 * 1000,
   max: 5,
   skipSuccessfulRequests: true,
+  failurePolicy: 'local-fallback',
   keyGenerator: (req) => `auth_email:${extractNormalizedEmail(req) || ipKeyGenerator(req.ip)}`,
   message: { error: 'Too many authentication attempts for this account. Please try again in 15 minutes.' }
 });
 
 export const authLimiter = [authIpLimiter, authEmailLimiter];
 
-export const verifyVaultLimiter = createMongoLimiter({
+// Security-critical vault gate: strictly fail-closed on Redis outage in production
+export const verifyVaultLimiter = createRedisLimiter({
   prefix: 'verify_vault',
   windowMs: 15 * 60 * 1000,
   max: 5,
   skipSuccessfulRequests: true,
+  failurePolicy: 'fail-closed',
   keyGenerator: (req) => {
     const ipKey = ipKeyGenerator(req.ip);
     const actor = req.user?._id?.toString() || req.user?.id || req.user?.email?.toLowerCase().trim() || 'anon';
@@ -50,73 +62,83 @@ export const verifyVaultLimiter = createMongoLimiter({
   message: { error: 'Too many vault verification attempts. Try again in 15 minutes.' }
 });
 
-const otpIpLimiter = createMongoLimiter({
+const otpIpLimiter = createRedisLimiter({
   prefix: 'otp_ip',
   windowMs: 10 * 60 * 1000,
   max: 5,
+  failurePolicy: 'local-fallback',
   message: { error: 'Too many OTP requests. Please wait 10 minutes.' }
 });
 
-const otpEmailLimiter = createMongoLimiter({
+const otpEmailLimiter = createRedisLimiter({
   prefix: 'otp_email',
   windowMs: 10 * 60 * 1000,
   max: 3,
+  failurePolicy: 'local-fallback',
   keyGenerator: (req) => `otp_email:${extractNormalizedEmail(req) || ipKeyGenerator(req.ip)}`,
   message: { error: 'Too many OTP requests for this email. Please wait 10 minutes.' }
 });
 
 export const otpLimiter = [otpIpLimiter, otpEmailLimiter];
 
-export const contactLimiter = createMongoLimiter({
+export const contactLimiter = createRedisLimiter({
   prefix: 'contact_ip',
   windowMs: 60 * 60 * 1000,
   max: 5,
+  failurePolicy: 'local-fallback',
   message: { error: 'Too many contact submissions. Please try again in an hour.' }
 });
 
-const paymentIpLimiter = createMongoLimiter({
+const paymentIpLimiter = createRedisLimiter({
   prefix: 'payment_ip',
   windowMs: 15 * 60 * 1000,
   max: 15,
+  failurePolicy: 'local-fallback',
   message: { error: 'Too many payment operations. Please try again in 15 minutes.' }
 });
 
-const paymentEmailLimiter = createMongoLimiter({
+const paymentEmailLimiter = createRedisLimiter({
   prefix: 'payment_email',
   windowMs: 15 * 60 * 1000,
   max: 10,
+  failurePolicy: 'local-fallback',
   keyGenerator: (req) => `payment_email:${extractNormalizedEmail(req, 'donorEmail') || ipKeyGenerator(req.ip)}`,
   message: { error: 'Too many payment operations for this email. Please try again in 15 minutes.' }
 });
 
 export const paymentLimiter = [paymentIpLimiter, paymentEmailLimiter];
 
-export const apiLimiter = createMongoLimiter({
+export const apiLimiter = createRedisLimiter({
   prefix: 'api_ip',
   windowMs: 15 * 60 * 1000,
   max: 100,
+  failurePolicy: 'local-fallback',
   message: { error: 'Rate limit exceeded. Please try again later.' }
 });
 
-export const transferIpLimiter = createMongoLimiter({
+// Money-movement gates: strictly fail-closed on Redis outage in production
+export const transferIpLimiter = createRedisLimiter({
   prefix: 'transfer_ip',
   windowMs: 15 * 60 * 1000,
   max: 15,
+  failurePolicy: 'fail-closed',
   message: { error: 'Too many transfer attempts, please try again later.' }
 });
 
-export const transferUserLimiter = createMongoLimiter({
+export const transferUserLimiter = createRedisLimiter({
   prefix: 'transfer_user',
   windowMs: 15 * 60 * 1000,
   max: 10,
+  failurePolicy: 'fail-closed',
   keyGenerator: (req) => `transfer_user:${req.user?._id || req.user?.id || req.user?.email || ipKeyGenerator(req.ip)}`,
   message: { error: 'Too many transfer attempts, please try again later.' }
 });
 
-export const ledgerEmailLimiter = createMongoLimiter({
+export const ledgerEmailLimiter = createRedisLimiter({
   prefix: 'ledger_email',
   windowMs: 15 * 60 * 1000,
   max: 10,
+  failurePolicy: 'local-fallback',
   keyGenerator: (req) => `ledger_email:${req.user?._id || req.user?.email || ipKeyGenerator(req.ip)}`,
   message: { error: 'Too many ledger email requests. Please try again later.' }
 });

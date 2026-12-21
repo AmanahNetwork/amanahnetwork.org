@@ -1,68 +1,160 @@
-import RateLimitRecord from '../models/RateLimitRecord.js';
-import { connectDB } from '../config/db.js';
+import { Redis } from '@upstash/redis';
 import logger from '../utils/logger.js';
 
-export const createMongoStore = (windowMs) => {
-  if (!process.env.MONGO_URI) return undefined;
+// Atomic fixed-window counter: increments key, sets expiry on first hit, returns [hits, pttlMs]
+const INCR_WITH_EXPIRE_LUA = `
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl < 0 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+  ttl = tonumber(ARGV[1])
+end
+return { current, ttl }
+`;
+
+const MAX_LOCAL_FALLBACK_KEYS = 10000;
+
+let cachedClient = null;
+let cachedUrl = '';
+let cachedToken = '';
+
+const getRedisClient = () => {
+  const url = (process.env.UPSTASH_REDIS_REST_URL || '').trim();
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  if (!url || !token) return null;
+
+  if (cachedClient && cachedUrl === url && cachedToken === token) {
+    return cachedClient;
+  }
+  cachedUrl = url;
+  cachedToken = token;
+  cachedClient = new Redis({ url, token });
+  return cachedClient;
+};
+
+const createBoundedMemoryFallback = (windowMs) => {
+  const map = new Map();
+
+  const pruneIfNeeded = (now) => {
+    if (map.size < MAX_LOCAL_FALLBACK_KEYS) return;
+    for (const [k, v] of map.entries()) {
+      if (v.expiresAt <= now) map.delete(k);
+    }
+    if (map.size >= MAX_LOCAL_FALLBACK_KEYS) {
+      map.clear();
+    }
+  };
+
+  return {
+    increment(key) {
+      const now = Date.now();
+      const entry = map.get(key);
+      if (!entry || entry.expiresAt <= now) {
+        pruneIfNeeded(now);
+        const next = { hits: 1, expiresAt: now + windowMs };
+        map.set(key, next);
+        return { totalHits: 1, resetTime: new Date(next.expiresAt) };
+      }
+      entry.hits += 1;
+      return { totalHits: entry.hits, resetTime: new Date(entry.expiresAt) };
+    },
+    decrement(key) {
+      const entry = map.get(key);
+      if (entry && entry.hits > 0) entry.hits -= 1;
+    },
+    resetKey(key) {
+      map.delete(key);
+    }
+  };
+};
+
+/**
+ * Create an Upstash Redis store for express-rate-limit with a tiered failure policy:
+ * - 'fail-closed' (vault, transfers): blocks requests on Redis failure so security gates cannot be bypassed.
+ * - 'local-fallback' (auth, otp, payments, api, contact): degrades to a bounded per-instance memory limiter
+ *   so legitimate traffic survives brief Redis outages while emitting error logs for alerting.
+ */
+export const createRedisRateLimitStore = (windowMs, { prefix = 'rl', failurePolicy = 'local-fallback' } = {}) => {
+  const localFallback = createBoundedMemoryFallback(windowMs);
+  const hasRedisConfig = Boolean(
+    (process.env.UPSTASH_REDIS_REST_URL || '').trim() &&
+      (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
+  );
+
+  // In non-production without Redis configured, use express-rate-limit's default MemoryStore cleanly
+  if (!hasRedisConfig && process.env.NODE_ENV !== 'production') {
+    return undefined;
+  }
+
   return {
     localKeys: false,
+    prefix: `${prefix}:`,
     async increment(key) {
-      try {
-        await connectDB();
-        const now = new Date();
-        const nextReset = new Date(now.getTime() + windowMs);
+      const redis = getRedisClient();
+      const namespacedKey = `amanah:rl:${prefix}:${key}`;
 
-        const doc = await RateLimitRecord.findOneAndUpdate(
-          { key },
-          [
-            {
-              $set: {
-                hits: {
-                  $cond: [
-                    { $or: [{ $eq: ['$expiresAt', null] }, { $lte: ['$expiresAt', now] }] },
-                    1,
-                    { $add: [{ $ifNull: ['$hits', 0] }, 1] }
-                  ]
-                },
-                expiresAt: {
-                  $cond: [
-                    { $or: [{ $eq: ['$expiresAt', null] }, { $lte: ['$expiresAt', now] }] },
-                    nextReset,
-                    '$expiresAt'
-                  ]
-                }
-              }
-            }
-          ],
-          { upsert: true, new: true, updatePipeline: true }
+      if (!redis) {
+        logger.error(
+          { prefix, failurePolicy },
+          'Upstash Redis not configured in production; applying rate-limit failure policy'
         );
+        if (failurePolicy === 'fail-closed') {
+          return { totalHits: Number.MAX_SAFE_INTEGER, resetTime: new Date(Date.now() + windowMs) };
+        }
+        return localFallback.increment(namespacedKey);
+      }
 
+      try {
+        const result = await redis.eval(INCR_WITH_EXPIRE_LUA, [namespacedKey], [String(windowMs)]);
+        const hits = Number(Array.isArray(result) ? result[0] : 1);
+        const ttlMs = Number(Array.isArray(result) ? result[1] : windowMs);
         return {
-          totalHits: doc.hits,
-          resetTime: doc.expiresAt
+          totalHits: Number.isFinite(hits) && hits > 0 ? hits : 1,
+          resetTime: new Date(Date.now() + (Number.isFinite(ttlMs) && ttlMs > 0 ? ttlMs : windowMs))
         };
       } catch (err) {
-        logger.error({ err: err?.message || err }, 'RateLimit store increment error');
-        return {
-          totalHits: Number.MAX_SAFE_INTEGER,
-          resetTime: new Date(Date.now() + windowMs)
-        };
+        logger.error(
+          { err: err?.message || err, prefix, failurePolicy },
+          'Upstash Redis rate-limit increment failed; applying failure policy'
+        );
+        if (failurePolicy === 'fail-closed') {
+          return { totalHits: Number.MAX_SAFE_INTEGER, resetTime: new Date(Date.now() + windowMs) };
+        }
+        return localFallback.increment(namespacedKey);
       }
     },
     async decrement(key) {
+      const redis = getRedisClient();
+      const namespacedKey = `amanah:rl:${prefix}:${key}`;
+      if (!redis) {
+        localFallback.decrement(namespacedKey);
+        return;
+      }
       try {
-        await connectDB();
-        await RateLimitRecord.updateOne({ key, hits: { $gt: 0 } }, { $inc: { hits: -1 } });
+        const val = await redis.decr(namespacedKey);
+        if (typeof val === 'number' && val < 0) {
+          await redis.del(namespacedKey);
+        }
       } catch (err) {
-        logger.error({ err: err?.message || err }, 'RateLimit store decrement error');
+        logger.error({ err: err?.message || err, prefix }, 'Upstash Redis rate-limit decrement failed');
+        localFallback.decrement(namespacedKey);
       }
     },
     async resetKey(key) {
+      const redis = getRedisClient();
+      const namespacedKey = `amanah:rl:${prefix}:${key}`;
+      if (!redis) {
+        localFallback.resetKey(namespacedKey);
+        return;
+      }
       try {
-        await connectDB();
-        await RateLimitRecord.deleteOne({ key });
+        await redis.del(namespacedKey);
       } catch (err) {
-        logger.error({ err: err?.message || err }, 'RateLimit store reset error');
+        logger.error({ err: err?.message || err, prefix }, 'Upstash Redis rate-limit reset failed');
+        localFallback.resetKey(namespacedKey);
       }
     }
   };
