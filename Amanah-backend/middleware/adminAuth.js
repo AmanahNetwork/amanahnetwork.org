@@ -60,7 +60,7 @@ export const adminAuth = async (req, res, next) => {
   const adminKey = (process.env.ADMIN_KEY || '').trim();
 
   if (adminKey && useSecretKey && safeCompare(useSecretKey, adminKey)) {
-    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_STATIC_ADMIN_KEY !== 'true') {
+    if (process.env.NODE_ENV === 'production') {
       return res.status(403).json({ error: 'Static governance key authentication is disabled.' });
     }
     const allowlist = (process.env.ADMIN_ALLOWED_IPS || '')
@@ -237,11 +237,7 @@ export const requireVaultStepUp = (req, res, next) => {
   }
 
   const method = auth.authMethod || stepUpCookie.authMethod;
-  if (
-    process.env.NODE_ENV === 'production' &&
-    process.env.ALLOW_STATIC_ADMIN_KEY !== 'true' &&
-    method === 'static_key'
-  ) {
+  if (process.env.NODE_ENV === 'production' && method === 'static_key') {
     return res.status(403).json({ error: 'Static vault key session is not permitted.' });
   }
 

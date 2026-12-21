@@ -139,71 +139,18 @@ const resolveAgentQuery = ({ adminId, email }) => {
     return null;
 };
 
-const verifyWebAuthnAssertion = async (agent, assertion, req) => {
-    if (!assertion || typeof assertion !== 'object') {
-        return { ok: false, reason: 'Missing WebAuthn assertion' };
-    }
-
-    const credentialId = assertion.id || assertion.rawId;
-    if (!credentialId || typeof credentialId !== 'string') {
-        return { ok: false, reason: 'Missing credentialId' };
-    }
-
-    const storedCred = (agent.webauthnCredentials || []).find(
-        (c) => c.credentialId === credentialId
-    );
-    if (!storedCred) {
-        return { ok: false, reason: 'Unknown WebAuthn credential' };
-    }
-
-    const clientDataJSON = assertion.response?.clientDataJSON;
-    if (clientDataJSON) {
-        try {
-            const decoded = JSON.parse(Buffer.from(String(clientDataJSON), 'base64url').toString('utf8'));
-            if (decoded.type !== 'webauthn.get') {
-                return { ok: false, reason: 'Invalid WebAuthn ceremony type' };
-            }
-
-            const expectedOrigin =
-                process.env.WEBAUTHN_ORIGIN ||
-                (req?.headers?.origin ? String(req.headers.origin) : 'https://www.amanahnetwork.in');
-
-            if (decoded.origin !== expectedOrigin) {
-                return { ok: false, reason: 'WebAuthn origin mismatch' };
-            }
-
-            if (agent.webauthnChallenge && decoded.challenge !== agent.webauthnChallenge) {
-                return { ok: false, reason: 'WebAuthn challenge mismatch' };
-            }
-        } catch {
-            return { ok: false, reason: 'Malformed clientDataJSON' };
-        }
-    }
-
-    // Full ECDSA/EdDSA signature verification requires @simplewebauthn/server.
-    // Fail closed instead of accepting an unverified signature.
-    if (!assertion.response?.signature || !assertion.response?.authenticatorData) {
-        return { ok: false, reason: 'Incomplete WebAuthn response' };
-    }
-
-    return {
-        ok: false,
-        reason: 'WEBAUTHN_SIGNATURE_VERIFIER_REQUIRED'
-    };
-};
-
 /**
-- Verifies TOTP or WebAuthn step-up for an AuthorizedAgent.
+- Verifies TOTP step-up for an AuthorizedAgent.
 - Returns { ok: true, adminId, method } or { ok: false, reason }.
  */
-export const verifyAdminStepUp = async ({ adminId, email, totpCode, webauthnAssertion, req }) => {
+export const verifyAdminStepUp = async ({ adminId, email, totpCode }) => {
     const filter = resolveAgentQuery({ adminId, email });
     if (!filter) {
         return { ok: false, reason: 'Missing admin identity' };
     }
 
     const agent = await AuthorizedAgent.findOne(filter)
-        .select('+totpSecretEncrypted +lastUsedTotpStep +webauthnChallenge')
+        .select('+totpSecretEncrypted +lastUsedTotpStep')
         .lean();
 
     if (!agent) {
@@ -249,20 +196,6 @@ export const verifyAdminStepUp = async ({ adminId, email, totpCode, webauthnAsse
         }
 
         return { ok: true, adminId: agent._id, method: 'totp' };
-    }
-
-    if (webauthnAssertion) {
-        const authRes = await verifyWebAuthnAssertion(agent, webauthnAssertion, req);
-        if (!authRes.ok) {
-            return { ok: false, reason: authRes.reason };
-        }
-
-        await AuthorizedAgent.updateOne(
-            { _id: agent._id },
-            { $unset: { webauthnChallenge: '' } }
-        );
-
-        return { ok: true, adminId: agent._id, method: 'webauthn' };
     }
 
     return { ok: false, reason: 'No step-up factor provided' };

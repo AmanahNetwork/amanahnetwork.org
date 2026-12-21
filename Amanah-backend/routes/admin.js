@@ -363,19 +363,17 @@ router.post(
   enforceAdminIpAllowlist,
   attachOptionalSessionUser,
   async (req, res) => {
-    const { key, totpCode, webauthnAssertion, email } = req.body || {};
+    const { key, totpCode, email } = req.body || {};
     const normalizedTotp = typeof totpCode === 'string' ? totpCode.replace(/\s+/g, '') : '';
 
     try {
       await connectDB();
 
-      if (normalizedTotp || webauthnAssertion) {
+      if (normalizedTotp) {
         const verified = await verifyAdminStepUp({
           adminId: req.user?._id || req.admin?.id,
           email: email || req.user?.email,
-          totpCode: normalizedTotp || undefined,
-          webauthnAssertion,
-          req
+          totpCode: normalizedTotp
         });
 
         if (!verified?.ok || !verified?.adminId) {
@@ -385,10 +383,10 @@ router.post(
             status: 'FAILED',
             details: { reason: verified?.reason || 'Step-up failed' }
           });
-          return res.status(401).json({ error: 'Invalid TOTP code or WebAuthn assertion.' });
+          return res.status(401).json({ error: 'Invalid or expired TOTP code.' });
         }
 
-        const method = verified.method || (webauthnAssertion ? 'webauthn' : 'totp');
+        const method = verified.method || 'totp';
         const minted = mintVaultCookies(res, verified.adminId, method);
         if (!minted.ok) {
           return res.status(minted.status).json({ error: minted.error });
@@ -404,15 +402,15 @@ router.post(
         return res.status(200).json({ unlocked: true, method, stepUpExp: minted.stepUpExp });
       }
 
-      if (process.env.NODE_ENV === 'production' && process.env.ALLOW_STATIC_ADMIN_KEY !== 'true') {
+      if (process.env.NODE_ENV === 'production') {
         await recordAudit({
           req,
           action: 'VAULT_UNLOCKED',
           status: 'BLOCKED',
-          details: { reason: 'Static key disabled' }
+          details: { reason: 'Static key disabled in production' }
         });
         return res.status(403).json({
-          error: 'Static vault key unlock is disabled. Use TOTP/WebAuthn step-up.'
+          error: 'Static vault key unlock is disabled in production. Use TOTP step-up.'
         });
       }
 

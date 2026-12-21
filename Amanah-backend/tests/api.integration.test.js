@@ -128,3 +128,26 @@ test('7. Strengthened maskAccountNumber hides leading digits', () => {
   assert.equal(maskAccountNumber('123456789012'), '****9012');
   assert.equal(maskAccountNumber('1234'), '****');
 });
+
+test('8. Static ADMIN_KEY is rejected in production even when ALLOW_STATIC_ADMIN_KEY=true', async () => {
+  const prevEnv = process.env.NODE_ENV;
+  const prevAllow = process.env.ALLOW_STATIC_ADMIN_KEY;
+  const prevKey = process.env.ADMIN_KEY;
+
+  process.env.NODE_ENV = 'production';
+  process.env.ALLOW_STATIC_ADMIN_KEY = 'true';
+  process.env.ADMIN_KEY = 'test-static-key-should-never-work-in-prod';
+
+  try {
+    const headerRes = await request(app)
+      .get('/api/admin/check-access')
+      .set('x-governance-key', process.env.ADMIN_KEY);
+    assert.equal(headerRes.status, 403);
+  } finally {
+    process.env.NODE_ENV = prevEnv;
+    if (prevAllow === undefined) delete process.env.ALLOW_STATIC_ADMIN_KEY;
+    else process.env.ALLOW_STATIC_ADMIN_KEY = prevAllow;
+    if (prevKey === undefined) delete process.env.ADMIN_KEY;
+    else process.env.ADMIN_KEY = prevKey;
+  }
+});
