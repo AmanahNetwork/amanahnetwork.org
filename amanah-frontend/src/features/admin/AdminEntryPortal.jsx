@@ -163,17 +163,6 @@ export function ForgotPasswordPanel({ onBackToLogin }) {
           onClick={() => {
             setErrorMsg('');
             setStatusMsg('');
-            setMode(mode === 'request' ? 'reset' : 'request');
-          }}
-          className="underline"
-        >
-          {mode === 'request' ? 'Paste reset token' : 'Request new token'}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setErrorMsg('');
-            setStatusMsg('');
             onBackToLogin();
           }}
           className="underline"
