@@ -1,27 +1,17 @@
-import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api from '../../api';
 import logo from '../../amanahlogo.png';
 
 export function ForgotPasswordPanel({ onBackToLogin }) {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const tokenFromUrl = searchParams.get('resetToken') || '';
-
-  const [mode, setMode] = useState(tokenFromUrl ? 'reset' : 'request');
+  const [mode, setMode] = useState('request');
   const [email, setEmail] = useState('');
-  const [token, setToken] = useState(tokenFromUrl);
+  const [token, setToken] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (tokenFromUrl) {
-      setToken(tokenFromUrl);
-      setMode('reset');
-    }
-  }, [tokenFromUrl]);
 
   const handleRequestReset = async (e) => {
     e.preventDefault();
@@ -31,9 +21,11 @@ export function ForgotPasswordPanel({ onBackToLogin }) {
     setStatusMsg('');
     try {
       await api.post('/api/auth/forgot-password', { email: email.trim().toLowerCase() });
-      setStatusMsg('If that account exists, a reset link has been sent.');
+      setToken('');
+      setStatusMsg('If that account exists, a new 15-minute reset token has been sent.');
+      setMode('reset');
     } catch (err) {
-      setErrorMsg(err.response?.data?.error || 'Could not send reset link.');
+      setErrorMsg(err.response?.data?.error || 'Could not send reset token.');
     } finally {
       setSubmitting(false);
     }
@@ -55,7 +47,6 @@ export function ForgotPasswordPanel({ onBackToLogin }) {
       setToken('');
       setTotpCode('');
       setNewPassword('');
-      setSearchParams({});
       setStatusMsg('Password updated. Sign in with your new password.');
       setMode('request');
     } catch (err) {
@@ -84,7 +75,7 @@ export function ForgotPasswordPanel({ onBackToLogin }) {
             disabled={submitting}
             className="w-full bg-black text-white py-2.5 text-sm font-bold uppercase hover:bg-[#284D3D] transition-colors disabled:opacity-60"
           >
-            {submitting ? 'Sending...' : 'Send Reset Link'}
+            {submitting ? 'Sending...' : 'Send Reset Token'}
           </button>
         </form>
       ) : (
@@ -96,7 +87,7 @@ export function ForgotPasswordPanel({ onBackToLogin }) {
             autoComplete="off"
             value={token}
             onChange={(e) => setToken(e.target.value)}
-            placeholder="Reset Token"
+            placeholder="Paste reset token (expires in 15 min)"
             className="w-full border-2 border-black p-2.5 text-sm"
           />
           <input
@@ -142,7 +133,7 @@ export function ForgotPasswordPanel({ onBackToLogin }) {
           }}
           className="underline"
         >
-          {mode === 'request' ? 'Have a reset token?' : 'Request new link'}
+          {mode === 'request' ? 'Paste reset token' : 'Request new token'}
         </button>
         <button
           type="button"
@@ -162,11 +153,9 @@ export function ForgotPasswordPanel({ onBackToLogin }) {
 
 export default function AdminEntryPortal() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const hasResetToken = Boolean(searchParams.get('resetToken'));
 
   const [creds, setCreds] = useState({ email: '', password: '' });
-  const [showForgotPassword, setShowForgotPassword] = useState(hasResetToken);
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
 
   const handleLogin = async () => {
     const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;

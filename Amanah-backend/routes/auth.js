@@ -612,7 +612,7 @@ router.get('/api/auth/digilocker/callback', async (req, res) => {
 
 router.post('/api/auth/forgot-password', authLimiter, botProtection, async (req, res) => {
   const genericResponse = {
-    message: 'If an account with that email exists, a password reset link has been sent.'
+    message: 'If an account with that email exists, a password reset token has been sent.'
   };
 
   try {
@@ -647,32 +647,29 @@ router.post('/api/auth/forgot-password', authLimiter, botProtection, async (req,
     await OtpVerification.findOneAndUpdate(
       { email: `reset:${accountType.toLowerCase()}:${cleanEmail}` },
       {
-        otpHash: tokenHash,
-        verified: false,
-        attempts: 0,
-        lastSentAt: new Date(),
-        expiresAt
+        $set: {
+          otpHash: tokenHash,
+          verified: false,
+          attempts: 0,
+          lastSentAt: new Date(),
+          expiresAt
+        }
       },
       { upsert: true, new: true }
     );
 
-    const resetUrl = buildResetUrl(rawToken);
     const safeName = escapeHtml(
       agent ? agent.name : `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'Member'
     );
 
     const html = renderOfficialEmailHtml({
       title: 'Password Reset Request - Amanah Network',
-      preheader: 'Reset your Amanah Network password within 15 minutes.',
+      preheader: 'Your Amanah Network password reset token expires in 15 minutes.',
       contentHtml: `
         <h2 style="color: #284D3D; margin-top: 0; font-size: 20px;">Password Reset Request</h2>
         <p>Hello ${safeName},</p>
         <p>We received a request to reset the password for <strong>${escapeHtml(cleanEmail)}</strong>.</p>
-        ${resetUrl
-          ? `<p style="margin: 20px 0;"><a href="${escapeHtml(resetUrl)}" style="background:#284D3D;color:#fff;padding:10px 18px;text-decoration:none;border-radius:4px;font-weight:bold;">Reset Password</a></p>`
-          : ''
-        }
-        <p style="font-size: 13px; color: #475569;">Reset Token (expires in 15 minutes): <code>${escapeHtml(rawToken)}</code></p>
+        <p style="font-size: 13px; color: #475569;">Reset Token (expires in 15 minutes): <code style="word-break: break-all;">${escapeHtml(rawToken)}</code></p>
         <p style="font-size: 12px; color: #64748b;">If you did not request this, ignore this email. Your current password remains unchanged.</p>
       `,
       footerNote: 'Amanah Network Security'
@@ -680,10 +677,8 @@ router.post('/api/auth/forgot-password', authLimiter, botProtection, async (req,
 
     await sendMailHelper({
       to: cleanEmail,
-      subject: 'Amanah Network Password Reset',
-      text: resetUrl
-        ? `Reset your password (valid 15 minutes): ${resetUrl}`
-        : `Your password reset token (valid 15 minutes): ${rawToken}`,
+      subject: 'Amanah Network Password Reset Token',
+      text: `Your password reset token (expires in 15 minutes): ${rawToken}`,
       html
     });
 
