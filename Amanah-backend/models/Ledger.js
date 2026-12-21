@@ -14,6 +14,7 @@ const ledgerSchema = new mongoose.Schema({
 });
 
 ledgerSchema.index({ timestamp: -1 });
+ledgerSchema.index({ actionType: 1, timestamp: -1 });
 ledgerSchema.index({ actionType: 1, transactionId: 1 }, { unique: true });
 
 // Export using the SAME variable name 'ledgerSchema'

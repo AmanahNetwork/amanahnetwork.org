@@ -29,6 +29,8 @@ const AuditLogSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+AuditLogSchema.index({ action: 1, timestamp: -1 });
+
 AuditLogSchema.pre('save', function () {
   if (!this.timestamp) this.timestamp = new Date();
   if (!this.previousHash) this.previousHash = GENESIS_HASH;

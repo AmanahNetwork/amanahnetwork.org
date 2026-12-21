@@ -20,5 +20,8 @@ const DonationSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+DonationSchema.index({ createdAt: -1 });
+DonationSchema.index({ donorEmail: 1, createdAt: -1 });
+
 const Donation = mongoose.models.Donation || mongoose.model('Donation', DonationSchema);
 export default Donation;

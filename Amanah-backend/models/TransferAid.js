@@ -33,5 +33,8 @@ const TransferAidSchema = new mongoose.Schema({
   authorizedAt: { type: Date, default: Date.now }
 });
 
+TransferAidSchema.index({ providerPayoutId: 1 }, { sparse: true });
+TransferAidSchema.index({ date: -1 });
+
 const TransferAid = mongoose.models.TransferAid || mongoose.model('TransferAid', TransferAidSchema);
 export default TransferAid;

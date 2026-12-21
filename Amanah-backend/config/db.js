@@ -14,12 +14,18 @@ export const connectDB = async () => {
       throw new Error('MONGO_URI environment variable is missing.');
     }
 
+    const maxPoolSize = Number(process.env.MONGO_MAX_POOL_SIZE || 5);
+    const isProd = process.env.NODE_ENV === 'production';
+
     connectPromise = mongoose
       .connect(mongoUri, {
         serverSelectionTimeoutMS: 15000,
         socketTimeoutMS: 45000,
+        maxIdleTimeMS: 30000,
         bufferCommands: false,
-        maxPoolSize: Number(process.env.MONGO_MAX_POOL_SIZE || 20)
+        maxPoolSize: Number.isFinite(maxPoolSize) && maxPoolSize > 0 ? maxPoolSize : 5,
+        // Disable automatic index builds in production; run scripts/migrate-indexes.mjs manually
+        autoIndex: !isProd
       })
       .then(() => {
         logger.info('Connected to MongoDB Atlas');

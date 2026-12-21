@@ -31,4 +31,6 @@ const otpVerificationSchema = new mongoose.Schema({
   }
 }, { timestamps: true });
 
+otpVerificationSchema.index({ otpHash: 1, expiresAt: 1 });
+
 export default mongoose.models.OtpVerification || mongoose.model('OtpVerification', otpVerificationSchema);

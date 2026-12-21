@@ -18,6 +18,8 @@ const UserSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+UserSchema.index({ verificationToken: 1 }, { sparse: true });
+
 UserSchema.pre('save', async function () {
   if (!this.password || !this.isModified('password')) return;
   this.password = await bcrypt.hash(this.password, 12);
