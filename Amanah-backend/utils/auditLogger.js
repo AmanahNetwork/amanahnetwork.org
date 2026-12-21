@@ -1,7 +1,7 @@
 import AuditCounter from '../models/AuditCounter.js';
 import AuditLog from '../models/AuditLog.js';
+import { GENESIS_HASH } from './verifyAuditChain.js';
 
-const GENESIS_HASH = 'GENESIS_BLOCK';
 const COUNTER_ID = 'audit_log_seq';
 
 function canonicalize(value) {

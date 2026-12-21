@@ -151,3 +151,27 @@ test('8. Static ADMIN_KEY is rejected in production even when ALLOW_STATIC_ADMIN
     else process.env.ADMIN_KEY = prevKey;
   }
 });
+
+test('9. hashOtp uses getOtpSecret and throws in production when both OTP_SECRET and JWT_SECRET are unset', async () => {
+  const { hashOtp } = await import('../utils/security.js');
+  const prevEnv = process.env.NODE_ENV;
+  const prevOtp = process.env.OTP_SECRET;
+  const prevJwt = process.env.JWT_SECRET;
+
+  try {
+    process.env.NODE_ENV = 'production';
+    delete process.env.OTP_SECRET;
+    delete process.env.JWT_SECRET;
+    assert.throws(() => hashOtp('user@example.com', '123456'), /OTP_SECRET or JWT_SECRET/);
+
+    process.env.JWT_SECRET = 'prod-jwt-secret-key';
+    const digest = hashOtp('user@example.com', '123456');
+    assert.equal(digest.length, 64);
+  } finally {
+    process.env.NODE_ENV = prevEnv;
+    if (prevOtp === undefined) delete process.env.OTP_SECRET;
+    else process.env.OTP_SECRET = prevOtp;
+    if (prevJwt === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = prevJwt;
+  }
+});

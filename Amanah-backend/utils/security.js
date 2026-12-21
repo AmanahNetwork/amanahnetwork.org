@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { getOtpSecret } from '../config/env.js';
 
 const DISPOSABLE_DOMAINS = new Set([
   'mailinator.com',
@@ -62,7 +63,7 @@ export function sanitizeNoSqlInPlace(obj) {
 }
 
 export function hashOtp(email, otp) {
-  const secret = (process.env.OTP_SECRET || '').trim();
+  const secret = getOtpSecret();
   const normalizedEmail = String(email ?? '').toLowerCase().trim();
   const normalizedOtp = String(otp ?? '').trim();
   return crypto

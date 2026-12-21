@@ -60,7 +60,10 @@ function getSafeClientUrl() {
 }
 
 function hashResetToken(rawToken) {
-  const secret = process.env.JWT_SECRET || '';
+  const secret = (process.env.JWT_SECRET || '').trim();
+  if (!secret) {
+    throw new Error('Server Configuration Error: JWT_SECRET missing');
+  }
   return crypto.createHmac('sha256', secret).update(String(rawToken)).digest('hex');
 }
 
@@ -513,7 +516,7 @@ router.post('/api/auth/forgot-password', authLimiter, botProtection, async (req,
         req,
         action: 'PASSWORD_RESET_REQUEST',
         actorEmail: cleanEmail,
-        status: 'IGNORED',
+        status: 'BLOCKED',
         details: { reason: 'Account not found' }
       });
       return res.status(200).json(genericResponse);
