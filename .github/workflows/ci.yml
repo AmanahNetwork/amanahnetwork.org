@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'hardening/**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend Test & Audit Check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Amanah-backend
+    env:
+      NODE_ENV: test
+      JWT_SECRET: ci-test-jwt-secret-placeholder-not-for-prod
+      OTP_SECRET: ci-test-otp-secret-placeholder-not-for-prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: Amanah-backend/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  frontend:
+    name: Frontend Lint & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: amanah-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: amanah-frontend/package-lock.json
+      - run: npm ci
+      - run: npx eslint .
+      - run: npm run build
