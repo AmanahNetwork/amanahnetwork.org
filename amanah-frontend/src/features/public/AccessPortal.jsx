@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import logo from '../../amanahlogo.webp';
 import api from '../../api.js';
+import { useAuth } from '../../context/AuthContext';
 
 export default function AccessPortal() {
+  const { markVaultUnlocked } = useAuth();
   const [email, setEmail] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -32,9 +34,7 @@ export default function AccessPortal() {
       });
 
       if (res.data?.unlocked) {
-        sessionStorage.setItem('transferGovAuth', 'true');
-        sessionStorage.setItem('govAuth', 'true');
-        localStorage.removeItem('governanceKey');
+        markVaultUnlocked();
         setTotpCode('');
         navigate('/admin-login');
       } else {

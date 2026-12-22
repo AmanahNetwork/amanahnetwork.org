@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api';
 import logo from '../../amanahlogo.webp';
+import { useAuth } from '../../context/AuthContext';
 
 function PasswordInput({
   value,
@@ -176,6 +177,7 @@ function ForgotPasswordPanel({ onBackToLogin }) {
 
 export default function AdminEntryPortal() {
   const navigate = useNavigate();
+  const { markLoggedIn } = useAuth();
 
   const [authMode, setAuthMode] = useState('login');
   const [showForgotPassword, setShowForgotPassword] = useState(false);
@@ -202,10 +204,8 @@ export default function AdminEntryPortal() {
       return;
     }
     try {
-      await api.post('/api/auth/login', creds);
-
-      sessionStorage.setItem('agentUserAuth', 'true');
-      sessionStorage.setItem('userAuth', 'true');
+      const res = await api.post('/api/auth/login', creds);
+      markLoggedIn(res.data?.user || { email: creds.email.trim().toLowerCase() });
       navigate('/transferaid');
     } catch (err) {
       console.error('Login failed:', err);
