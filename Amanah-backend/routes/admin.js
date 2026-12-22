@@ -143,9 +143,9 @@ router.post(
         }
       }
 
-      const baseUrl = (process.env.APP_URL || process.env.CLIENT_URL || '').trim().replace(/\/$/, '');
+      const baseUrl = (process.env.APP_URL || '').trim().replace(/\/$/, '');
       if (!baseUrl) {
-        return res.status(500).json({ error: 'Server Configuration Error: APP_URL or CLIENT_URL missing.' });
+        return res.status(500).json({ error: 'Server Configuration Error: APP_URL is required for admin invitation links.' });
       }
 
       const cleanFirstName = String(firstName).trim();
@@ -226,10 +226,10 @@ router.post(
     }
     const cleanEmail = normalizeEmail(emailCheck.email);
 
-    const passwordRegex = /^(?=.*[A-Z])(?=.*[@$!%*?&#^()_+\-=\[\]{};':"\\|,.<>\/?]).{6,}$/;
+    const passwordRegex = /^(?=.*[A-Z])(?=.*[@$!%*?&#^()_+\-=[\]{};':"\\|,.<>/?]).{12,}$/;
     if (!password || !passwordRegex.test(password)) {
       return res.status(400).json({
-        error: 'Password must be at least 6 characters long, contain at least 1 uppercase letter (A-Z), and 1 special character (e.g. @, #, !).'
+        error: 'Password must be at least 12 characters long, contain at least 1 uppercase letter (A-Z), and 1 special character (e.g. @, #, !).'
       });
     }
 

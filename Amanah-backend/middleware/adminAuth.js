@@ -14,10 +14,7 @@ const safeCompare = (a, b) => {
 };
 
 const extractClientIp = (req) => {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
-  }
+  // Rely on Express req.ip (respects app.set('trust proxy', 1)) to prevent X-Forwarded-For spoofing
   return String(req.ip || req.socket?.remoteAddress || '').trim();
 };
 

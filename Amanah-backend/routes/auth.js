@@ -18,6 +18,7 @@ import {
 import { botProtection } from '../middleware/security.js';
 import { authLimiter, otpLimiter } from '../middleware/rateLimiters.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
+import { verifyAdminStepUp } from '../services/mfaService.js';
 import logger from '../utils/logger.js';
 
 const router = express.Router();
@@ -281,8 +282,7 @@ router.post('/api/auth/logout', async (req, res) => {
 
 router.post('/api/register', authLimiter, botProtection, async (req, res) => {
   try {
-    await connectDB();
-    const { firstName, lastName, email, mobileNumber, role } = req.body || {};
+    const { firstName, lastName, email, mobileNumber, role, password } = req.body || {};
 
     if (!email || !firstName || !lastName || typeof email !== 'string') {
       return res.status(400).json({ error: 'First Name, Last Name, and Email are required strings.' });
@@ -300,6 +300,16 @@ router.post('/api/register', authLimiter, botProtection, async (req, res) => {
       }
     }
 
+    if (password !== undefined && password !== '') {
+      const passwordRegex = /^(?=.*[A-Z])(?=.*[@$!%*?&#^()_+\-=[\]{};':"\\|,.<>/?]).{12,}$/;
+      if (typeof password !== 'string' || !passwordRegex.test(password)) {
+        return res.status(400).json({
+          error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters and include 1 uppercase letter and 1 special character.`
+        });
+      }
+    }
+
+    await connectDB();
     const cleanEmail = emailCheck.email;
 
     const existingUser = await User.findOne({ email: cleanEmail });
@@ -322,6 +332,7 @@ router.post('/api/register', authLimiter, botProtection, async (req, res) => {
       firstName: String(firstName).trim(),
       lastName: String(lastName).trim(),
       email: cleanEmail,
+      ...(password ? { password } : {}),
       mobileNumber: mobileNumber ? String(mobileNumber).trim() : '',
       role: allowedRole,
       verificationToken: token,
@@ -584,7 +595,6 @@ router.post('/api/auth/forgot-password', authLimiter, botProtection, async (req,
 
 router.post('/api/auth/reset-password', authLimiter, botProtection, async (req, res) => {
   try {
-    await connectDB();
     const { token, newPassword, totpCode } = req.body || {};
 
     if (!token || typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token.trim())) {
@@ -596,17 +606,17 @@ router.post('/api/auth/reset-password', authLimiter, botProtection, async (req, 
         .json({ error: `New password must be at least ${MIN_PASSWORD_LENGTH} characters.` });
     }
 
+    await connectDB();
+
+    // Direct indexed lookup on { otpHash, expiresAt } instead of loading all reset records into memory
     const expectedHash = hashResetToken(token.trim().toLowerCase());
-    const resetRecords = await OtpVerification.find({
+    const matchedRecord = await OtpVerification.findOne({
+      otpHash: expectedHash,
       email: /^reset:(agent|user):/i,
       expiresAt: { $gt: new Date() }
     });
 
-    const matchedRecord = resetRecords.find(
-      (rec) => rec.otpHash && safeCompare(rec.otpHash, expectedHash)
-    );
-
-    if (!matchedRecord) {
+    if (!matchedRecord || !safeCompare(matchedRecord.otpHash, expectedHash)) {
       return res.status(400).json({ error: 'Invalid or expired reset token.' });
     }
 
@@ -628,9 +638,9 @@ router.post('/api/auth/reset-password', authLimiter, botProtection, async (req, 
       if (!/^\d{6}$/.test(cleanTotp)) {
         return res.status(403).json({ error: '6-digit authenticator code is required.' });
       }
-      // Wire your existing decryptTotpSecret + TOTP verification helper here before saving.
-      if (!account.totpSecretEncrypted) {
-        return res.status(403).json({ error: 'MFA configuration is incomplete.' });
+      const mfaCheck = await verifyAdminStepUp({ adminId: account._id, totpCode: cleanTotp });
+      if (!mfaCheck?.ok) {
+        return res.status(403).json({ error: 'Invalid or expired authenticator code.' });
       }
     }
 

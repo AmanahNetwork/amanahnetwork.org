@@ -64,6 +64,9 @@ router.post(
             return res.status(400).json({ error: 'Missing event identifier.' });
         }
 
+        // NOTE (AUDIT): webhookevents uniqueness requires running scripts/migrate-indexes.mjs
+        // so the { eventId: 1, provider: 1 } unique index declared in models/WebhookEvent.js exists.
+        // Fast-ack note: consider offloading email/audit side effects after 200 OK if added later.
         await connectDB();
         const session = await mongoose.startSession();
         try {
@@ -194,6 +197,9 @@ router.post(
             req.headers['x-razorpay-event-id'] ||
             `${event}:${providerPayoutId || referenceId}`;
 
+        // NOTE (AUDIT): webhookevents uniqueness requires running scripts/migrate-indexes.mjs
+        // so the { eventId: 1, provider: 1 } unique index declared in models/WebhookEvent.js exists.
+        // Fast-ack note: consider offloading email/audit side effects after 200 OK if added later.
         await connectDB();
         const session = await mongoose.startSession();
 
@@ -246,6 +252,9 @@ router.post(
                         return;
                     }
 
+                    // NOTE (AUDIT BUG REPORTED — unchanged pending approval): TransferAidSchema does not
+                    // declare a `ledgerRecorded` field, so this check is always truthy (createLedgerEntry
+                    // deduplicates via its { actionType, transactionId } unique index).
                     if (!transfer.ledgerRecorded) {
                         await createLedgerEntry('SPENT', transfer.orgName, transfer.amount, transfer._id, session);
                     }
