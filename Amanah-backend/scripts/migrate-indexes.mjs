@@ -9,6 +9,7 @@
  */
 import 'dotenv/config';
 import mongoose from 'mongoose';
+import AidRequest from '../models/AidRequest.js';
 import AuditLog from '../models/AuditLog.js';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import Donation from '../models/Donation.js';
@@ -30,7 +31,7 @@ const UNIQUE_CHECKS = [
   { name: 'webhookevents.(eventId,provider)', model: WebhookEvent, groupKey: { eventId: '$eventId', provider: '$provider' } }
 ];
 
-const MODELS = [User, AuthorizedAgent, Donation, Ledger, OtpVerification, TransferAid, AuditLog, WebhookEvent];
+const MODELS = [User, AuthorizedAgent, Donation, Ledger, OtpVerification, TransferAid, AidRequest, AuditLog, WebhookEvent];
 
 const run = async () => {
   const mongoUri = (process.env.MONGO_URI || '').trim();

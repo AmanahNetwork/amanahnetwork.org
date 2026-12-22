@@ -11,6 +11,7 @@ import paymentRoutes from '../routes/payments.js';
 import contactRoutes from '../routes/contact.js';
 import adminRoutes from '../routes/admin.js';
 import webhookRoutes from '../routes/webhooks.js';
+import disbursementRoutes from '../routes/disbursements.js';
 import { createTransferRouter } from '../routes/transfers.js';
 import logger from '../utils/logger.js';
 
@@ -95,6 +96,7 @@ app.use(authRoutes);
 app.use(paymentRoutes);
 app.use(contactRoutes);
 app.use(adminRoutes);
+app.use(disbursementRoutes);
 app.use(createTransferRouter(secretTransferPath));
 
 app.get('/api/health', (req, res) => {

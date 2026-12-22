@@ -48,6 +48,31 @@ test('3. Unauthenticated access to admin and transfer endpoints is rejected with
     const res = await request(app)[ep.method](ep.path).send({});
     assert.equal(res.status, 401, `${ep.method.toUpperCase()} ${ep.path} should return 401`);
   }
+
+  const aidReqList = await request(app).get('/api/admin/disbursements/requests');
+  assert.equal(aidReqList.status, 401);
+});
+
+test('3c. POST /api/disbursements/request validates inputs cleanly', async () => {
+  const badEmail = await request(app)
+    .post('/api/disbursements/request')
+    .send({
+      beneficiaryEmail: 'fake@mailinator.com',
+      projectTitle: 'Books',
+      amountRequested: 500,
+      justificationQuery: 'Need books'
+    });
+  assert.equal(badEmail.status, 400);
+
+  const badAmount = await request(app)
+    .post('/api/disbursements/request')
+    .send({
+      beneficiaryEmail: 'school@example.org',
+      projectTitle: 'Books',
+      amountRequested: 0,
+      justificationQuery: 'Need books'
+    });
+  assert.equal(badAmount.status, 400);
 });
 
 test('3b. Removed unused routes (delete-data, digilocker) return 404', async () => {
