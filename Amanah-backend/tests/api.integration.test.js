@@ -36,6 +36,14 @@ test('2. CORS rejects disallowed origins and allows configured origins', async (
   assert.equal(allowed.headers['access-control-allow-origin'], 'https://amanahnetwork.org');
 });
 
+test('2b. CSP header omits unsafe-inline from script-src', async () => {
+  const res = await request(app).get('/api/health');
+  assert.equal(res.status, 200);
+  const csp = String(res.headers['content-security-policy'] || '');
+  assert.ok(csp.includes("script-src 'self' https://checkout.razorpay.com"), `Unexpected CSP: ${csp}`);
+  assert.equal(csp.includes("'unsafe-inline'"), false, 'CSP must not include unsafe-inline');
+});
+
 test('3. Unauthenticated access to admin and transfer endpoints is rejected with 401', async () => {
   const endpoints = [
     { method: 'get', path: '/api/admin/ledger' },

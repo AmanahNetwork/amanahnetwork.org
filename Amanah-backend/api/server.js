@@ -14,9 +14,11 @@ import webhookRoutes from '../routes/webhooks.js';
 import disbursementRoutes from '../routes/disbursements.js';
 import { createTransferRouter } from '../routes/transfers.js';
 import logger from '../utils/logger.js';
+import { captureExceptionSafe, initSentry } from '../utils/sentry.js';
 
 if (process.env.NODE_ENV !== 'test') {
   validateStartupEnv();
+  initSentry();
 }
 
 const app = express();
@@ -63,7 +65,8 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'", 'https://checkout.razorpay.com'],
+        scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
+        styleSrc: ["'self'"],
         frameSrc: ["'self'", 'https://api.razorpay.com'],
         imgSrc: ["'self'", 'data:', 'https:'],
         connectSrc: ["'self'", 'https://api.razorpay.com'],
@@ -116,9 +119,12 @@ app.get('/', (req, res) => {
 });
 
 app.use((err, req, res, next) => {
-  logger.error({ err: err.message, status: err.status || 500, path: req.path }, 'Global API error');
-  const isProd = process.env.NODE_ENV === 'production';
   const status = err.status || 500;
+  logger.error({ err: err.message, status, path: req.path }, 'Global API error');
+  if (status >= 500) {
+    captureExceptionSafe(err, { path: req.path, status });
+  }
+  const isProd = process.env.NODE_ENV === 'production';
   res.status(status).json({
     error: isProd && status >= 500 ? 'Internal Server Error' : err.message || 'Internal Server Error'
   });
