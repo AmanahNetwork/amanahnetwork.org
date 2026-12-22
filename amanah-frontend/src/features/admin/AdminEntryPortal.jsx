@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api';
-import logo from '../../amanahlogo.png';
+import logo from '../../amanahlogo.webp';
 
 function PasswordInput({
   value,

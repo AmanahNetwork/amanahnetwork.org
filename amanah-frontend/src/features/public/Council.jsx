@@ -1,9 +1,9 @@
-import hozaifaImg from '../../assets/hozaifa.png';
-import azmatImg from '../../assets/azmat.jpeg';
-import irfanImg from '../../assets/irfan.jpg';
-import shadabImg from '../../assets/shadab.jpeg';
-import rehanImg from '../../assets/rehan.png';
-import shahbazImg from '../../assets/shahbaz.jpg';
+import hozaifaImg from '../../assets/hozaifa.webp';
+import azmatImg from '../../assets/azmat.webp';
+import irfanImg from '../../assets/irfan.webp';
+import shadabImg from '../../assets/shadab.webp';
+import rehanImg from '../../assets/rehan.webp';
+import shahbazImg from '../../assets/shahbaz.webp';
 
 export default function Council() {
   const members = [
@@ -69,6 +69,8 @@ export default function Council() {
               <img 
                 src={m.image} 
                 alt={m.name} 
+                loading={index < 3 ? 'eager' : 'lazy'}
+                decoding="async"
                 className={`w-full h-full object-cover ${m.objectPos}`}
               />
             </div>

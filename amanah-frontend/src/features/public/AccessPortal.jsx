@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import logo from '../../amanahlogo.png';
+import logo from '../../amanahlogo.webp';
 import api from '../../api.js';
 
 export default function AccessPortal() {

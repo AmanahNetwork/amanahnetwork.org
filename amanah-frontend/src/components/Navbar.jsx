@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import logo from '../amanahlogo.png'; 
+import logo from '../amanahlogo.webp'; 
 
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);

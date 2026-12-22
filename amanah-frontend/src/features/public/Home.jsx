@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import logo from '../../amanahlogo.png';
+import logo from '../../amanahlogo.webp';
 
 const caseStudy1 = "https://images.unsplash.com/photo-1581092160607-ee22621dd758?q=80&w=600";
 const caseStudy2 = "https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=600";
@@ -50,7 +50,7 @@ export default function Home() {
           ].map((item, index) => (
             <div key={index} className="group cursor-pointer">
               <div className="aspect-square overflow-hidden mb-4 bg-gray-100">
-                <img src={item.img} alt={item.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                <img src={item.img} alt={item.title} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
               </div>
               <p className="text-[#284D3D] text-[10px] uppercase font-bold tracking-widest mb-2">{item.desc}</p>
               <h3 className="text-xl font-bold uppercase tracking-tight">{item.title}</h3>
@@ -75,7 +75,7 @@ export default function Home() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-12 text-sm uppercase tracking-widest font-bold">
           <div className="col-span-2 md:col-span-1">
             <div className="flex items-center gap-3 mb-6">
-              <img src={logo} alt="Amanah Network Logo" className="h-12 w-auto object-contain" />
+              <img src={logo} alt="Amanah Network Logo" loading="lazy" decoding="async" className="h-12 w-auto object-contain" />
               <h4 className="font-black uppercase tracking-widest leading-tight">
                 <span className="text-[#284D3D]">Amanah</span><br />
                 <span className="text-[#C5A059]">Network</span>
