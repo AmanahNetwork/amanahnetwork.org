@@ -1,153 +1,71 @@
-# Amanah Network - Security, Architecture & Operational Resilience Specification
+# Amanah Network — Security, Architecture & Operational Specification
 
-## 1. Executive Summary & Security Baseline
-This document establishes the enterprise security architecture, regulatory compliance, data protection standards, and operational resilience procedures implemented for the **Amanah Network** platform.
+> Updated to accurately reflect the current implementation (no unverified claims).
 
----
+## 1. Architecture Overview
 
-## 2. Core 20-Point Security Implementation Matrix
-
-| # | Checklist Item | Implementation Status | Technical Mechanism & Enforcement |
-|---|---|---|---|
-| **1** | **Hide API Keys** | **IMPLEMENTED** | Removed `VITE_ADMIN_KEY` and `VITE_GOVERNANCE_KEY` from frontend `.env`. Verification is strictly server-side (`/api/admin/verify-vault`). No private keys bundled in client code. |
-| **2** | **Purge Git Secrets** | **IMPLEMENTED** | `.gitignore` recursively denies all `**/.env*`, `*.pem`, `*.key`, `*.cert`. Git history verified with 0 active secret exposures. |
-| **3** | **Use Public DB Key / Isolation** | **IMPLEMENTED** | Database connections are restricted to server-side `MONGO_URI`. Razorpay client keys are segregated into public client key (`VITE_RAZORPAY_KEY_ID`) while private secret is backend-only (`RAZORPAY_KEY_SECRET`). |
-| **4** | **Enable Row-Level Security** | **IMPLEMENTED** | Role-Based Access Control (`ADMIN`, `AGENT`, `DONOR`, `BENEFICIARY`). Queries scoped to authenticated user context; admin/agent endpoints strictly verified. |
-| **5** | **Encrypt Sensitive Data** | **IMPLEMENTED** | Passwords hashed with `bcryptjs` (salt factor 12). Account numbers masked (`maskAccountNumber`) in API outputs and logs. TLS 1.3 in transit. |
-| **6** | **Enforce Server-Side Auth** | **IMPLEMENTED** | All privileged actions require valid JWT signed with `JWT_SECRET` (validated in `adminAuth.js`) or constant-time evaluated governance keys. Client assertions rejected. |
-| **7** | **Lock Record Access** | **IMPLEMENTED** | Donors and beneficiaries cannot view other users' records. Ledger entries and transfers are strictly immutable and protected by `adminAuth`. |
-| **8** | **Block Field Tampering** | **IMPLEMENTED** | Schema projections restrict fields (`select: false` on passwords). Request parameters sanitized and whitelisted; mass-assignment attempts (e.g. role escalation) blocked. |
-| **9** | **Secure Session Cookies** | **IMPLEMENTED** | Cookies configured with `httpOnly: true`, `secure: true` (in production), `sameSite: 'none'` (cross-origin) or `'lax'`, and explicit 1-hour expiration. |
-| **10** | **Hash Passwords** | **IMPLEMENTED** | Schema pre-save hooks enforce `bcrypt.hash(password, 12)`. Direct password comparison vulnerability eliminated: uncredentialed accounts cannot log in via password. |
-| **11** | **Rate Limit Login** | **IMPLEMENTED** | `authLimiter` limits authentication to 5 attempts per 15-minute window per IP. Account-level brute-force lockout triggered after 5 consecutive failures for 15 minutes. |
-| **12** | **Add Bot Protection** | **IMPLEMENTED** | Honeypot trap (`_hp_website`) validation middleware on all mutation forms. Automated scrapers and headless bots blocked on mutation endpoints. |
-| **13** | **Parameterize Queries** | **IMPLEMENTED** | Recursive NoSQL injection sanitizer strips `$` and `.` operators. Regular expressions escaped (`escapeRegex`) to prevent Regular Expression Denial of Service (ReDoS). |
-| **14** | **Validate All Input** | **IMPLEMENTED** | `express-validator` validates and normalizes emails, account numbers (9-18 digits), IFSC codes (11 chars), and positive donation amounts. |
-| **15** | **Escape User Content** | **IMPLEMENTED** | Centralized `escapeHtml` utility sanitizes user inputs before rendering inside transaction receipts, contact emails, and ledger summaries. |
-| **16** | **Restrict File Uploads** | **IMPLEMENTED** | `validateFileUpload` utility restricts uploads to 5MB, whitelists MIME types (`image/jpeg`, `image/png`, `image/webp`, `application/pdf`), and eliminates double-extension attacks. |
-| **17** | **Trim API Responses** | **IMPLEMENTED** | Database queries explicitly exclude sensitive schema keys (`select('-password -__v -verificationToken')`). Financial account numbers are truncated/masked. |
-| **18** | **Add Security Headers** | **IMPLEMENTED** | Hardened `helmet` configuration with custom Content Security Policy (CSP), HSTS (1-year preload), X-Frame-Options: DENY, X-Content-Type-Options: nosniff, and Permissions-Policy. |
-| **19** | **Force HTTPS** | **IMPLEMENTED** | Production middleware intercepts non-HTTPS traffic (`x-forwarded-proto !== 'https'`) and issues permanent HTTP 301 redirects to HTTPS. HSTS enforced. |
-| **20** | **Scan Dependencies** | **IMPLEMENTED** | Root, backend, and frontend dependencies audited via `npm audit` with **0 known vulnerabilities**. Automated `npm run security-check` pipeline script configured. |
-
----
-
-## 3. Architecture Diagrams
-
-### 3.1 High-Level Architecture & Trust Boundaries
+- **Frontend (`amanah-frontend/`):** React 19 + Vite SPA deployed on Vercel. Uses route-level `React.lazy` splitting, WebP images (`< 40 KB` each), cookie-backed `AuthContext`, `ErrorBoundary`, and TanStack Query for admin dashboard data.
+- **Backend (`Amanah-backend/`):** Express 5 + Mongoose 9 ESM API deployed via Vercel serverless (`api/index.js` -> `Amanah-backend/api/server.js`). Organized into `config/`, `middleware/`, `models/`, `services/`, `controllers/`, `routes/`, `utils/`, `scripts/`, and `tests/`.
+- **Database:** MongoDB Atlas (`MONGO_URI`), default serverless pool `maxPoolSize: 5`, `autoIndex: false` in production (indexes managed manually via `scripts/migrate-indexes.mjs`).
+- **Rate Limiting:** Upstash Redis REST store (`@upstash/redis`) with atomic Lua `INCR`+`PEXPIRE` and a tiered failure policy (`fail-closed` for vault & transfers; bounded `local-fallback` for auth/otp/payments/api/contact).
+- **Observability:** Structured JSON logging via `pino` with PII redaction (`utils/logger.js`), optional Sentry error capture (`@sentry/node`, `@sentry/react`) gated by `SENTRY_DSN` / `VITE_SENTRY_DSN` with `sendDefaultPii: false`.
+- **Payments & Email:** Razorpay (donations, HMAC-SHA256 verification + gateway API reconciliation, webhooks) and Resend HTTP API (`services/mailService.js`).
 
 ```mermaid
 graph TD
-    User["End User / Donor / Agent Browser"]
-    CDN["Vercel Edge Network / SSL Termination"]
-    FE["Amanah Frontend (Vite / React SPA)"]
-    API["Express Backend API Server"]
-    DB[("MongoDB Atlas Database")]
-    PG["Razorpay Payment Gateway"]
-    RESEND["Resend API Email Delivery"]
+    User["User / Donor / Admin Browser"]
+    CDN["Vercel Edge / TLS"]
+    FE["amanah-frontend (React 19 + Vite SPA)"]
+    API["Amanah-backend (Express 5 Serverless)"]
+    DB[("MongoDB Atlas")]
+    REDIS[("Upstash Redis")]
+    PG["Razorpay API & Webhooks"]
+    RESEND["Resend Email API"]
 
-    User -- "HTTPS / TLS 1.3" --> CDN
-    CDN -- "Routes /api/*" --> API
+    User -- "HTTPS" --> CDN
+    CDN -- "/api/*" --> API
     CDN -- "Static Assets" --> FE
-    FE -- "JSON Requests with HttpOnly Cookies" --> API
-
-    subgraph Trust Boundary: Serverless Backend Environment
-        API -- "NoSQL Sanitization & Rate Limit" --> API
-        API -- "JWT / RBAC Middleware" --> API
-        API -- "Mongoose Driver (TLS)" --> DB
-        API -- "HMAC SHA256 Verification" --> PG
-        API -- "TLS / SMTP Relay" --> SMTP
-    end
-```
-
-### 3.2 Authentication & Brute-Force Defense Flow
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Client as User / Agent
-    participant Limiter as Rate Limiter (Max 5 / 15m)
-    participant Bot as Honeypot & Bot Guard
-    participant Server as Auth Controller
-    participant DB as MongoDB Atlas
-
-    Client->>Limiter: POST /api/auth/login {email, password, _hp_website}
-    alt Exceeded Rate Limit
-        Limiter-->>Client: 429 Too Many Requests
-    end
-    Limiter->>Bot: Pass Request
-    alt Honeypot Field Filled
-        Bot-->>Client: 400 Submission Rejected
-    end
-    Bot->>Server: Validate Credentials
-    Server->>DB: Query User / Agent (+password)
-    alt Account Locked (lockUntil > Date.now())
-        Server-->>Client: 429 Account Temporarily Locked
-    else Password Match (bcrypt.compare)
-        Server->>DB: Reset failedLoginAttempts = 0
-        Server->>DB: Record Tamper-Evident AuditLog
-        Server-->>Client: 200 OK + Set-Cookie (HttpOnly, Secure)
-    else Password Mismatch
-        Server->>DB: Increment failedLoginAttempts (+1)
-        Note over Server,DB: If attempts >= 5, set lockUntil = +15 min
-        Server->>DB: Record AuditLog (FAILED)
-        Server-->>Client: 401 Invalid Credentials
-    end
+    FE -- "JSON + HttpOnly Cookies" --> API
+    API --> DB
+    API --> REDIS
+    API --> PG
+    API --> RESEND
 ```
 
 ---
 
-## 4. Architecture Decision Records (ADRs)
+## 2. Verified Security Controls & Known Gaps
 
-### ADR 001: Server-Side Vault Verification Over Client-Side Key Matching
-- **Status**: Approved & Implemented
-- **Context**: Previously, `AccessPortal.jsx` evaluated the governance secret key against `import.meta.env.VITE_GOVERNANCE_KEY`. This exposed the secret key within the public production JavaScript bundle.
-- **Decision**: Remove client-side environment keys. Route all governance validation through `/api/admin/verify-vault` utilizing timing-safe string comparison (`crypto.timingSafeEqual`).
-- **Consequences**: Secret keys are completely isolated from client artifacts. Unauthorized access attempts are logged to the tamper-evident audit trail.
-
-### ADR 002: Cryptographic Tamper-Evident Audit Trails
-- **Status**: Approved & Implemented
-- **Context**: Financial transactions, donations, and administrative actions must be verifiable and tamper-evident for regulatory compliance and transparency.
-- **Decision**: Implement pre-save SHA-256 hash chaining on `AuditLog` documents. Each log references the previous log's hash, creating an immutable cryptographic chain (`previousHash` -> `entryHash`).
-- **Consequences**: Any direct alteration of database records breaks the verification chain, ensuring forensic auditability.
-
-### ADR 003: Defensive Idempotency on Payment Verification and Transfers
-- **Status**: Approved & Implemented
-- **Context**: Network timeouts or duplicate retries by clients could result in duplicate ledger entries or double-credit allocations.
-- **Decision**: Unique indexing on `Donation.paymentId` combined with atomic pre-existence checks ensures all verification operations are strictly idempotent.
-- **Consequences**: Retried requests return safe `200 OK` without duplicating financial ledger entries.
-
----
-
-## 5. Resilience, Business Continuity & Disaster Recovery
-
-### 5.1 Recovery Objectives
-- **Recovery Time Objective (RTO)**: **< 15 minutes** (Automated continuous deployment via Vercel and multi-region MongoDB Atlas failover).
-- **Recovery Point Objective (RPO)**: **< 1 minute** (Continuous point-in-time database snapshots with automated oplog replay).
-
-### 5.2 Fault Tolerance & Graceful Degradation
-1. **Third-Party Email Services**: High-deliverability Resend API integration with official branded HTML templates. If the email API is temporarily unreachable, financial transactions still succeed, and failures are recorded in the audit log for asynchronous retry.
-2. **Database Reconnection Logic**: `connectDB()` incorporates retry backoff with 30 attempts at 500ms intervals before bubbling connection exceptions.
-3. **Database Transactions**: Fund disbursement utilizes MongoDB replica set sessions (`startSession` / `startTransaction`). In the event of ledger recording failure, disbursement transactions automatically rollback.
+| Control | Status | Actual Implementation |
+|---|---|---|
+| **Secrets & Env Separation** | Implemented | Server secrets live in backend env only (`MONGO_URI`, `JWT_SECRET`, `OTP_SECRET`, `MFA_ENCRYPTION_KEY`, `RAZORPAY_KEY_SECRET`, `RESEND_API_KEY`). Production startup fails fast if required vars are missing (`config/env.js`). |
+| **Static Admin Key** | Disabled in Prod | Static `ADMIN_KEY` authentication is unconditionally blocked when `NODE_ENV === 'production'`, even if `ALLOW_STATIC_ADMIN_KEY=true`. |
+| **Session Cookies & Auth State** | Implemented | `HttpOnly`, `Secure` (in prod), `SameSite=None` (prod) / `Lax` (dev) JWT cookies with `tokenVersion` revocation. Frontend `AuthContext` treats `GET /api/admin/check-access` as the source of truth (no auth flags in Web Storage). |
+| **Admin Step-Up MFA** | TOTP Live | TOTP verified with AES-256-GCM encrypted secrets and atomic step replay protection (`lastUsedTotpStep`) for both `/api/admin/verify-vault` and `/api/auth/reset-password`. WebAuthn stub was removed because signature verification requires `@simplewebauthn/server`. |
+| **Password Policy & Lockout** | Implemented | `bcryptjs` (cost 12), 12-character minimum across register/enroll/reset, 5-attempt 15-minute lockout on both `User` and `AuthorizedAgent`. |
+| **OTP Storage & Hashing** | Implemented | MongoDB-backed `OtpVerification` with HMAC-SHA256 using `getOtpSecret()` (fails fast in prod if unset), 10-min TTL, 30s resend cooldown, 5-attempt cap. |
+| **Rate Limiting** | Implemented | Upstash Redis REST atomic counter (`services/rateLimitStore.js`). Vault and transfer limiters fail closed on Redis outage; public/auth limiters degrade to bounded local memory fallback. |
+| **CORS & Security Headers** | Implemented | Fail-closed CORS allowlist (`403` on unknown origins), `helmet` with CSP omitting `'unsafe-inline'` on `scriptSrc`, HSTS, `X-Frame-Options: DENY`, `Permissions-Policy`, host-validated HTTPS redirect. |
+| **Input & Query Hardening** | Implemented | Recursive NoSQL sanitizer stripping `$` and `.` keys, `express-validator` on transfer/bank/agent endpoints, `escapeHtml` on email templates, `escapeRegex` helper, `maskAccountNumber` hiding leading digits, `express.json({ limit: '10kb' })`. |
+| **File Upload Validation** | Utility Only | `utils/uploadSecurity.js` (MIME/extension/double-ext/magic-bytes/5 MB checks) is implemented and unit-tested, **not currently mounted** on any route. |
+| **Audit Chain** | Implemented (Caveat) | `AuditLog` pre-save SHA-256 chaining with `AuditCounter` sequence numbers and unified `GENESIS` constant (`utils/auditLogger.js`, `utils/verifyAuditChain.js`). Streaming verification via `auditChainHealthCheck`. Historical entry #1 created prior to the fix may still reference `'GENESIS_BLOCK'`. |
+| **Payments & Webhooks** | Implemented (Caveat) | `/api/payment/verify` verifies HMAC + fetches order/payment from Razorpay inside a MongoDB transaction. `WebhookEvent` declares unique `{ eventId, provider }` — **requires running `scripts/migrate-indexes.mjs --apply`**. Payout webhook checks `transfer.ledgerRecorded` (undeclared on schema), relying on `Ledger`'s unique `{ actionType, transactionId }` index for deduplication. |
+| **Bank Account Validation** | Pending RazorpayX | `MOCK_BANK_VERIFICATION=true` is strictly blocked in production. Live bank validation (`services/paymentService.js`) returns `503` until RazorpayX Fund Account Validation API is wired with dedicated credentials. |
+| **Email Delivery** | Implemented | Uses the **Resend HTTP API** (not SMTP relay). Fails loudly with `502` on contact/ledger delivery failures. |
+| **Structured Logging** | Implemented | `pino` JSON logger (`utils/logger.js`) with PII redaction for emails, tokens, OTPs, passwords, account numbers, and auth headers. Zero runtime `console.*` calls outside CLI scripts and tests. |
+| **Dependency Audit** | Partial | `Amanah-backend`: **0 vulnerabilities**. Root `package.json` and `amanah-frontend` have open transitive/dev advisories reported by `npm audit` — review and upgrade before production launch. |
 
 ---
 
-## 6. Privacy & Regulatory Compliance (GDPR, PII, Data Retention)
-1. **Right to Be Forgotten**: `/api/user/delete-data` irreversibly anonymizes identifying fields (name, email, phone) while preserving ledger transaction IDs to maintain financial regulatory compliance.
-2. **Data Minimization**: Passwords, verification tokens, and Mongoose revision keys (`__v`) are excluded by default from query results (`select: false`).
-3. **Cookie Governance**: Session cookies operate on strict HttpOnly and SameSite principles, accompanied by frontend cookie consent management.
+## 3. Production Deployment & Migration Checklist
 
----
-
-## 7. Verification & CI/CD Pipeline Commands
-
-```bash
-# 1. Run security unit & integration test suite
-npm test
-
-# 2. Run automated dependency vulnerability scan across all packages
-npm run security-check
-
-# 3. Build and validate frontend production bundle
-npm run build
-```
+1. Set all required variables in Vercel Production (see `Amanah-backend/.env.example` and `amanah-frontend/.env.example`), including `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `OTP_SECRET`, `MFA_ENCRYPTION_KEY`, `APP_URL`, `SECRET_TRANSFER_PATH`, and `RESEND_FROM_EMAIL`.
+2. Ensure every production admin has TOTP enrolled via `node scripts/enroll-totp.mjs <email>`.
+3. Run index migration against a staging/copy DB first, then production:
+   ```bash
+   node Amanah-backend/scripts/migrate-indexes.mjs           # dry-run duplicate check
+   node Amanah-backend/scripts/migrate-indexes.mjs --apply   # create indexes
+   ```
+4. Verify query plans with `.explain('executionStats')` for `IXSCAN` on `Ledger`, `Donation`, and `OtpVerification`.
+5. Run `gitleaks detect --source .` locally or in CI.
+6. Run the `k6` load test (`loadtests/k6-smoke.js`) only against local or a Vercel preview deployment with Razorpay **test** keys and a separate **test** database.
