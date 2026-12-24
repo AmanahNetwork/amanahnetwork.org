@@ -82,7 +82,9 @@ export default function () {
   }
 
   // 4. Admin ledger list (requires valid session cookie/header if testing authenticated path)
-  const ledgerRes = http.get(`${BASE_URL}/api/admin/ledger?page=1&limit=50`);
+  const ledgerRes = http.get(`${BASE_URL}/api/admin/ledger?page=1&limit=50`, {
+    responseCallback: http.expectedStatuses(200, 401, 428)
+  });
   check(ledgerRes, {
     'ledger reachable (200 or 401 or 428)': (r) => [200, 401, 428].includes(r.status)
   });
