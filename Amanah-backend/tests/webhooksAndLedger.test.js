@@ -114,7 +114,7 @@ test('6. Reset password rejects malformed token and short password before DB loo
   assert.equal(shortPwd.status, 400);
 });
 
-test('7. POST /api/register rejects weak password before DB lookup', async () => {
+test('7. Removed POST /api/register returns 404', async () => {
   const res = await request(app)
     .post('/api/register')
     .send({
@@ -123,6 +123,5 @@ test('7. POST /api/register rejects weak password before DB lookup', async () =>
       email: 'donor@example.com',
       password: 'weak'
     });
-  assert.equal(res.status, 400);
-  assert.match(res.body.error, /12 characters/);
+  assert.equal(res.status, 404);
 });

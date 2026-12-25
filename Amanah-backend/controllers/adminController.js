@@ -1,7 +1,5 @@
-import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { validationResult } from 'express-validator';
-import User from '../models/User.js';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import OtpVerification from '../models/OtpVerification.js';
 import Ledger from '../models/Ledger.js';
@@ -14,8 +12,7 @@ import { auditChainHealthCheck } from '../utils/auditChainHealthCheck.js';
 import {
   escapeHtml,
   safeCompare,
-  validateEmailAddress,
-  validatePhoneNumber
+  validateEmailAddress
 } from '../utils/security.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
 import { verifyAdminStepUp } from '../services/mfaService.js';
@@ -60,7 +57,7 @@ const buildLedgerQuery = ({ from, to, actionType }) => {
   return query;
 };
 
-const mintVaultCookies = (res, adminId, method) => {
+const mintVaultCookies = (res, adminId, method, tokenVersion = 0) => {
   const jwtSecret = process.env.JWT_SECRET;
   if (!jwtSecret) {
     return { ok: false, status: 500, error: 'Server Configuration Error: JWT_SECRET missing' };
@@ -69,7 +66,14 @@ const mintVaultCookies = (res, adminId, method) => {
   const subjectId = String(adminId);
   const stepUpExp = Math.floor((Date.now() + VAULT_STEP_UP_MS) / 1000);
   const token = jwt.sign(
-    { id: subjectId, role: 'ADMIN', vaultUnlocked: true, authMethod: method, stepUpExp },
+    {
+      id: subjectId,
+      role: 'ADMIN',
+      vaultUnlocked: true,
+      authMethod: method,
+      stepUpExp,
+      tv: tokenVersion
+    },
     jwtSecret,
     { expiresIn: '1h' }
   );
@@ -83,82 +87,6 @@ const mintVaultCookies = (res, adminId, method) => {
   res.cookie('stepUpToken', stepUpToken, getSecureCookieOptions(VAULT_STEP_UP_MS));
   return { ok: true, stepUpExp };
 };
-
-export async function createMember(req, res) {
-  try {
-    await connectDB();
-    const { firstName, lastName, email, mobileNumber } = req.body;
-    if (!firstName || !lastName || !email) {
-      return res.status(400).json({ error: 'First Name, Last Name, and Email are required.' });
-    }
-    const emailCheck = validateEmailAddress(email);
-    if (!emailCheck.valid) {
-      return res.status(400).json({ error: emailCheck.error });
-    }
-    if (mobileNumber && String(mobileNumber).trim()) {
-      const phoneCheck = validatePhoneNumber(mobileNumber);
-      if (!phoneCheck.valid) {
-        return res.status(400).json({ error: phoneCheck.error });
-      }
-    }
-
-    const baseUrl = (process.env.APP_URL || '').trim().replace(/\/$/, '');
-    if (!baseUrl) {
-      return res.status(500).json({ error: 'Server Configuration Error: APP_URL is required for admin invitation links.' });
-    }
-
-    const cleanFirstName = String(firstName).trim();
-    const cleanLastName = String(lastName).trim();
-    const cleanEmail = normalizeEmail(emailCheck.email);
-    const verificationToken = crypto.randomBytes(32).toString('hex');
-
-    const newAdmin = new User({
-      firstName: cleanFirstName,
-      lastName: cleanLastName,
-      email: cleanEmail,
-      mobileNumber: mobileNumber ? String(mobileNumber).trim() : '',
-      role: 'ADMIN',
-      verificationToken,
-      isVerified: false
-    });
-    await newAdmin.save();
-
-    const verifyUrl = `${baseUrl}/api/verify/${verificationToken}`;
-    const mailRes = await sendMailHelper({
-      to: cleanEmail,
-      subject: 'Amanah Network Admin Invitation',
-      html: renderOfficialEmailHtml({
-        title: 'Admin Account Provisioned',
-        preheader: 'Complete your Amanah Network administrator onboarding.',
-        contentHtml: `<p>Hello ${escapeHtml(cleanFirstName)}, an admin account was provisioned for <strong>${escapeHtml(cleanEmail)}</strong>. Verify here: <a href="${escapeHtml(verifyUrl)}">${escapeHtml(verifyUrl)}</a></p>`
-      }),
-      text: `Verify your Amanah Network admin account: ${verifyUrl}`
-    });
-
-    await recordAudit({
-      req,
-      action: 'CREATE_MEMBER',
-      actorId: req.user?._id,
-      actorEmail: req.user?.email,
-      targetResource: cleanEmail,
-      status: 'SUCCESS',
-      details: { inviteSent: Boolean(mailRes?.success) }
-    });
-
-    return res.status(201).json({
-      message: mailRes?.success
-        ? 'Admin member provisioned. Invitation email sent for activation.'
-        : 'Admin member provisioned, but invitation email could not be delivered.',
-      inviteSent: Boolean(mailRes?.success)
-    });
-  } catch (error) {
-    logger.error({ err: error?.message || error }, 'Create member error');
-    if (error?.code === 11000) {
-      return res.status(409).json({ error: 'An account with this email already exists.' });
-    }
-    return res.status(400).json({ error: 'Failed to create admin member.' });
-  }
-}
 
 export async function enrollAgent(req, res) {
   const errors = validationResult(req);
@@ -317,7 +245,10 @@ export async function verifyVault(req, res) {
       }
 
       const method = verified.method || 'totp';
-      const minted = mintVaultCookies(res, verified.adminId, method);
+      const agentRecord = await AuthorizedAgent.findById(verified.adminId)
+        .select('tokenVersion')
+        .lean();
+      const minted = mintVaultCookies(res, verified.adminId, method, agentRecord?.tokenVersion ?? 0);
       if (!minted.ok) {
         return res.status(minted.status).json({ error: minted.error });
       }

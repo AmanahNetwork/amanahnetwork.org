@@ -10,7 +10,6 @@ import { apiLimiter, authLimiter, ledgerEmailLimiter, verifyVaultLimiter } from 
 import {
   approveAgent,
   checkAccess,
-  createMember,
   enrollAgent,
   getAnalytics,
   getAuditChainHealth,
@@ -47,16 +46,6 @@ const attachOptionalSessionUser = (req, _res, next) => {
   }
   return next();
 };
-
-router.post(
-  '/api/admin/create-member',
-  apiLimiter,
-  enforceAdminIpAllowlist,
-  adminAuth,
-  requireRole('ADMIN'),
-  requireVaultStepUp,
-  createMember
-);
 
 router.post(
   '/api/admin/enroll-agent',

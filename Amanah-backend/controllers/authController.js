@@ -1,7 +1,6 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import User from '../models/User.js';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import OtpVerification from '../models/OtpVerification.js';
 import { connectDB } from '../config/db.js';
@@ -11,8 +10,7 @@ import {
   escapeHtml,
   hashOtp,
   safeCompare,
-  validateEmailAddress,
-  validatePhoneNumber
+  validateEmailAddress
 } from '../utils/security.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
 import { verifyAdminStepUp } from '../services/mfaService.js';
@@ -144,82 +142,11 @@ export async function login(req, res) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
-    const user = await User.findOne({ email: cleanEmail }).select('+password');
-    if (user && user.isVerified) {
-      if (user.lockUntil && new Date(user.lockUntil).getTime() > Date.now()) {
-        const mins = getRemainingLockMinutes(user.lockUntil);
-        await recordAudit({
-          req,
-          action: 'LOGIN_LOCKED',
-          actorId: user._id,
-          actorEmail: user.email,
-          actorRole: user.role || 'USER',
-          status: 'BLOCKED',
-          details: { remainingMinutes: mins }
-        });
-        return res.status(429).json({
-          error: `Account temporarily locked. Try again in ${mins} minute(s).`
-        });
-      }
-
-      if (!user.password) {
-        return res.status(401).json({
-          error: 'Password login not enabled for this account. Please verify via OTP.'
-        });
-      }
-
-      const isMatch = await bcrypt.compare(password, user.password);
-      if (isMatch) {
-        await clearLoginLock(user);
-
-        const token = jwt.sign(
-          { id: user._id, role: user.role || 'USER', tv: user.tokenVersion ?? 0 },
-          jwtSecret,
-          { expiresIn: '1h' }
-        );
-        res.cookie('token', token, getSecureCookieOptions(3600000));
-
-        await recordAudit({
-          req,
-          action: 'USER_LOGIN',
-          actorId: user._id,
-          actorEmail: user.email,
-          actorRole: user.role || 'USER',
-          status: 'SUCCESS'
-        });
-
-        return res.status(200).json({
-          message: 'Login Successful',
-          user: {
-            id: user._id,
-            name: `${user.firstName} ${user.lastName}`,
-            email: user.email,
-            role: user.role
-          }
-        });
-      }
-
-      await handleFailedLogin(user);
-      await recordAudit({
-        req,
-        action: 'LOGIN_FAILED',
-        actorId: user._id,
-        actorEmail: cleanEmail,
-        actorRole: user.role || 'USER',
-        status: 'FAILED',
-        details: {
-          reason: 'Invalid password credentials',
-          failedLoginAttempts: user.failedLoginAttempts
-        }
-      });
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-
     await recordAudit({
       req,
       action: 'LOGIN_FAILED',
       actorEmail: cleanEmail,
-      actorRole: 'USER',
+      actorRole: 'AGENT',
       status: 'FAILED',
       details: { reason: 'Invalid credentials or unverified account' }
     });
@@ -239,10 +166,8 @@ export async function logout(req, res) {
       await connectDB();
       const decoded = jwt.verify(rawToken, process.env.JWT_SECRET);
       if (decoded?.id) {
-        if (decoded.role === 'AGENT') {
+        if (/^[0-9a-fA-F]{24}$/.test(String(decoded.id))) {
           await AuthorizedAgent.findByIdAndUpdate(decoded.id, { $inc: { tokenVersion: 1 } });
-        } else {
-          await User.findByIdAndUpdate(decoded.id, { $inc: { tokenVersion: 1 } });
         }
         await recordAudit({
           req,
@@ -262,122 +187,6 @@ export async function logout(req, res) {
   res.clearCookie('token', clearOptions);
   res.clearCookie('stepUpToken', clearOptions);
   return res.status(200).json({ message: 'Logged out successfully' });
-}
-
-export async function register(req, res) {
-  try {
-    const { firstName, lastName, email, mobileNumber, role, password } = req.body || {};
-
-    if (!email || !firstName || !lastName || typeof email !== 'string') {
-      return res.status(400).json({ error: 'First Name, Last Name, and Email are required strings.' });
-    }
-
-    const emailCheck = validateEmailAddress(email);
-    if (!emailCheck.valid) {
-      return res.status(400).json({ error: emailCheck.error });
-    }
-
-    if (mobileNumber && String(mobileNumber).trim()) {
-      const phoneCheck = validatePhoneNumber(mobileNumber);
-      if (!phoneCheck.valid) {
-        return res.status(400).json({ error: phoneCheck.error });
-      }
-    }
-
-    if (password !== undefined && password !== '') {
-      const passwordRegex = /^(?=.*[A-Z])(?=.*[@$!%*?&#^()_+\-=[\]{};':"\\|,.<>/?]).{12,}$/;
-      if (typeof password !== 'string' || !passwordRegex.test(password)) {
-        return res.status(400).json({
-          error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters and include 1 uppercase letter and 1 special character.`
-        });
-      }
-    }
-
-    await connectDB();
-    const cleanEmail = emailCheck.email;
-
-    const existingUser = await User.findOne({ email: cleanEmail });
-    if (existingUser) {
-      return res.status(409).json({ error: 'An account with this email address already exists.' });
-    }
-
-    const otpRecord = await OtpVerification.findOneAndDelete({
-      email: cleanEmail,
-      verified: true,
-      expiresAt: { $gt: new Date() }
-    });
-    if (!otpRecord) {
-      return res.status(400).json({ error: 'Email address has not been verified via OTP.' });
-    }
-
-    const allowedRole = ['DONOR', 'BENEFICIARY'].includes(role) ? role : 'DONOR';
-    const token = crypto.randomBytes(32).toString('hex');
-    const newUser = new User({
-      firstName: String(firstName).trim(),
-      lastName: String(lastName).trim(),
-      email: cleanEmail,
-      ...(password ? { password } : {}),
-      mobileNumber: mobileNumber ? String(mobileNumber).trim() : '',
-      role: allowedRole,
-      verificationToken: token,
-      isVerified: true
-    });
-    await newUser.save();
-
-    try {
-      const safeFirstName = escapeHtml(String(firstName).trim());
-      const welcomeHtml = renderOfficialEmailHtml({
-        title: 'Welcome to Amanah Network',
-        preheader: `Welcome to Amanah Network, ${safeFirstName}! Your account has been created.`,
-        contentHtml: `
-          <h2 style="color: #284D3D; margin-top: 0; font-size: 20px;">Welcome to Amanah Network, ${safeFirstName}!</h2>
-          <p>We are thrilled to welcome you to the <strong>Amanah Network</strong>. Your account has been created and verified successfully.</p>
-          <div style="background-color: #f8fafc; padding: 18px 20px; border-left: 4px solid #C5A059; border-radius: 6px; margin: 22px 0;">
-            <p style="margin: 0 0 6px; font-size: 14px;"><strong>Account Email:</strong> ${escapeHtml(cleanEmail)}</p>
-            <p style="margin: 0; font-size: 14px;"><strong>Account Role:</strong> ${escapeHtml(allowedRole)}</p>
-          </div>
-          <p>Thank you for partnering with us in building complete trust, accountability, and impact in community aid.</p>
-        `,
-        footerNote: 'This is an automated confirmation of your Amanah Network account registration.'
-      });
-
-      await sendMailHelper({
-        to: cleanEmail,
-        subject: 'Welcome to Amanah Network',
-        html: welcomeHtml,
-        text: `Hello ${firstName},\n\nWe are thrilled to welcome you to the Amanah Network! Your account has been created successfully.\nThank you for joining us in making a difference!`
-      });
-    } catch (emailErr) {
-      logger.error({ err: emailErr.message }, 'Welcome email notification warning');
-    }
-
-    return res.status(201).json({ message: 'Registration successful! Account created.' });
-  } catch (error) {
-    logger.error({ err: error?.message || error }, 'Registration error');
-    if (error?.code === 11000) {
-      return res.status(409).json({ error: 'An account with this email address already exists.' });
-    }
-    return res.status(400).json({ error: 'Registration failed' });
-  }
-}
-
-export async function verifyEmailToken(req, res) {
-  try {
-    await connectDB();
-    const token = String(req.params.token || '').trim();
-    if (!token || !/^[a-f0-9]{64}$/i.test(token)) {
-      return res.status(400).send('Invalid or expired token.');
-    }
-    const user = await User.findOneAndUpdate(
-      { verificationToken: token },
-      { $set: { isVerified: true }, $unset: { verificationToken: '' } }
-    );
-    if (!user) return res.status(400).send('Invalid or expired token.');
-    return res.send('<h1>Account Verified!</h1>');
-  } catch (error) {
-    logger.error({ err: error?.message || error }, 'Token verification error');
-    return res.status(500).send('Verification service unavailable.');
-  }
 }
 
 export async function sendOtp(req, res) {
@@ -503,10 +312,8 @@ export async function forgotPassword(req, res) {
 
     const cleanEmail = emailCheck.email;
     const agent = await AuthorizedAgent.findOne({ email: cleanEmail });
-    const user = agent ? null : await User.findOne({ email: cleanEmail });
-    const account = agent || user;
 
-    if (!account) {
+    if (!agent) {
       await recordAudit({
         req,
         action: 'PASSWORD_RESET_REQUEST',
@@ -517,13 +324,12 @@ export async function forgotPassword(req, res) {
       return res.status(200).json(genericResponse);
     }
 
-    const accountType = agent ? 'AGENT' : 'USER';
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = hashResetToken(rawToken);
     const expiresAt = new Date(Date.now() + RESET_TTL_MS);
 
     await OtpVerification.findOneAndUpdate(
-      { email: `reset:${accountType.toLowerCase()}:${cleanEmail}` },
+      { email: `reset:agent:${cleanEmail}` },
       {
         $set: {
           otpHash: tokenHash,
@@ -536,9 +342,7 @@ export async function forgotPassword(req, res) {
       { upsert: true, new: true }
     );
 
-    const safeName = escapeHtml(
-      agent ? agent.name : `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'Member'
-    );
+    const safeName = escapeHtml(agent.name || 'Agent');
 
     const html = renderOfficialEmailHtml({
       title: 'Password Reset Request - Amanah Network',
@@ -563,9 +367,9 @@ export async function forgotPassword(req, res) {
     await recordAudit({
       req,
       action: 'PASSWORD_RESET_REQUEST',
-      actorId: account._id,
+      actorId: agent._id,
       actorEmail: cleanEmail,
-      actorRole: agent ? 'AGENT' : user.role || 'USER',
+      actorRole: 'AGENT',
       status: 'SUCCESS'
     });
 
@@ -595,7 +399,7 @@ export async function resetPassword(req, res) {
     const expectedHash = hashResetToken(token.trim().toLowerCase());
     const matchedRecord = await OtpVerification.findOne({
       otpHash: expectedHash,
-      email: /^reset:(agent|user):/i,
+      email: /^reset:agent:/i,
       expiresAt: { $gt: new Date() }
     });
 
@@ -603,20 +407,14 @@ export async function resetPassword(req, res) {
       return res.status(400).json({ error: 'Invalid or expired reset token.' });
     }
 
-    const parts = matchedRecord.email.split(':');
-    const accountType = parts[1];
-    const cleanEmail = parts.slice(2).join(':');
-
-    const account =
-      accountType === 'agent'
-        ? await AuthorizedAgent.findOne({ email: cleanEmail }).select('+totpSecretEncrypted')
-        : await User.findOne({ email: cleanEmail });
+    const cleanEmail = matchedRecord.email.replace(/^reset:agent:/i, '');
+    const account = await AuthorizedAgent.findOne({ email: cleanEmail }).select('+totpSecretEncrypted');
 
     if (!account) {
       return res.status(400).json({ error: 'Invalid or expired reset token.' });
     }
 
-    if (accountType === 'agent' && account.totpEnabled) {
+    if (account.totpEnabled) {
       const cleanTotp = String(totpCode || '').replace(/\s+/g, '');
       if (!/^\d{6}$/.test(cleanTotp)) {
         return res.status(403).json({ error: '6-digit authenticator code is required.' });
@@ -644,7 +442,7 @@ export async function resetPassword(req, res) {
       action: 'PASSWORD_RESET_COMPLETE',
       actorId: account._id,
       actorEmail: cleanEmail,
-      actorRole: accountType === 'agent' ? 'AGENT' : account.role || 'USER',
+      actorRole: 'AGENT',
       status: 'SUCCESS'
     });
 

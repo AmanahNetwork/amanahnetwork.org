@@ -16,13 +16,11 @@ import Donation from '../models/Donation.js';
 import Ledger from '../models/Ledger.js';
 import OtpVerification from '../models/OtpVerification.js';
 import TransferAid from '../models/TransferAid.js';
-import User from '../models/User.js';
 import WebhookEvent from '../models/WebhookEvent.js';
 
 const apply = process.argv.includes('--apply');
 
 const UNIQUE_CHECKS = [
-  { name: 'users.email', model: User, groupKey: '$email' },
   { name: 'authorizedagents.email', model: AuthorizedAgent, groupKey: '$email' },
   { name: 'donations.paymentId', model: Donation, groupKey: '$paymentId' },
   { name: 'ledgers.(actionType,transactionId)', model: Ledger, groupKey: { actionType: '$actionType', transactionId: '$transactionId' } },
@@ -31,7 +29,7 @@ const UNIQUE_CHECKS = [
   { name: 'webhookevents.(eventId,provider)', model: WebhookEvent, groupKey: { eventId: '$eventId', provider: '$provider' } }
 ];
 
-const MODELS = [User, AuthorizedAgent, Donation, Ledger, OtpVerification, TransferAid, AidRequest, AuditLog, WebhookEvent];
+const MODELS = [AuthorizedAgent, Donation, Ledger, OtpVerification, TransferAid, AidRequest, AuditLog, WebhookEvent];
 
 const run = async () => {
   const mongoUri = (process.env.MONGO_URI || '').trim();

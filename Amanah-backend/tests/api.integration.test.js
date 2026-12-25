@@ -48,7 +48,6 @@ test('3. Unauthenticated access to admin and transfer endpoints is rejected with
   const endpoints = [
     { method: 'get', path: '/api/admin/ledger' },
     { method: 'get', path: '/api/admin/analytics' },
-    { method: 'post', path: '/api/admin/create-member' },
     { method: 'post', path: '/api/admin/secure-aid-fund-transfer' }
   ];
 
@@ -83,13 +82,19 @@ test('3c. POST /api/disbursements/request validates inputs cleanly', async () =>
   assert.equal(badAmount.status, 400);
 });
 
-test('3b. Removed unused routes (delete-data, digilocker) return 404', async () => {
+test('3b. Removed unused routes (delete-data, digilocker, register, verify, create-member) return 404', async () => {
   const del = await request(app).post('/api/user/delete-data').send({});
   assert.equal(del.status, 404);
   const dl = await request(app).get('/api/auth/digilocker');
   assert.equal(dl.status, 404);
   const dlCb = await request(app).get('/api/auth/digilocker/callback');
   assert.equal(dlCb.status, 404);
+  const reg = await request(app).post('/api/register').send({});
+  assert.equal(reg.status, 404);
+  const verify = await request(app).get(`/api/verify/${'a'.repeat(64)}`);
+  assert.equal(verify.status, 404);
+  const createMember = await request(app).post('/api/admin/create-member').send({});
+  assert.equal(createMember.status, 404);
 });
 
 test('4. POST /api/contact validates inputs and does not mask delivery errors as 200', async () => {

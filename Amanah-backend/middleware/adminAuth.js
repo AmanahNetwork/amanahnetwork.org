@@ -1,6 +1,5 @@
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
-import User from '../models/User.js';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import { getSystemAdminId } from '../config/env.js';
 import logger from '../utils/logger.js';
@@ -183,30 +182,6 @@ export const adminAuth = async (req, res, next) => {
         role: 'AGENT'
       };
       return next();
-    }
-
-    const user = await User.findById(decoded.id).select('-verificationToken -password');
-    if (user && user.isVerified) {
-      if (user.lockUntil && new Date(user.lockUntil).getTime() > Date.now()) {
-        return res.status(423).json({ error: 'Account is temporarily locked.' });
-      }
-      if (typeof decoded.tv === 'number' && typeof user.tokenVersion === 'number' && decoded.tv !== user.tokenVersion) {
-        return res.status(401).json({ error: 'Session has been revoked.' });
-      }
-      if (user.role === 'ADMIN') {
-        const stepUpCookie = verifyStepUpCookie(req, jwtSecret, user._id);
-        req.user = user;
-        req.authClaims = {
-          ...decoded,
-          sub: String(user._id),
-          role: 'ADMIN',
-          authMethod: decoded.authMethod || stepUpCookie?.authMethod || 'unknown',
-          stepUpVerified: Boolean(stepUpCookie),
-          stepUpExp: typeof stepUpCookie?.exp === 'number' ? stepUpCookie.exp : decoded.stepUpExp
-        };
-        return next();
-      }
-      return res.status(403).json({ error: 'Access Denied. Administrator role required.' });
     }
 
     return res.status(403).json({ error: 'Access Denied. Insufficient permissions.' });
