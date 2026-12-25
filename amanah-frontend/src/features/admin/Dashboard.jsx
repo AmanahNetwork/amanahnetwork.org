@@ -1,11 +1,15 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../api';
 import { useAuth } from '../../context/AuthContext';
+import { logoutAndRedirect } from '../../utils/authLogout';
 
 export default function Dashboard() {
+  const navigate = useNavigate();
   const { vaultUnlocked, isCheckingSession, markVaultUnlocked, resetAuth } = useAuth();
   const queryClient = useQueryClient();
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const [filter, setFilter] = useState({ actionType: 'ALL' });
   const [dates, setDates] = useState({ from: '', to: '' });
@@ -72,6 +76,21 @@ export default function Dashboard() {
       }
     } finally {
       setIsUnlocking(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logoutAndRedirect(navigate, {
+        onReset: () => {
+          queryClient.clear();
+          resetAuth();
+        }
+      });
+    } finally {
+      setLoggingOut(false);
     }
   };
 
@@ -155,9 +174,19 @@ export default function Dashboard() {
 
   return (
     <div className="p-8 max-w-6xl mx-auto font-mono bg-white min-h-screen">
-      <header className="mb-10 border-b-2 border-black pb-6">
-        <h1 className="text-4xl font-black uppercase text-[#284D3D]">Amanah Governance</h1>
-        <p className="text-sm font-bold uppercase tracking-widest text-gray-500">Secure Workstation | Authorized</p>
+      <header className="mb-10 border-b-2 border-black pb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-4xl font-black uppercase text-[#284D3D]">Amanah Governance</h1>
+          <p className="text-sm font-bold uppercase tracking-widest text-gray-500">Secure Workstation | Authorized</p>
+        </div>
+        <button
+          type="button"
+          disabled={loggingOut}
+          onClick={handleLogout}
+          className="border-2 border-black bg-black text-white px-5 py-2 text-xs font-bold uppercase tracking-widest hover:bg-red-700 hover:border-red-700 transition-colors disabled:opacity-50"
+        >
+          {loggingOut ? 'Locking...' : 'Lock Vault & Logout'}
+        </button>
       </header>
 
       {dataError && (

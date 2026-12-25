@@ -2,7 +2,7 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 const AdminGuard = ({ children }) => {
-  const { vaultUnlocked, isAuthenticated, isCheckingSession } = useAuth();
+  const { gatePassed, isAuthenticated, isCheckingSession } = useAuth();
 
   if (isCheckingSession) {
     return (
@@ -12,7 +12,7 @@ const AdminGuard = ({ children }) => {
     );
   }
 
-  if (!vaultUnlocked && !isAuthenticated) return <Navigate to="/" replace />;
+  if (!gatePassed) return <Navigate to="/" replace />;
   if (!isAuthenticated) return <Navigate to="/admin-login" replace />;
 
   return children;

@@ -26,13 +26,28 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [vaultUnlocked, setVaultUnlocked] = useState(false);
+  const [gatePassed, setGatePassed] = useState(false);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
 
-  const resetAuth = useCallback(() => {
+  const clearClientState = useCallback(() => {
     clearLegacyAuthStorage();
     setUser(null);
     setVaultUnlocked(false);
+    setGatePassed(false);
   }, []);
+
+  const resetAuth = useCallback(() => {
+    clearClientState();
+  }, [clearClientState]);
+
+  const endSession = useCallback(async () => {
+    clearClientState();
+    try {
+      await api.post('/api/auth/logout');
+    } catch {
+      // Best-effort server revocation; client state is already cleared.
+    }
+  }, [clearClientState]);
 
   const refreshSession = useCallback(async () => {
     clearLegacyAuthStorage();
@@ -53,6 +68,11 @@ export function AuthProvider({ children }) {
     } finally {
       setIsCheckingSession(false);
     }
+  }, []);
+
+  const markGatePassed = useCallback(() => {
+    clearLegacyAuthStorage();
+    setGatePassed(true);
   }, []);
 
   const markVaultUnlocked = useCallback((unlockedUser = null) => {
@@ -108,10 +128,13 @@ export function AuthProvider({ children }) {
         user,
         isAuthenticated: Boolean(user),
         vaultUnlocked,
+        gatePassed,
         isCheckingSession,
+        markGatePassed,
         markVaultUnlocked,
         markLoggedIn,
         resetAuth,
+        endSession,
         refreshSession
       }}
     >

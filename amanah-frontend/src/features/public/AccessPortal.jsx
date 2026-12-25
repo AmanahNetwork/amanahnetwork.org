@@ -5,7 +5,7 @@ import api from '../../api.js';
 import { useAuth } from '../../context/AuthContext';
 
 export default function AccessPortal() {
-  const { markVaultUnlocked } = useAuth();
+  const { markGatePassed, markVaultUnlocked } = useAuth();
   const [email, setEmail] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -34,7 +34,8 @@ export default function AccessPortal() {
       });
 
       if (res.data?.unlocked) {
-        markVaultUnlocked();
+        markGatePassed();
+        markVaultUnlocked({ email: cleanEmail, role: 'ADMIN' });
         setTotpCode('');
         navigate('/admin-login');
       } else {

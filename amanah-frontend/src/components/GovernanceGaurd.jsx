@@ -2,7 +2,7 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 export const GovernanceGuard = ({ children }) => {
-  const { vaultUnlocked, isAuthenticated, isCheckingSession } = useAuth();
+  const { gatePassed, isCheckingSession } = useAuth();
 
   if (isCheckingSession) {
     return (
@@ -12,7 +12,8 @@ export const GovernanceGuard = ({ children }) => {
     );
   }
 
-  if (!vaultUnlocked && !isAuthenticated) {
+  // Must enter through the secret gate route in this tab session (never direct URL jump)
+  if (!gatePassed) {
     return <Navigate to="/" replace />;
   }
   return children;

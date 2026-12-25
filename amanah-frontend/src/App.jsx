@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import Navbar from './components/Navbar';
 import { GovernanceGuard } from './components/GovernanceGaurd';
 import AdminGuard from './components/AdminGuard';
@@ -45,16 +45,39 @@ function PageLoader() {
   );
 }
 
-// Reset client auth state whenever user explicitly navigates to Home
+const PROTECTED_ROUTE_PATHS = new Set(
+  [
+    import.meta.env.VITE_SECRET_TRANSFER_PATH,
+    import.meta.env.VITE_VISION_PATH,
+    '/admin-login',
+    '/enrollment',
+    '/transferaid'
+  ].filter(Boolean)
+);
+
+// Immediately revoke server session cookies & clear cached data whenever leaving protected routes
 function SecurityManager() {
   const location = useLocation();
-  const { resetAuth } = useAuth();
+  const queryClient = useQueryClient();
+  const { endSession, isAuthenticated, vaultUnlocked, gatePassed } = useAuth();
+  const prevPathRef = useRef(location.pathname);
 
   useEffect(() => {
-    if (location.pathname === '/') {
-      resetAuth();
+    const prevPath = prevPathRef.current;
+    const currentPath = location.pathname;
+    prevPathRef.current = currentPath;
+
+    const leftProtectedRoute =
+      PROTECTED_ROUTE_PATHS.has(prevPath) && !PROTECTED_ROUTE_PATHS.has(currentPath);
+    const landedOnPublicWithSession =
+      !PROTECTED_ROUTE_PATHS.has(currentPath) &&
+      (currentPath === '/' || isAuthenticated || vaultUnlocked || gatePassed);
+
+    if (leftProtectedRoute || landedOnPublicWithSession) {
+      queryClient.clear();
+      endSession();
     }
-  }, [location.pathname, resetAuth]);
+  }, [location.pathname, endSession, queryClient, isAuthenticated, vaultUnlocked, gatePassed]);
 
   return null;
 }
@@ -114,9 +137,8 @@ function AppShell() {
             <Route path="/contact" element={<Contact />} />
             <Route path="/vision" element={<Vision />} />
 
-            {/* Governance Dashboard */}
+            {/* Governance Dashboard (secret route only) */}
             <Route path={import.meta.env.VITE_VISION_PATH} element={<Dashboard />} />
-            <Route path="/dashboard" element={<Dashboard />} />
 
             {/* Custom Formal 404 Page */}
             <Route path="*" element={<NotFound />} />
