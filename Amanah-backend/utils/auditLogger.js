@@ -1,5 +1,6 @@
 import AuditCounter from '../models/AuditCounter.js';
 import AuditLog from '../models/AuditLog.js';
+import { connectDB } from '../config/db.js';
 import { GENESIS_HASH } from './verifyAuditChain.js';
 import logger from './logger.js';
 
@@ -47,10 +48,11 @@ export const recordAudit = async ({
   const safeDetails = canonicalize(details);
 
   try {
+    await connectDB();
     const counter = await AuditCounter.findOneAndUpdate(
       { _id: COUNTER_ID },
       { $inc: { seq: 1 } },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     const seq = counter.seq;

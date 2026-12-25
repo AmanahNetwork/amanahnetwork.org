@@ -220,7 +220,7 @@ export async function sendOtp(req, res) {
         lastSentAt: new Date(),
         expiresAt: new Date(Date.now() + 10 * 60 * 1000)
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
   } catch (err) {
     logger.error({ err: err?.message || err }, 'OTP store error');
@@ -339,7 +339,7 @@ export async function forgotPassword(req, res) {
           expiresAt
         }
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     const safeName = escapeHtml(agent.name || 'Agent');

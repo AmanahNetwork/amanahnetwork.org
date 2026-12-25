@@ -129,7 +129,7 @@ router.post(
                     const debited = await TreasuryReserve.findOneAndUpdate(
                         { _id: 'MAIN_INR', balance: { $gte: refundInr } },
                         { $inc: { balance: -refundInr } },
-                        { new: true, session }
+                        { returnDocument: 'after', session }
                     );
                     if (!debited) {
                         const err = new Error('Insufficient treasury reserve for refund.');
@@ -244,7 +244,7 @@ router.post(
                                 }
                             }
                         },
-                        { new: true, session }
+                        { returnDocument: 'after', session }
                     );
 
                     if (!claimed) {
@@ -272,7 +272,7 @@ router.post(
                             failureReason
                         }
                     },
-                    { new: true, session }
+                    { returnDocument: 'after', session }
                 );
 
                 if (!claimedFailure) {

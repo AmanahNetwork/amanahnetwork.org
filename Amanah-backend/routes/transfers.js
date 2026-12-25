@@ -173,7 +173,7 @@ export function createTransferRouter(secretTransferPath) {
         const reserved = await TreasuryReserve.findOneAndUpdate(
           { _id: 'MAIN_INR', balance: { $gte: normalizedAmount } },
           { $inc: { balance: -normalizedAmount } },
-          { new: true, session }
+          { returnDocument: 'after', session }
         );
         if (!reserved) {
           await session.abortTransaction();

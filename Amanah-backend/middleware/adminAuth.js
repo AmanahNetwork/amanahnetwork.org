@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
+import { connectDB } from '../config/db.js';
 import { getSystemAdminId } from '../config/env.js';
 import logger from '../utils/logger.js';
 
@@ -100,6 +101,7 @@ export const adminAuth = async (req, res, next) => {
 
     const decoded = jwt.verify(token, jwtSecret);
     const nowSec = Math.floor(Date.now() / 1000);
+    await connectDB();
 
     if (decoded.vaultUnlocked && decoded.role === 'ADMIN' && decoded.id) {
       const subjectId = String(decoded.id);
