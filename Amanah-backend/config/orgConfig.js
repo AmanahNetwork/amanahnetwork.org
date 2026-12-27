@@ -38,6 +38,7 @@ export const getOrgConfig = () => {
     `MAIN_${currency}`
   ).trim();
   const locale = (process.env.ORG_LOCALE || fileCfg.locale || 'en-IN').trim();
+  const timeZone = (process.env.ORG_TIMEZONE || fileCfg.timeZone || 'Asia/Kolkata').trim();
   const primaryColor = (process.env.ORG_PRIMARY_COLOR || fileCfg.primaryColor || '#284D3D').trim();
   const accentColor = (process.env.ORG_ACCENT_COLOR || fileCfg.accentColor || '#C5A059').trim();
   const logoUrl = (process.env.PUBLIC_LOGO_URL || fileCfg.logoUrl || '').trim();
@@ -80,6 +81,7 @@ export const getOrgConfig = () => {
     currencySymbol,
     reserveId,
     locale,
+    timeZone,
     primaryColor,
     accentColor,
     logoUrl,
@@ -103,6 +105,17 @@ export const getOrgConfig = () => {
     },
     formatAmount(value) {
       return Number(value || 0).toLocaleString(this.locale);
+    },
+    formatDateTime(value) {
+      return new Date(value).toLocaleString(this.locale, {
+        timeZone: this.timeZone,
+        timeZoneName: 'short'
+      });
+    },
+    formatDate(value) {
+      return new Date(value).toLocaleDateString(this.locale, {
+        timeZone: this.timeZone
+      });
     }
   };
 };

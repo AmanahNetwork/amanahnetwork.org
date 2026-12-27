@@ -78,3 +78,20 @@ test('3. buildPreviewOriginPattern returns null when ALLOW_VERCEL_PREVIEWS is no
     assert.equal(cfg.buildPreviewOriginPattern(), null);
   });
 });
+
+test('4. formatDateTime formats UTC timestamps in configured ORG_TIMEZONE (default Asia/Kolkata)', () => {
+  withEnv({ ORG_LOCALE: 'en-IN', ORG_TIMEZONE: undefined }, () => {
+    const cfg = getOrgConfig();
+    assert.equal(cfg.timeZone, 'Asia/Kolkata');
+    const formatted = cfg.formatDateTime('2026-12-27T10:00:00.000Z');
+    assert.match(formatted, /3:30:00/i);
+    assert.match(formatted, /IST/i);
+  });
+
+  withEnv({ ORG_LOCALE: 'en-IN', ORG_TIMEZONE: 'UTC' }, () => {
+    const cfg = getOrgConfig();
+    const formatted = cfg.formatDateTime('2026-12-27T10:00:00.000Z');
+    assert.match(formatted, /10:00:00/i);
+    assert.match(formatted, /UTC/i);
+  });
+});

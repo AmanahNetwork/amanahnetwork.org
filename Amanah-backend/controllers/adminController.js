@@ -352,7 +352,7 @@ export async function sendLedgerEmail(req, res) {
       .map(
         (e) => `
       <tr>
-        <td style="padding: 8px; border: 1px solid #ddd;">${new Date(e.timestamp).toLocaleString(org.locale)}</td>
+        <td style="padding: 8px; border: 1px solid #ddd;">${escapeHtml(org.formatDateTime(e.timestamp))}</td>
         <td style="padding: 8px; border: 1px solid #ddd; font-weight: bold; color: ${e.actionType === 'RECEIVED' ? '#2e7d32' : '#c62828'};">${escapeHtml(String(e.actionType))}</td>
         <td style="padding: 8px; border: 1px solid #ddd;">${escapeHtml(e.target)}</td>
         <td style="padding: 8px; border: 1px solid #ddd;">${safeSymbol}${org.formatAmount(e.amount)}</td>
@@ -363,11 +363,11 @@ export async function sendLedgerEmail(req, res) {
       .join('');
 
     const reportHtml = renderOfficialEmailHtml({
-      title: `${org.shortName} Audit Ledger Report (${new Date().toLocaleDateString(org.locale)})`,
+      title: `${org.shortName} Audit Ledger Report (${org.formatDate(Date.now())})`,
       preheader: `Official ${org.name} audit report. Total entries: ${ledgerEntries.length}.`,
       contentHtml: `
         <h2 style="color: ${escapeHtml(org.primaryColor)}; margin-top: 0; font-size: 20px;">Audit Ledger Report</h2>
-        <p style="margin: 4px 0 16px; color: #64748b; font-size: 13px;">Generated on ${new Date().toLocaleString(org.locale)} &bull; Total entries: <strong>${ledgerEntries.length}</strong></p>
+        <p style="margin: 4px 0 16px; color: #64748b; font-size: 13px;">Generated on ${escapeHtml(org.formatDateTime(Date.now()))} &bull; Total entries: <strong>${ledgerEntries.length}</strong></p>
 
         <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 15px;">
           <tr>
@@ -408,10 +408,10 @@ export async function sendLedgerEmail(req, res) {
 
     const mailRes = await sendMailHelper({
       to: emailCheck.email,
-      subject: `${org.shortName} Audit Ledger Report (${new Date().toLocaleDateString(org.locale)})`,
+      subject: `${org.shortName} Audit Ledger Report (${org.formatDate(Date.now())})`,
       fromName: `${org.shortName} Governance`,
       html: reportHtml,
-      text: `${org.shortName} Audit Ledger Report generated on ${new Date().toLocaleDateString(org.locale)}.\nTotal records: ${ledgerEntries.length}\nTotal Received: ${org.currency} ${totalReceived}\nTotal Disbursed: ${org.currency} ${totalSpent}\nCurrent Reserve: ${org.currency} ${totalReceived - totalSpent}.`
+      text: `${org.shortName} Audit Ledger Report generated on ${org.formatDateTime(Date.now())}.\nTotal records: ${ledgerEntries.length}\nTotal Received: ${org.currency} ${totalReceived}\nTotal Disbursed: ${org.currency} ${totalSpent}\nCurrent Reserve: ${org.currency} ${totalReceived - totalSpent}.`
     });
 
     if (!mailRes.success) {
