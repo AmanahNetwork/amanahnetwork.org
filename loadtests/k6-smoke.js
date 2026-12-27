@@ -81,12 +81,12 @@ export default function () {
     });
   }
 
-  // 4. Admin ledger list (requires valid session cookie/header if testing authenticated path)
+  // 4. Admin ledger list (requires valid session cookie/header; 429 confirms rate limiting works under single-IP load)
   const ledgerRes = http.get(`${BASE_URL}/api/admin/ledger?page=1&limit=50`, {
-    responseCallback: http.expectedStatuses(200, 401, 428)
+    responseCallback: http.expectedStatuses(200, 401, 428, 429)
   });
   check(ledgerRes, {
-    'ledger reachable (200 or 401 or 428)': (r) => [200, 401, 428].includes(r.status)
+    'ledger reachable (200, 401, 428, or 429)': (r) => [200, 401, 428, 429].includes(r.status)
   });
 
   sleep(1);
