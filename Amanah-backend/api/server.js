@@ -42,26 +42,15 @@ const allowedOrigins = new Set(getAllowedOrigins());
 const allowedDomainPattern = orgConfig.buildAllowedDomainPattern();
 const previewOriginPattern = orgConfig.buildPreviewOriginPattern();
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (
-        !origin ||
-        allowedOrigins.has(origin) ||
+const isAllowedOrigin = (origin) =>
+  Boolean(
+    origin &&
+      (allowedOrigins.has(origin) ||
         (allowedDomainPattern && allowedDomainPattern.test(origin)) ||
-        (previewOriginPattern && previewOriginPattern.test(origin))
-      ) {
-        return callback(null, true);
-      }
-      const err = new Error('Not allowed by CORS');
-      err.status = 403;
-      return callback(err);
-    },
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    credentials: true
-  })
-);
+        (previewOriginPattern && previewOriginPattern.test(origin)))
+  );
 
+// Move Helmet ahead of CORS so even 403 CORS rejections carry security headers and hide X-Powered-By
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
@@ -90,6 +79,21 @@ app.use(
   })
 );
 
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || isAllowedOrigin(origin)) {
+        return callback(null, true);
+      }
+      const err = new Error('Not allowed by CORS');
+      err.status = 403;
+      return callback(err);
+    },
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    credentials: true
+  })
+);
+
 app.use((req, res, next) => {
   res.setHeader(
     'Permissions-Policy',
@@ -100,6 +104,37 @@ app.use((req, res, next) => {
 
 app.use(httpsRedirect);
 app.use(cookieParser());
+
+// Defense-in-depth CSRF guard for cookie-authenticated state-changing browser requests
+const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const csrfOriginGuard = (req, res, next) => {
+  if (!STATE_CHANGING_METHODS.has(req.method)) return next();
+  if (req.path.startsWith('/api/webhooks/') || req.path.startsWith('/api/jobs/')) return next();
+
+  const hasSessionCookie = Boolean(req.cookies?.token || req.cookies?.stepUpToken);
+  if (!hasSessionCookie) return next();
+
+  const originHeader = String(req.headers.origin || '').trim();
+  const refererHeader = String(req.headers.referer || '').trim();
+  let candidateOrigin = originHeader;
+  if (!candidateOrigin && refererHeader) {
+    try {
+      candidateOrigin = new URL(refererHeader).origin;
+    } catch {
+      candidateOrigin = '';
+    }
+  }
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+
+  if (secFetchSite === 'cross-site' && !isAllowedOrigin(candidateOrigin)) {
+    return res.status(403).json({ error: 'CSRF validation failed.' });
+  }
+  if (!candidateOrigin || !isAllowedOrigin(candidateOrigin)) {
+    return res.status(403).json({ error: 'CSRF validation failed.' });
+  }
+  return next();
+};
+app.use(csrfOriginGuard);
 app.use(webhookRoutes);
 app.use(express.json({ limit: '10kb' }));
 app.use(nosqlSanitizer);

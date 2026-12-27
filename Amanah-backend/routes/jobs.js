@@ -11,11 +11,21 @@ import { getRazorpayClient } from '../services/paymentService.js';
 import { computeReconciliationReport } from '../services/reconciliationService.js';
 import { AID_REQUEST_WORKFLOW, findSlaBreaches } from '../services/stateMachine.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
+import { apiLimiter } from '../middleware/rateLimiters.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { escapeHtml, safeCompare } from '../utils/security.js';
 import logger from '../utils/logger.js';
 
 const router = express.Router();
+
+function stripTrailingEquals(input) {
+  const str = String(input || '');
+  let end = str.length;
+  while (end > 0 && str.charCodeAt(end - 1) === 61) {
+    end -= 1;
+  }
+  return str.slice(0, end);
+}
 
 function verifyQStashJwt(token, signingKeys, rawBody) {
   const parts = String(token || '').split('.');
@@ -39,7 +49,7 @@ function verifyQStashJwt(token, signingKeys, rawBody) {
 
   if (payload.body) {
     const bodyHash = crypto.createHash('sha256').update(rawBody || '').digest('base64url');
-    const claimHash = String(payload.body).replace(/=+$/, '');
+    const claimHash = stripTrailingEquals(payload.body);
     if (!safeCompare(bodyHash, claimHash)) return false;
   }
 
@@ -64,26 +74,25 @@ export function verifyJobRequest(req, res, next) {
   }
 
   const upstashSig = req.headers['upstash-signature'];
-  if (upstashSig && (qstashCurrent || qstashNext)) {
-    const rawBody = Buffer.isBuffer(req.body) ? req.body : JSON.stringify(req.body || {});
-    if (verifyQStashJwt(upstashSig, [qstashCurrent, qstashNext], rawBody)) {
-      return next();
-    }
-    return res.status(401).json({ error: 'Invalid QStash signature.' });
-  }
-
   const authHeader = String(req.headers.authorization || '');
   const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   const providedSecret = String(req.headers['x-job-secret'] || bearerToken || '').trim();
+  const rawBody = Buffer.isBuffer(req.body) ? req.body : JSON.stringify(req.body || {});
 
-  if (cronSecret && providedSecret && safeCompare(providedSecret, cronSecret)) {
+  const qstashKeys = [qstashCurrent, qstashNext].filter(Boolean);
+  const qstashOk = qstashKeys.length > 0 && Boolean(upstashSig) && verifyQStashJwt(upstashSig, qstashKeys, rawBody);
+  const cronOk = Boolean(cronSecret) && Boolean(providedSecret) && safeCompare(providedSecret, cronSecret);
+
+  if (qstashOk || cronOk) {
     return next();
   }
 
-  return res.status(401).json({ error: 'Unauthorized background job invocation.' });
+  return res.status(401).json({
+    error: upstashSig ? 'Invalid QStash signature.' : 'Unauthorized background job invocation.'
+  });
 }
 
-router.post('/api/jobs/reconcile', verifyJobRequest, async (req, res) => {
+router.post('/api/jobs/reconcile', apiLimiter, verifyJobRequest, async (req, res) => {
   try {
     await connectDB();
     const org = getOrgConfig();
@@ -180,7 +189,7 @@ router.post('/api/jobs/reconcile', verifyJobRequest, async (req, res) => {
   }
 });
 
-router.post('/api/jobs/sla-escalate', verifyJobRequest, async (req, res) => {
+router.post('/api/jobs/sla-escalate', apiLimiter, verifyJobRequest, async (req, res) => {
   try {
     await connectDB();
     const org = getOrgConfig();

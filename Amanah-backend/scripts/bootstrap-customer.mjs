@@ -33,9 +33,13 @@ const getArg = (flag) => {
 const applyIndexes = process.argv.includes('--apply-indexes');
 const adminEmail = getArg('--email').toLowerCase();
 const adminName = getArg('--name') || 'Primary Admin';
-const initialPassword =
-  (process.env.BOOTSTRAP_ADMIN_PASSWORD || '').trim() ||
-  `Init!${crypto.randomBytes(12).toString('base64url')}`;
+const hasProvidedPassword = Boolean((process.env.BOOTSTRAP_ADMIN_PASSWORD || '').trim());
+const generatedTempPassword = hasProvidedPassword
+  ? null
+  : `Init!${crypto.randomBytes(12).toString('base64url')}`;
+const initialPassword = hasProvidedPassword
+  ? (process.env.BOOTSTRAP_ADMIN_PASSWORD || '').trim()
+  : generatedTempPassword;
 
 const MODELS = [
   AuthorizedAgent,
@@ -105,9 +109,12 @@ const run = async () => {
   });
 
   console.log(`[4/4] First admin "${adminEmail}" ${created ? 'created' : 'updated'} with TOTP MFA enabled.`);
-  if (created && !process.env.BOOTSTRAP_ADMIN_PASSWORD) {
+  if (created && generatedTempPassword) {
     console.log('\n--- SAVE ONCE (do not commit or share in chat) ---');
-    console.log(`Temporary Password: ${initialPassword}`);
+    console.log(`Temporary Password: ${generatedTempPassword}`);
+  } else if (created) {
+    console.log('\n--- SAVE ONCE (do not commit or share in chat) ---');
+    console.log('Initial password applied from BOOTSTRAP_ADMIN_PASSWORD (not printed).');
   }
   console.log(`TOTP Base32 Secret: ${enrolled.secretBase32}`);
   console.log(`TOTP URI: ${enrolled.otpauthUri}`);

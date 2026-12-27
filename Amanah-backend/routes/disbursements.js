@@ -79,6 +79,7 @@ router.post('/api/disbursements/request', contactLimiter, botProtection, async (
 
 router.get(
   '/api/admin/disbursements/requests',
+  apiLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   requireRole('ADMIN'),

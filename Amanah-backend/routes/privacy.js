@@ -102,6 +102,7 @@ router.post('/api/privacy/request', contactLimiter, botProtection, async (req, r
 
 router.get(
   '/api/admin/privacy/requests',
+  apiLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   requireRole('ADMIN'),

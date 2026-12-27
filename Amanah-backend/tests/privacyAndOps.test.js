@@ -42,3 +42,21 @@ test('3. Privacy rights request validates email and requestType, admin routes re
     .send({ status: 'COMPLETED' });
   assert.equal(adminPatch.status, 401);
 });
+
+test('4. CSRF origin guard blocks cookie-authenticated POST without allowed Origin and strips X-Powered-By', async () => {
+  const missingOrigin = await request(app)
+    .post('/api/admin/send-ledger-email')
+    .set('Cookie', 'token=dummy-session-cookie')
+    .send({});
+  assert.equal(missingOrigin.status, 403);
+  assert.match(String(missingOrigin.body?.error || ''), /CSRF/i);
+  assert.equal(missingOrigin.headers['x-powered-by'], undefined);
+
+  const evilOrigin = await request(app)
+    .post('/api/admin/send-ledger-email')
+    .set('Origin', 'https://evil-attacker.example')
+    .set('Cookie', 'token=dummy-session-cookie')
+    .send({});
+  assert.equal(evilOrigin.status, 403);
+  assert.equal(evilOrigin.headers['x-powered-by'], undefined);
+});

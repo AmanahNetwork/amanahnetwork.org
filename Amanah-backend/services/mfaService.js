@@ -161,42 +161,42 @@ export const verifyAdminStepUp = async ({ adminId, email, totpCode }) => {
         return { ok: false, reason: 'Agent account locked' };
     }
 
-    if (totpCode) {
-        if (!agent.totpEnabled || !agent.totpSecretEncrypted) {
-            return { ok: false, reason: 'TOTP not enrolled' };
-        }
-
-        const secretBase32 = decryptTotpSecret(agent.totpSecretEncrypted);
-        if (!secretBase32) {
-            return { ok: false, reason: 'Unable to decrypt TOTP secret' };
-        }
-
-        const check = verifyTotpAgainstSecret(secretBase32, totpCode, agent.lastUsedTotpStep);
-        if (!check.valid) {
-            return { ok: false, reason: check.reason };
-        }
-
-        // Atomic replay guard: only succeeds if lastUsedTotpStep is still older than check.step
-        const updated = await AuthorizedAgent.findOneAndUpdate(
-            {
-                _id: agent._id,
-                $or: [
-                    { lastUsedTotpStep: null },
-                    { lastUsedTotpStep: { $lt: check.step } }
-                ]
-            },
-            {
-                $set: { lastUsedTotpStep: check.step }
-            },
-            { returnDocument: 'after' }
-        ).lean();
-
-        if (!updated) {
-            return { ok: false, reason: 'TOTP step already consumed' };
-        }
-
-        return { ok: true, adminId: agent._id, method: 'totp' };
+    if (!totpCode) {
+        return { ok: false, reason: 'No step-up factor provided' };
     }
 
-    return { ok: false, reason: 'No step-up factor provided' };
+    if (!agent.totpEnabled || !agent.totpSecretEncrypted) {
+        return { ok: false, reason: 'TOTP not enrolled' };
+    }
+
+    const secretBase32 = decryptTotpSecret(agent.totpSecretEncrypted);
+    if (!secretBase32) {
+        return { ok: false, reason: 'Unable to decrypt TOTP secret' };
+    }
+
+    const check = verifyTotpAgainstSecret(secretBase32, totpCode, agent.lastUsedTotpStep);
+    if (!check.valid) {
+        return { ok: false, reason: check.reason };
+    }
+
+    // Atomic replay guard: only succeeds if lastUsedTotpStep is still older than check.step
+    const updated = await AuthorizedAgent.findOneAndUpdate(
+        {
+            _id: agent._id,
+            $or: [
+                { lastUsedTotpStep: null },
+                { lastUsedTotpStep: { $lt: check.step } }
+            ]
+        },
+        {
+            $set: { lastUsedTotpStep: check.step }
+        },
+        { returnDocument: 'after' }
+    ).lean();
+
+    if (!updated) {
+        return { ok: false, reason: 'TOTP step already consumed' };
+    }
+
+    return { ok: true, adminId: agent._id, method: 'totp' };
 };
