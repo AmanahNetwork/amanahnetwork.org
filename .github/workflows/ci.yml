@@ -34,7 +34,7 @@ jobs:
       SECRET_TRANSFER_PATH: /api/admin/secure-aid-fund-transfer
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -51,7 +51,7 @@ jobs:
         working-directory: amanah-frontend
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -76,7 +76,7 @@ jobs:
       SECRET_TRANSFER_PATH: /api/admin/secure-aid-fund-transfer
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
