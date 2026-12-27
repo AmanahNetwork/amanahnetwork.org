@@ -18,6 +18,7 @@ import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import Donation from '../models/Donation.js';
 import Ledger from '../models/Ledger.js';
 import OtpVerification from '../models/OtpVerification.js';
+import ReconciliationRun from '../models/ReconciliationRun.js';
 import TransferAid from '../models/TransferAid.js';
 import TreasuryReserve from '../models/TreasuryReserve.js';
 import WebhookEvent from '../models/WebhookEvent.js';
@@ -41,6 +42,7 @@ const MODELS = [
   Donation,
   Ledger,
   OtpVerification,
+  ReconciliationRun,
   TransferAid,
   AidRequest,
   AuditLog,

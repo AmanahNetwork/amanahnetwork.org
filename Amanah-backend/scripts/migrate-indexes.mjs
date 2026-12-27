@@ -15,6 +15,7 @@ import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import Donation from '../models/Donation.js';
 import Ledger from '../models/Ledger.js';
 import OtpVerification from '../models/OtpVerification.js';
+import ReconciliationRun from '../models/ReconciliationRun.js';
 import TransferAid from '../models/TransferAid.js';
 import WebhookEvent from '../models/WebhookEvent.js';
 
@@ -29,7 +30,7 @@ const UNIQUE_CHECKS = [
   { name: 'webhookevents.(eventId,provider)', model: WebhookEvent, groupKey: { eventId: '$eventId', provider: '$provider' } }
 ];
 
-const MODELS = [AuthorizedAgent, Donation, Ledger, OtpVerification, TransferAid, AidRequest, AuditLog, WebhookEvent];
+const MODELS = [AuthorizedAgent, Donation, Ledger, OtpVerification, ReconciliationRun, TransferAid, AidRequest, AuditLog, WebhookEvent];
 
 const run = async () => {
   const mongoUri = (process.env.MONGO_URI || '').trim();

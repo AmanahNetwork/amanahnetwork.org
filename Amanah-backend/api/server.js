@@ -13,6 +13,7 @@ import contactRoutes from '../routes/contact.js';
 import adminRoutes from '../routes/admin.js';
 import webhookRoutes from '../routes/webhooks.js';
 import disbursementRoutes from '../routes/disbursements.js';
+import jobRoutes from '../routes/jobs.js';
 import { createTransferRouter } from '../routes/transfers.js';
 import logger from '../utils/logger.js';
 import { captureExceptionSafe, initSentry } from '../utils/sentry.js';
@@ -99,6 +100,7 @@ app.use(paymentRoutes);
 app.use(contactRoutes);
 app.use(adminRoutes);
 app.use(disbursementRoutes);
+app.use(jobRoutes);
 app.use(createTransferRouter(secretTransferPath));
 
 app.get('/api/health', (req, res) => {
