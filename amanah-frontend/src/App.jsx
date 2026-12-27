@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import Navbar from './components/Navbar';
@@ -55,25 +55,15 @@ const PROTECTED_ROUTE_PATHS = new Set(
   ].filter(Boolean)
 );
 
-// Immediately revoke server session cookies & clear cached data whenever leaving protected routes
+// Immediately revoke server session cookies & clear cached data whenever a session is present on a public route
 function SecurityManager() {
   const location = useLocation();
   const queryClient = useQueryClient();
   const { endSession, isAuthenticated, vaultUnlocked, gatePassed } = useAuth();
-  const prevPathRef = useRef(location.pathname);
 
   useEffect(() => {
-    const prevPath = prevPathRef.current;
-    const currentPath = location.pathname;
-    prevPathRef.current = currentPath;
-
-    const leftProtectedRoute =
-      PROTECTED_ROUTE_PATHS.has(prevPath) && !PROTECTED_ROUTE_PATHS.has(currentPath);
-    const landedOnPublicWithSession =
-      !PROTECTED_ROUTE_PATHS.has(currentPath) &&
-      (currentPath === '/' || isAuthenticated || vaultUnlocked || gatePassed);
-
-    if (leftProtectedRoute || landedOnPublicWithSession) {
+    const hasClientSession = isAuthenticated || vaultUnlocked || gatePassed;
+    if (!PROTECTED_ROUTE_PATHS.has(location.pathname) && hasClientSession) {
       queryClient.clear();
       endSession();
     }
