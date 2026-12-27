@@ -1,0 +1,5 @@
+# False-positive unit-test placeholder strings (not real credentials).
+# All three are hardcoded fake strings inside backend unit tests.
+9e4e72cde4fc83bfeaed86687ba2831cafdb8d22:Amanah-backend/tests/privacyAndOps.test.js:generic-api-key:7
+c256b8d0ae12de27638c5699e2e21003e7e9a283:Amanah-backend/tests/workflows.test.js:generic-api-key:10
+c256b8d0ae12de27638c5699e2e21003e7e9a283:Amanah-backend/tests/workflows.test.js:generic-api-key:169
