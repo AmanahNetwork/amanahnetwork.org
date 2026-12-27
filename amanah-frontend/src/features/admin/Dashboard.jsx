@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import { logoutAndRedirect } from '../../utils/authLogout';
+import { formatMoney, orgConfig } from '../../config/orgConfig';
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -176,7 +177,7 @@ export default function Dashboard() {
     <div className="p-8 max-w-6xl mx-auto font-mono bg-white min-h-screen">
       <header className="mb-10 border-b-2 border-black pb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-black uppercase text-[#284D3D]">Amanah Governance</h1>
+          <h1 className="text-4xl font-black uppercase text-[#284D3D]">{orgConfig.shortName} Governance</h1>
           <p className="text-sm font-bold uppercase tracking-widest text-gray-500">Secure Workstation | Authorized</p>
         </div>
         <button
@@ -212,7 +213,7 @@ export default function Dashboard() {
           <div key={kpi.label} className={`${kpi.color} text-white p-6 shadow-lg`}>
             <h3 className="text-xs uppercase tracking-widest opacity-80">{kpi.label}</h3>
             <p className="text-3xl font-black mt-2">
-              {analyticsQuery.isLoading ? '...' : `₹${Number(kpi.val || 0).toLocaleString('en-IN')}`}
+              {analyticsQuery.isLoading ? '...' : formatMoney(kpi.val)}
             </p>
           </div>
         ))}

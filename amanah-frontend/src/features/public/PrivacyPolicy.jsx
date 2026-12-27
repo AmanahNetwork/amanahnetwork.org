@@ -1,6 +1,9 @@
 import { Link } from 'react-router-dom';
+import orgConfig from '../../config/orgConfig';
 
+// NOTE: DRAFT_FOR_LAWYER — Legal prose must be reviewed by qualified counsel before commercial sale.
 export default function PrivacyPolicy() {
+  const { legal } = orgConfig;
   return (
     <div className="py-24 px-6 md:px-12 lg:px-24 max-w-5xl mx-auto font-sans text-gray-800 leading-relaxed">
       {/* Header */}
@@ -13,14 +16,14 @@ export default function PrivacyPolicy() {
           <span className="text-[#284D3D]">Privacy</span> <span className="text-[#C5A059]">Policy</span>
         </h1>
         <p className="text-sm font-mono uppercase tracking-widest text-gray-500">
-          Last Updated: August 25, 2026
+          Last Updated: {legal?.lastUpdated || 'Pending Review'}
         </p>
       </header>
 
       {/* Intro Box */}
       <div className="bg-gray-50 border-l-4 border-[#284D3D] p-6 md:p-8 mb-12">
         <p className="text-base text-gray-700 leading-relaxed">
-          At <strong>Amanah Network</strong>, we are deeply committed to safeguarding the privacy, confidentiality, and data security of our donors, volunteers, beneficiaries, and website visitors. This Privacy Policy details how we collect, handle, protect, and process your personal information when you access our platform or participate in our charitable initiatives.
+          At <strong>{orgConfig.name}</strong>, we are deeply committed to safeguarding the privacy, confidentiality, and data security of our donors, volunteers, beneficiaries, and website visitors. This Privacy Policy details how we collect, handle, protect, and process your personal information when you access our platform or participate in our charitable initiatives.
         </p>
       </div>
 
@@ -43,7 +46,7 @@ export default function PrivacyPolicy() {
             2. How We Use Your Information
           </h2>
           <p className="leading-relaxed">
-            All data collected is utilized strictly to advance our charitable objectives and uphold organizational transparency. Specifically, we use your information to process donations, issue Section 80G tax-deductible receipts, communicate updates regarding sponsorship progress and audit reports, evaluate educational funding requests, and maintain platform security while complying with applicable statutory requirements under Indian law.
+            All data collected is utilized strictly to advance our charitable objectives and uphold organizational transparency. Specifically, we use your information to process donations, issue receipts, communicate updates regarding sponsorship progress and audit reports, evaluate funding requests, and maintain platform security while complying with applicable statutory requirements. {legal?.taxStatusNote}
           </p>
         </section>
 
@@ -53,7 +56,7 @@ export default function PrivacyPolicy() {
             3. Data Sharing & Confidentiality
           </h2>
           <p className="leading-relaxed">
-            Amanah Network holds your privacy in high regard, and we never sell, rent, or trade your personal information to commercial entities. We share information only with trusted third-party service providers (such as payment processors and email platforms) strictly necessary for transaction fulfillment, when mandated by statutory authorities or court orders, or to protect the legal rights, safety, and security of Amanah Network and its community.
+            {orgConfig.name} holds your privacy in high regard, and we never sell, rent, or trade your personal information to commercial entities. We share information only with trusted third-party service providers (such as payment processors and email platforms) strictly necessary for transaction fulfillment, when mandated by statutory authorities or court orders, or to protect the legal rights, safety, and security of {orgConfig.name} and its community.
           </p>
         </section>
 
@@ -93,7 +96,7 @@ export default function PrivacyPolicy() {
             7. Grievance Officer & Contact Information
           </h2>
           <p className="leading-relaxed">
-            For any inquiries, concerns, or data access requests regarding this Privacy Policy, please contact our designated Grievance Officer (Legal & Governance Cell, Amanah Network) via email at admin.amanahnetwork@gmail.com, phone at XXXXXXXXXX, or mail at our Registered Entity in India. We aim to acknowledge all privacy inquiries within 3 business days and resolve them within 7 business days of receipt.
+            For any inquiries, concerns, or data access requests regarding this Privacy Policy, please contact our designated Grievance Officer ({legal?.grievanceOfficer || 'Privacy Cell'}, {orgConfig.name}) via email at {orgConfig.grievanceEmail || orgConfig.contactEmail}, phone at {orgConfig.phone}, or mail at {orgConfig.registeredOffice}. We aim to acknowledge all privacy inquiries within {legal?.grievanceResponseDays || 3} business days and resolve them within {legal?.grievanceResolutionDays || 7} business days of receipt.
           </p>
         </section>
 

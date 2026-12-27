@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api';
 import logo from '../../amanahlogo.webp';
+import orgConfig from '../../config/orgConfig';
 import { useAuth } from '../../context/AuthContext';
 
 function PasswordInput({
@@ -206,7 +207,7 @@ export default function AdminEntryPortal() {
     <div className="flex flex-col items-center justify-center min-h-screen bg-white font-mono p-4">
       <div className="w-full max-w-sm border-2 border-black p-8 shadow-[8px_8px_0px_0px_rgba(0,0,0,1)]">
         <div className="flex justify-center mb-4">
-          <img src={logo} alt="Amanah Network Logo" className="h-16 w-auto object-contain" />
+          <img src={logo} alt={`${orgConfig.name} Logo`} className="h-16 w-auto object-contain" />
         </div>
 
         {showForgotPassword ? (

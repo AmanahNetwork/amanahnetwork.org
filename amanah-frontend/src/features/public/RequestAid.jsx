@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import api from '../../api';
+import orgConfig from '../../config/orgConfig';
 
 export default function RequestAid() {
   const [email, setEmail] = useState('');
@@ -13,7 +14,7 @@ export default function RequestAid() {
 
     // Logic: Prevent negative or zero funding requests
     if (Number(amount) <= 0) {
-      setStatus({ type: 'error', text: "Invalid amount. Funding request must be greater than $0." });
+      setStatus({ type: 'error', text: `Invalid amount. Funding request must be greater than ${orgConfig.currencySymbol}0.` });
       return;
     }
 
@@ -69,7 +70,7 @@ export default function RequestAid() {
         </div>
         
         <div>
-          <label className="block text-xs font-bold uppercase tracking-widest mb-2">Target Funding Required (INR)</label>
+          <label className="block text-xs font-bold uppercase tracking-widest mb-2">Target Funding Required ({orgConfig.currency})</label>
           <input 
             type="number" 
             value={amount} 

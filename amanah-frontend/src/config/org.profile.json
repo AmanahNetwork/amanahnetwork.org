@@ -1,0 +1,138 @@
+{
+  "name": "Amanah Network",
+  "firstWord": "Amanah",
+  "secondWord": "Network",
+  "shortName": "Amanah",
+  "tagline": "Transparent Humanitarian Aid Platform",
+  "domain": "amanahnetwork.in",
+  "websiteUrl": "https://amanahnetwork.in",
+  "currency": "INR",
+  "currencySymbol": "₹",
+  "locale": "en-IN",
+  "primaryColor": "#284D3D",
+  "accentColor": "#C5A059",
+  "contactEmail": "contact@amanahnetwork.in",
+  "grievanceEmail": "admin.amanahnetwork@gmail.com",
+  "phone": "XXXXXXXXXX",
+  "registeredOffice": "Registered Entity in India (Pending Final Address)",
+  "storagePrefix": "org_portal",
+  "logoPath": "/amanahlogo-2.png",
+  "hero": {
+    "titleLines": ["ELEVATING", "TRANSPARENCY", "GOVERNANCE."],
+    "accentLineIndex": 1,
+    "subtitle": "Our platform uses real-time tracking to run a transparent educational sponsorship network for underprivileged youth.",
+    "ctaLabel": "Explore Vision & Mission",
+    "ctaTo": "/vision"
+  },
+  "context": {
+    "badge": "The Context",
+    "heading": ["Bypassing", "The Status Quo."],
+    "paragraphs": [
+      "Recognizing that partial aid is rarely enough to tackle generational poverty, we systematically dismantle the financial barriers and critical dropouts that deprive underprivileged youth, covering 100% of institutional tuition from Class 3rd – 8th.",
+      "Traditional aid distribution often lacks accountability. We address this using a structured operational framework for donations, student verification, and impact tracking, ensuring donor confidence."
+    ]
+  },
+  "impactAreas": [
+    {
+      "img": "https://images.unsplash.com/photo-1581092160607-ee22621dd758?q=80&w=600",
+      "title": "Tuition Sponsorship",
+      "desc": "100% complete sponsorship."
+    },
+    {
+      "img": "https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=600",
+      "title": "Resource Provision",
+      "desc": "Books, uniforms, and learning resources."
+    },
+    {
+      "img": "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?q=80&w=600",
+      "title": "Mentorship Access",
+      "desc": "Guidance and career mapping."
+    },
+    {
+      "img": "https://images.unsplash.com/photo-1587440871875-191322ee64b0?q=80&w=600",
+      "title": "Digital Platform",
+      "desc": "Impact management."
+    }
+  ],
+  "principle": {
+    "label": "Our Principle:",
+    "quote": "\"EDUCATE TO REVOLUTIONIZE.\"",
+    "ctaLabel": "Get Involved",
+    "ctaTo": "/contact"
+  },
+  "footerBlurb": "Dismantling barriers and critical dropouts that deprive underprivileged youth.",
+  "vision": {
+    "badge": "Our Purpose",
+    "subtitle": "Dismantling barriers to education for underprivileged youth through a transparent, 100% sponsorship model.",
+    "missionHeading": "Our Mission",
+    "missionParagraphs": [
+      "Our organizational vision draws its inspiration from timeless calls for truth and justice found across our cultural and civilizational heritage — including the guidance echoed in Surah As-Saff (61:9). We believe that true communal honor, resilience, and progress are only possible when a society is intellectually illuminated and ethically grounded. Moving beyond basic literacy, we are committed to cultivating a vanguard of exceptional young minds. Our goal is to empower these youth to master modern academic, scientific, legal, and governance frameworks — shaping them into principled leaders who act with integrity, champion justice, and contribute meaningfully to national progress and global civilization."
+    ],
+    "visionHeading": "Our Vision",
+    "visionParagraphs": [
+      "To bridge the gap between our sublime vision and the harsh ground realities highlighted in national data, the organization is on a mission to systematically dismantle the financial barriers and critical dropouts that deprive underprivileged youth.",
+      "Recognizing that partial aid is rarely enough to tackle generational poverty, we provide a complete, 100% sponsorship model that entirely eliminates financial constraints. Our initiative covers 100% of institutional tuition, supporting students all the way from Class 3rd through Class 8th."
+    ]
+  },
+  "milestones": [
+    {
+      "date": "10th April 2026",
+      "badge": "Founding Declaration",
+      "title": "Formal Establishment & Founding Covenant",
+      "body": "On the date of founding, 10th April 2026, the founding members of Amanah Network — Hozaifa Iqbal, Azmat Parimoo, Rehan Ahmad, Irfan Alam, Shadab Alam, and Shahbaz Alam — convened and formally established the initiative grounded in trust, responsibility, and accountability, committing to structured, long-term educational impact."
+    }
+  ],
+  "leadership": [
+    {
+      "name": "Hozaifa Iqbal",
+      "role": "Founding Amir & CEO",
+      "photoKey": "hozaifa",
+      "objectPos": "object-[center_30%]",
+      "bio": "Oversees strategic direction, governance, and educational initiatives. Dedicated to creating a transparent, scalable platform for long-term community development."
+    },
+    {
+      "name": "Azmat Parimoo",
+      "role": "Chief Technology Officer (CTO) & Chief Financial Officer (CFO)",
+      "photoKey": "azmat",
+      "objectPos": "object-[center_30%]",
+      "bio": "Architects the technological infrastructure and financial systems. Ensures rigorous digital scalability, contribution transparency, and operational integrity for all assets."
+    },
+    {
+      "name": "Md Irfan Alam",
+      "role": "Chief Operating Officer (COO)",
+      "photoKey": "irfan",
+      "objectPos": "object-[center_25%]",
+      "bio": "Leads operational strategy and organizational growth. Focused on fostering innovation, enhancing efficiency, and cultivating a high-impact collaborative environment."
+    },
+    {
+      "name": "Shadab Alam",
+      "role": "Head of Outreach",
+      "photoKey": "shadab",
+      "objectPos": "object-[center_30%]",
+      "bio": "Leads partnerships and stakeholder engagement. Works to expand organizational reach and strengthen awareness of our mission among students and institutions."
+    },
+    {
+      "name": "Rehan Ahmad",
+      "role": "Marketing & PR Head",
+      "photoKey": "rehan",
+      "objectPos": "object-[center_30%]",
+      "bio": "Directs communication and public relations efforts. Committed to strengthening organizational visibility, credibility, and meaningful community connection."
+    },
+    {
+      "name": "Shahbaz Alam",
+      "role": "Director of Compliance & Social Welfare",
+      "photoKey": "shahbaz",
+      "objectPos": "object-[center_25%]",
+      "bio": "Ensures ethical operational practices and rigorous governance. Upholds organizational discipline and manages welfare-oriented community support mechanisms."
+    }
+  ],
+  "legal": {
+    "reviewStatus": "DRAFT_FOR_LAWYER",
+    "lastUpdated": "August 25, 2026",
+    "entitySummary": "Configure legal entity registration details after review by qualified legal counsel.",
+    "taxStatusNote": "FLAG FOR LAWYER: Verify registration, tax-exemption certificates, and foreign-contribution compliance before publishing.",
+    "grievanceOfficer": "Legal & Governance Cell",
+    "grievanceResponseDays": 3,
+    "grievanceResolutionDays": 7
+  }
+}

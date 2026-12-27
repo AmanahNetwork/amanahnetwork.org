@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api';
+import orgConfig from '../../config/orgConfig';
 import { validateEmailAddress, validatePhoneNumber } from '../../utils/validation';
 
 export default function Donate() {
@@ -128,7 +129,7 @@ export default function Donate() {
     const options = {
       key: import.meta.env.VITE_RAZORPAY_KEY_ID,
       amount: order.amount,
-      currency: "INR",
+      currency: orgConfig.currency,
       order_id: order.id,
       handler: async (response) => {
         try {
@@ -357,7 +358,7 @@ export default function Donate() {
         )}
 
         <div>
-          <label className="block text-xs font-bold uppercase tracking-widest mb-2">Donation Amount (INR)</label>
+          <label className="block text-xs font-bold uppercase tracking-widest mb-2">Donation Amount ({orgConfig.currency})</label>
           <input
             type="number"
             value={amount}

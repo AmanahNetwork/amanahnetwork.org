@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import logo from '../../amanahlogo.webp';
 import api from '../../api.js';
+import orgConfig from '../../config/orgConfig';
 import { useAuth } from '../../context/AuthContext';
 
 export default function AccessPortal() {
@@ -59,7 +60,7 @@ export default function AccessPortal() {
     >
       <img
         src={logo}
-        alt="Amanah Network Logo"
+        alt={`${orgConfig.name} Logo`}
         className="h-20 w-auto mb-6 object-contain"
       />
       <h2 className="text-xl font-bold mb-6 uppercase tracking-widest text-[#284D3D]">

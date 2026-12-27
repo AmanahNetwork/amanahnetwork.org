@@ -115,7 +115,7 @@ export default function EnrollAgent() {
               <input
                 type="email"
                 className="border-2 border-black p-3 w-full"
-                placeholder="agent@amanah.com"
+                placeholder="agent@organization.org"
                 value={formData.email}
                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
               />
@@ -180,7 +180,7 @@ export default function EnrollAgent() {
               <input
                 type="password"
                 className="border-2 border-black p-3 w-full"
-                placeholder="e.g. Amanah@2026"
+                placeholder="Enter a strong 12+ character password"
                 value={formData.password}
                 onChange={(e) => setFormData({ ...formData, password: e.target.value })}
               />

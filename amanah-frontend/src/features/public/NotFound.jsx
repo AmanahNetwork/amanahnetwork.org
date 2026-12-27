@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import orgConfig from '../../config/orgConfig';
 
 export default function NotFound() {
   const location = useLocation();
 
   useEffect(() => {
-    document.title = '404 - Record Not Located | Amanah Network';
+    document.title = `404 - Record Not Located | ${orgConfig.name}`;
   }, []);
 
   return (
@@ -30,7 +31,7 @@ export default function NotFound() {
         </h1>
 
         <p className="text-xl md:text-2xl text-gray-700 font-medium max-w-2xl leading-relaxed mb-10">
-          The institutional document, ledger address, or directory path you requested does not exist within the Amanah Network registry.
+          The institutional document, ledger address, or directory path you requested does not exist within the {orgConfig.name} registry.
         </p>
 
         {/* Formal Diagnostic Panel */}
@@ -124,7 +125,7 @@ export default function NotFound() {
 
       {/* Formal Footer Disclaimer */}
       <footer className="max-w-4xl mx-auto w-full pt-12 mt-12 border-t border-gray-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 text-[11px] font-mono text-gray-400 uppercase tracking-widest">
-        <span>Amanah Network Governance & Verification System</span>
+        <span>{orgConfig.name} Governance & Verification System</span>
         <span>Secured Architecture</span>
       </footer>
     </div>

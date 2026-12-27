@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { getCookieConsentStorageKey, orgConfig } from '../config/orgConfig';
 
-const STORAGE_KEY = 'amanah_cookie_consent';
+const STORAGE_KEY = getCookieConsentStorageKey();
 
 const loadInitialPreferences = () => {
   try {
@@ -68,7 +69,7 @@ export default function CookieConsent() {
     setShowBanner(false);
     setShowModal(false);
 
-    window.dispatchEvent(new CustomEvent('amanah-consent-updated', { detail: data }));
+    window.dispatchEvent(new CustomEvent(`${orgConfig.storagePrefix}-consent-updated`, { detail: data }));
   };
 
   const handleAcceptAll = () => {
@@ -160,7 +161,7 @@ export default function CookieConsent() {
             <div className="flex items-center justify-between border-b border-gray-200 pb-4 mb-6">
               <div>
                 <span className="text-[#284D3D] font-mono tracking-widest text-xs font-bold uppercase">
-                  Amanah Network Governance
+                  {orgConfig.name} Governance
                 </span>
                 <h2 id="cookie-modal-title" className="text-2xl font-black uppercase text-gray-900">
                   Cookie Settings
