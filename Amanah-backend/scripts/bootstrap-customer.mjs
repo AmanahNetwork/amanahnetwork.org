@@ -1,0 +1,125 @@
+/**
+ * Single-command customer environment bootstrap script (per-customer deployment model).
+ *
+ * Usage:
+ *   node scripts/bootstrap-customer.mjs --email admin@customer.org --name "Primary Admin" [--apply-indexes]
+ *
+ * Reads configuration from environment variables (never hardcodes secrets or prints existing keys).
+ */
+import 'dotenv/config';
+import crypto from 'crypto';
+import mongoose from 'mongoose';
+import { validateStartupEnv } from '../config/env.js';
+import { getOrgConfig } from '../config/orgConfig.js';
+import { connectDB } from '../config/db.js';
+import AidRequest from '../models/AidRequest.js';
+import AuditLog from '../models/AuditLog.js';
+import AuthorizedAgent from '../models/AuthorizedAgent.js';
+import Donation from '../models/Donation.js';
+import Ledger from '../models/Ledger.js';
+import OtpVerification from '../models/OtpVerification.js';
+import TransferAid from '../models/TransferAid.js';
+import TreasuryReserve from '../models/TreasuryReserve.js';
+import WebhookEvent from '../models/WebhookEvent.js';
+import { enrollAgentTotp } from '../services/totpEnrollmentService.js';
+
+const getArg = (flag) => {
+  const idx = process.argv.indexOf(flag);
+  if (idx === -1 || idx + 1 >= process.argv.length) return '';
+  return String(process.argv[idx + 1]).trim();
+};
+
+const applyIndexes = process.argv.includes('--apply-indexes');
+const adminEmail = getArg('--email').toLowerCase();
+const adminName = getArg('--name') || 'Primary Admin';
+const initialPassword =
+  (process.env.BOOTSTRAP_ADMIN_PASSWORD || '').trim() ||
+  `Init!${crypto.randomBytes(12).toString('base64url')}`;
+
+const MODELS = [
+  AuthorizedAgent,
+  Donation,
+  Ledger,
+  OtpVerification,
+  TransferAid,
+  AidRequest,
+  AuditLog,
+  WebhookEvent
+];
+
+const run = async () => {
+  if (!adminEmail || !adminEmail.includes('@')) {
+    throw new Error('Pass --email <admin-email> to bootstrap the first administrator.');
+  }
+
+  validateStartupEnv();
+  const org = getOrgConfig();
+  await connectDB();
+
+  console.log(`[1/4] Connected to MongoDB for org: ${org.name} (${org.currency})`);
+
+  if (applyIndexes) {
+    for (const model of MODELS) {
+      await model.createIndexes();
+      console.log(`  - Indexed ${model.modelName}`);
+    }
+    console.log('[2/4] Indexes created.');
+  } else {
+    console.log('[2/4] Skipped index creation (pass --apply-indexes on a fresh customer DB).');
+  }
+
+  const initialBalance = Number(
+    process.env.INITIAL_TREASURY_BALANCE || process.env.INITIAL_TREASURY_BALANCE_INR || 0
+  );
+  await TreasuryReserve.updateOne(
+    { _id: org.reserveId },
+    {
+      $setOnInsert: {
+        currency: org.currency,
+        balance: initialBalance,
+        updatedBy: 'bootstrap_customer'
+      }
+    },
+    { upsert: true }
+  );
+  console.log(`[3/4] TreasuryReserve "${org.reserveId}" ready (currency=${org.currency}).`);
+
+  let created = false;
+  let agent = await AuthorizedAgent.findOne({ email: adminEmail });
+  if (!agent) {
+    agent = await AuthorizedAgent.create({
+      name: adminName,
+      email: adminEmail,
+      password: initialPassword,
+      permissions: ['TRANSFER'],
+      isVerified: true
+    });
+    created = true;
+  }
+
+  const enrolled = await enrollAgentTotp({
+    email: adminEmail,
+    issuer: org.totpIssuer
+  });
+
+  console.log(`[4/4] First admin "${adminEmail}" ${created ? 'created' : 'updated'} with TOTP MFA enabled.`);
+  if (created && !process.env.BOOTSTRAP_ADMIN_PASSWORD) {
+    console.log('\n--- SAVE ONCE (do not commit or share in chat) ---');
+    console.log(`Temporary Password: ${initialPassword}`);
+  }
+  console.log(`TOTP Base32 Secret: ${enrolled.secretBase32}`);
+  console.log(`TOTP URI: ${enrolled.otpauthUri}`);
+  console.log('--------------------------------------------------');
+  console.log('Rotate the temporary password immediately after first login.');
+};
+
+run()
+  .catch((err) => {
+    console.error('Customer bootstrap failed:', err.message);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect().catch(() => {});
+    }
+  });
