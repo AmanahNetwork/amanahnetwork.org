@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'hardening/**']
+    branches: [main, 'hardening/**', 'productize/**']
   pull_request:
     branches: [main]
 
@@ -10,8 +10,19 @@ permissions:
   contents: read
 
 jobs:
+  secrets:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   backend:
-    name: Backend Test & Audit Check
+    name: Backend Tests, Coverage & Audit
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -20,6 +31,7 @@ jobs:
       NODE_ENV: test
       JWT_SECRET: ci-test-jwt-secret-placeholder-not-for-prod
       OTP_SECRET: ci-test-otp-secret-placeholder-not-for-prod
+      SECRET_TRANSFER_PATH: /api/admin/secure-aid-fund-transfer
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,10 +40,11 @@ jobs:
           cache: npm
           cache-dependency-path: Amanah-backend/package-lock.json
       - run: npm ci
-      - run: npm test
+      - run: node --test --experimental-test-coverage --test-coverage-lines=45 tests/*.test.js
+      - run: npm audit --audit-level=high
 
   frontend:
-    name: Frontend Lint & Build
+    name: Frontend Lint, Tests, Build & Audit
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -45,4 +58,35 @@ jobs:
           cache-dependency-path: amanah-frontend/package-lock.json
       - run: npm ci
       - run: npx eslint .
+      - run: npm test
       - run: npm run build
+      - run: npm audit --audit-level=high
+
+  k6-smoke:
+    name: k6 Smoke Gate (local isolated backend)
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: test
+      MONGO_URI: ''
+      UPSTASH_REDIS_REST_URL: ''
+      UPSTASH_REDIS_REST_TOKEN: ''
+      RESEND_API_KEY: ''
+      JWT_SECRET: ci-k6-jwt-secret-placeholder-not-for-prod
+      OTP_SECRET: ci-k6-otp-secret-placeholder-not-for-prod
+      SECRET_TRANSFER_PATH: /api/admin/secure-aid-fund-transfer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: Amanah-backend/package-lock.json
+      - uses: grafana/setup-k6-action@v1
+      - run: npm --prefix Amanah-backend ci
+      - name: Start isolated server and run k6 STAGE=100 smoke
+        run: |
+          node -e "import('./Amanah-backend/api/server.js').then(({default:app})=>app.listen(5050,'127.0.0.1'))" &
+          SRV_PID=$!
+          sleep 3
+          k6 run -e BASE_URL=http://127.0.0.1:5050 -e STAGE=100 loadtests/k6-smoke.js
+          kill $SRV_PID || true
