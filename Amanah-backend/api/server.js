@@ -8,6 +8,8 @@ import helmet from 'helmet';
 import { getAllowedOrigins, getSecretTransferPath, validateStartupEnv } from '../config/env.js';
 import { getOrgConfig } from '../config/orgConfig.js';
 import { httpsRedirect, nosqlSanitizer } from '../middleware/security.js';
+import { createCsrfProtection, issueCsrfToken } from '../middleware/csrf.js';
+import { apiLimiter } from '../middleware/rateLimiters.js';
 import authRoutes from '../routes/auth.js';
 import paymentRoutes from '../routes/payments.js';
 import contactRoutes from '../routes/contact.js';
@@ -90,6 +92,7 @@ app.use(
       return callback(err);
     },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    exposedHeaders: ['X-CSRF-Token'],
     credentials: true
   })
 );
@@ -104,37 +107,13 @@ app.use((req, res, next) => {
 
 app.use(httpsRedirect);
 app.use(cookieParser());
+app.use(createCsrfProtection({ isAllowedOrigin }));
 
-// Defense-in-depth CSRF guard for cookie-authenticated state-changing browser requests
-const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const csrfOriginGuard = (req, res, next) => {
-  if (!STATE_CHANGING_METHODS.has(req.method)) return next();
-  if (req.path.startsWith('/api/webhooks/') || req.path.startsWith('/api/jobs/')) return next();
-
-  const hasSessionCookie = Boolean(req.cookies?.token || req.cookies?.stepUpToken);
-  if (!hasSessionCookie) return next();
-
-  const originHeader = String(req.headers.origin || '').trim();
-  const refererHeader = String(req.headers.referer || '').trim();
-  let candidateOrigin = originHeader;
-  if (!candidateOrigin && refererHeader) {
-    try {
-      candidateOrigin = new URL(refererHeader).origin;
-    } catch {
-      candidateOrigin = '';
-    }
-  }
-  const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
-
-  if (secFetchSite === 'cross-site' && !isAllowedOrigin(candidateOrigin)) {
-    return res.status(403).json({ error: 'CSRF validation failed.' });
-  }
-  if (!candidateOrigin || !isAllowedOrigin(candidateOrigin)) {
-    return res.status(403).json({ error: 'CSRF validation failed.' });
-  }
-  return next();
-};
-app.use(csrfOriginGuard);
+// Issue a double-submit CSRF cookie + header/body token for browser clients
+app.get('/api/csrf-token', apiLimiter, (req, res) => {
+  const csrfToken = issueCsrfToken(req, res);
+  return res.status(200).json({ csrfToken });
+});
 app.use(webhookRoutes);
 app.use(express.json({ limit: '10kb' }));
 app.use(nosqlSanitizer);

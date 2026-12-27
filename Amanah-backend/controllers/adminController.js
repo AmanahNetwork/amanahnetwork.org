@@ -11,6 +11,7 @@ import TreasuryReserve from '../models/TreasuryReserve.js';
 import { connectDB } from '../config/db.js';
 import { getOrgConfig } from '../config/orgConfig.js';
 import { getSecureCookieOptions } from '../config/env.js';
+import { issueCsrfToken } from '../middleware/csrf.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { auditChainHealthCheck } from '../utils/auditChainHealthCheck.js';
 import {
@@ -259,6 +260,7 @@ export async function verifyVault(req, res) {
     if (!minted.ok) {
       return res.status(minted.status).json({ error: minted.error });
     }
+    const csrfToken = issueCsrfToken(req, res, { rotate: true });
 
     await recordAudit({
       req,
@@ -267,7 +269,7 @@ export async function verifyVault(req, res) {
       status: 'SUCCESS',
       details: { method }
     });
-    return res.status(200).json({ unlocked: true, method, stepUpExp: minted.stepUpExp });
+    return res.status(200).json({ unlocked: true, method, stepUpExp: minted.stepUpExp, csrfToken });
   } catch (error) {
     logger.error({ err: error?.message || error }, 'Verify vault error');
     return res.status(500).json({ error: 'Failed to verify vault step-up.' });

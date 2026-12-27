@@ -6,6 +6,7 @@ import OtpVerification from '../models/OtpVerification.js';
 import { connectDB } from '../config/db.js';
 import { getSecureCookieOptions } from '../config/env.js';
 import { getOrgConfig } from '../config/orgConfig.js';
+import { clearCsrfToken, issueCsrfToken } from '../middleware/csrf.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import {
   escapeHtml,
@@ -110,6 +111,7 @@ export async function login(req, res) {
             { expiresIn: '1h' }
           );
           res.cookie('token', token, getSecureCookieOptions(3600000));
+          const csrfToken = issueCsrfToken(req, res, { rotate: true });
 
           await recordAudit({
             req,
@@ -122,6 +124,7 @@ export async function login(req, res) {
 
           return res.status(200).json({
             message: 'Login Successful',
+            csrfToken,
             user: { id: agent._id, name: agent.name, email: agent.email, role: 'AGENT' }
           });
         }
@@ -187,6 +190,7 @@ export async function logout(req, res) {
 
   res.clearCookie('token', clearOptions);
   res.clearCookie('stepUpToken', clearOptions);
+  clearCsrfToken(res);
   return res.status(200).json({ message: 'Logged out successfully' });
 }
 
@@ -440,6 +444,7 @@ export async function resetPassword(req, res) {
     const { maxAge, ...clearOptions } = getSecureCookieOptions(0);
     res.clearCookie('token', clearOptions);
     res.clearCookie('stepUpToken', clearOptions);
+    clearCsrfToken(res);
 
     await recordAudit({
       req,

@@ -60,3 +60,39 @@ test('4. CSRF origin guard blocks cookie-authenticated POST without allowed Orig
   assert.equal(evilOrigin.status, 403);
   assert.equal(evilOrigin.headers['x-powered-by'], undefined);
 });
+
+test('5. Double-submit CSRF endpoint issues cookie+header and enforces exact token match', async () => {
+  const tokenRes = await request(app).get('/api/csrf-token');
+  assert.equal(tokenRes.status, 200);
+  const csrfToken = tokenRes.body?.csrfToken;
+  assert.match(String(csrfToken || ''), /^[a-f0-9]{64}$/i);
+  assert.equal(tokenRes.headers['x-csrf-token'], csrfToken);
+  const setCookie = (tokenRes.headers['set-cookie'] || []).join(';');
+  assert.match(setCookie, /csrf_token=/);
+
+  const missingHeader = await request(app)
+    .post('/api/admin/send-ledger-email')
+    .set('Origin', 'http://localhost:5173')
+    .set('Cookie', `token=dummy-session-cookie; csrf_token=${csrfToken}`)
+    .send({});
+  assert.equal(missingHeader.status, 403);
+  assert.match(String(missingHeader.body?.error || ''), /token mismatch/i);
+
+  const wrongHeader = await request(app)
+    .post('/api/admin/send-ledger-email')
+    .set('Origin', 'http://localhost:5173')
+    .set('Cookie', `token=dummy-session-cookie; csrf_token=${csrfToken}`)
+    .set('X-CSRF-Token', '0'.repeat(64))
+    .send({});
+  assert.equal(wrongHeader.status, 403);
+  assert.match(String(wrongHeader.body?.error || ''), /token mismatch/i);
+
+  const validCsrf = await request(app)
+    .post('/api/admin/send-ledger-email')
+    .set('Origin', 'http://localhost:5173')
+    .set('Cookie', `token=dummy-session-cookie; csrf_token=${csrfToken}`)
+    .set('X-CSRF-Token', csrfToken)
+    .send({});
+  // Passes CSRF check and reaches JWT verification (401 for dummy JWT)
+  assert.equal(validCsrf.status, 401);
+});

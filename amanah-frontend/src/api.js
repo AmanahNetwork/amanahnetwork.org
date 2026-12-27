@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { ensureCsrfToken, getCsrfToken, setCsrfToken } from './utils/csrf';
 
 const getBaseURL = () => {
   if (import.meta.env.DEV) {
@@ -16,8 +17,29 @@ const api = axios.create({
   withCredentials: true,
 });
 
+const MUTATING_METHODS = new Set(['post', 'put', 'patch', 'delete']);
+
+api.interceptors.request.use(async (config) => {
+  const method = String(config.method || 'get').toLowerCase();
+  if (MUTATING_METHODS.has(method)) {
+    const token = getCsrfToken() || (await ensureCsrfToken(getBaseURL()));
+    if (token) {
+      config.headers = config.headers || {};
+      config.headers['X-CSRF-Token'] = token;
+    }
+  }
+  return config;
+});
+
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const headerToken = response.headers?.['x-csrf-token'];
+    const bodyToken = response.data?.csrfToken;
+    if (headerToken || bodyToken) {
+      setCsrfToken(headerToken || bodyToken);
+    }
+    return response;
+  },
   (error) => {
     if (error.response?.status === 428 && typeof window !== 'undefined') {
       window.dispatchEvent(
