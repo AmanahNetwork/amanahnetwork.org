@@ -11,6 +11,7 @@ import {
   approveAgent,
   checkAccess,
   enrollAgent,
+  exportCustomerData,
   getAnalytics,
   getAuditChainHealth,
   getDonations,
@@ -137,6 +138,16 @@ router.get(
   requireRole('ADMIN'),
   requireVaultStepUp,
   getAuditChainHealth
+);
+
+router.get(
+  '/api/admin/export',
+  apiLimiter,
+  enforceAdminIpAllowlist,
+  adminAuth,
+  requireRole('ADMIN'),
+  requireVaultStepUp,
+  exportCustomerData
 );
 
 export default router;

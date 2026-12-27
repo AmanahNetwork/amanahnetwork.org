@@ -1,9 +1,12 @@
 import jwt from 'jsonwebtoken';
 import { validationResult } from 'express-validator';
+import AidRequest from '../models/AidRequest.js';
+import AuditLog from '../models/AuditLog.js';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import OtpVerification from '../models/OtpVerification.js';
 import Ledger from '../models/Ledger.js';
 import Donation from '../models/Donation.js';
+import TransferAid from '../models/TransferAid.js';
 import TreasuryReserve from '../models/TreasuryReserve.js';
 import { connectDB } from '../config/db.js';
 import { getOrgConfig } from '../config/orgConfig.js';
@@ -12,6 +15,7 @@ import { recordAudit } from '../utils/auditLogger.js';
 import { auditChainHealthCheck } from '../utils/auditChainHealthCheck.js';
 import {
   escapeHtml,
+  maskAccountNumber,
   safeCompare,
   validateEmailAddress
 } from '../utils/security.js';
@@ -515,5 +519,65 @@ export async function getAuditChainHealth(req, res) {
       ok: false,
       error: 'Failed to verify audit chain integrity.'
     });
+  }
+}
+
+export async function exportCustomerData(req, res) {
+  try {
+    await connectDB();
+    const org = getOrgConfig();
+    const MAX_EXPORT_ROWS = 5000;
+
+    const [donations, ledger, transfers, aidRequests, reserve, auditLogs, agents] = await Promise.all([
+      Donation.find().sort({ createdAt: -1 }).limit(MAX_EXPORT_ROWS).select('-__v').lean(),
+      Ledger.find().sort({ timestamp: -1 }).limit(MAX_EXPORT_ROWS).select('-__v').lean(),
+      TransferAid.find().sort({ date: -1 }).limit(MAX_EXPORT_ROWS).select('-__v').lean(),
+      AidRequest.find().sort({ createdAt: -1 }).limit(MAX_EXPORT_ROWS).select('-__v').lean(),
+      TreasuryReserve.find().select('-__v').lean(),
+      AuditLog.find().sort({ seq: -1 }).limit(MAX_EXPORT_ROWS).select('-__v').lean(),
+      AuthorizedAgent.find()
+        .limit(MAX_EXPORT_ROWS)
+        .select('-password -totpSecretEncrypted -lastUsedTotpStep -webauthnChallenge -__v')
+        .lean()
+    ]);
+
+    const safeTransfers = transfers.map((t) => ({
+      ...t,
+      accountNumber: maskAccountNumber(t.accountNumber)
+    }));
+
+    await recordAudit({
+      req,
+      action: 'DATA_EXPORT',
+      actorId: req.user?._id,
+      actorEmail: req.user?.email,
+      status: 'SUCCESS',
+      details: {
+        donations: donations.length,
+        ledger: ledger.length,
+        transfers: safeTransfers.length,
+        aidRequests: aidRequests.length
+      }
+    });
+
+    res.setHeader('Content-Disposition', `attachment; filename="export-${new Date().toISOString().slice(0, 10)}.json"`);
+    return res.status(200).json({
+      exportedAt: new Date().toISOString(),
+      organization: org.name,
+      currency: org.currency,
+      cappedAtPerCollection: MAX_EXPORT_ROWS,
+      data: {
+        donations,
+        ledger,
+        transfers: safeTransfers,
+        aidRequests,
+        treasuryReserve: reserve,
+        auditLogs,
+        authorizedAgents: agents
+      }
+    });
+  } catch (error) {
+    logger.error({ err: error?.message || error }, 'Customer data export failed');
+    return res.status(500).json({ error: 'Failed to export organization data.' });
   }
 }

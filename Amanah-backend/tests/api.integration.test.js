@@ -61,6 +61,9 @@ test('3. Unauthenticated access to admin and transfer endpoints is rejected with
 
   const aidReqList = await request(app).get('/api/admin/disbursements/requests');
   assert.equal(aidReqList.status, 401);
+
+  const exportRes = await request(app).get('/api/admin/export');
+  assert.equal(exportRes.status, 401);
 });
 
 test('3c. POST /api/disbursements/request validates inputs cleanly', async () => {
