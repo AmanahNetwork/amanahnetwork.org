@@ -1,0 +1,82 @@
+{
+  "name": "Example NGO Foundation",
+  "firstWord": "Example",
+  "secondWord": "Foundation",
+  "shortName": "ExampleNGO",
+  "tagline": "Transparent Community Aid Platform",
+  "domain": "example-ngo.org",
+  "websiteUrl": "https://example-ngo.org",
+  "currency": "INR",
+  "currencySymbol": "₹",
+  "locale": "en-IN",
+  "primaryColor": "#1E3A5F",
+  "accentColor": "#D97706",
+  "contactEmail": "contact@example-ngo.org",
+  "grievanceEmail": "privacy@example-ngo.org",
+  "phone": "+91-00000-00000",
+  "registeredOffice": "Replace with registered office address (FLAG FOR LAWYER)",
+  "storagePrefix": "example_ngo",
+  "logoPath": "/logo.png",
+  "hero": {
+    "titleLines": ["BUILDING", "TRANSPARENT", "COMMUNITY AID."],
+    "accentLineIndex": 1,
+    "subtitle": "Track every donation and aid request through an auditable workflow.",
+    "ctaLabel": "Explore Vision & Mission",
+    "ctaTo": "/vision"
+  },
+  "context": {
+    "badge": "The Context",
+    "heading": ["Accountable", "Giving."],
+    "paragraphs": [
+      "Replace with your organization's problem statement and beneficiary focus.",
+      "Replace with how your organization verifies requests and reports impact."
+    ]
+  },
+  "impactAreas": [
+    { "img": "", "title": "Education", "desc": "Program description placeholder." },
+    { "img": "", "title": "Healthcare", "desc": "Program description placeholder." },
+    { "img": "", "title": "Relief", "desc": "Program description placeholder." },
+    { "img": "", "title": "Operations", "desc": "Program description placeholder." }
+  ],
+  "principle": {
+    "label": "Our Principle:",
+    "quote": "\"REPLACE WITH YOUR ORGANIZATION MOTTO.\"",
+    "ctaLabel": "Get Involved",
+    "ctaTo": "/contact"
+  },
+  "footerBlurb": "Replace with a one-sentence mission summary.",
+  "vision": {
+    "badge": "Our Purpose",
+    "subtitle": "Replace with a short summary of your organization's purpose.",
+    "missionHeading": "Our Mission",
+    "missionParagraphs": ["Replace with your mission statement."],
+    "visionHeading": "Our Vision",
+    "visionParagraphs": ["Replace with your vision statement."]
+  },
+  "milestones": [
+    {
+      "date": "2026-01-01",
+      "badge": "Founding",
+      "title": "Organization Launched",
+      "body": "Replace with your organization's founding story and key milestones."
+    }
+  ],
+  "leadership": [
+    {
+      "name": "Sample Director",
+      "role": "Executive Director",
+      "photoUrl": "",
+      "objectPos": "object-center",
+      "bio": "Synthetic placeholder profile for demo and onboarding."
+    }
+  ],
+  "legal": {
+    "reviewStatus": "DRAFT_FOR_LAWYER",
+    "lastUpdated": "YYYY-MM-DD",
+    "entitySummary": "DRAFT FOR LAWYER: Insert verified legal entity type and registration number.",
+    "taxStatusNote": "DRAFT FOR LAWYER: Verify tax-exemption and foreign-donation compliance before enabling claims.",
+    "grievanceOfficer": "Replace with designated Grievance Officer name/title",
+    "grievanceResponseDays": 3,
+    "grievanceResolutionDays": 7
+  }
+}

@@ -1,31 +1,36 @@
 import { Link } from 'react-router-dom';
+import orgConfig from '../../config/orgConfig';
 
+// NOTE: DRAFT_FOR_LAWYER — Legal prose must be reviewed by qualified counsel before commercial sale.
 export default function Terms() {
+  const { legal } = orgConfig;
+  const contactEmail = orgConfig.contactEmail || orgConfig.grievanceEmail;
+  const grievanceEmail = orgConfig.grievanceEmail || orgConfig.contactEmail;
   return (
     <div className="py-24 px-6 md:px-12 lg:px-24 max-w-5xl mx-auto font-sans text-gray-800 leading-relaxed">
       {/* Page Header */}
       <header className="mb-16 pb-8 border-b-2 border-black">
         <div className="mb-4">
-          <span className="text-[#284D3D] font-mono tracking-[0.2em] uppercase text-xs font-bold">Amanah Governance</span>
+          <span className="text-[#284D3D] font-mono tracking-[0.2em] uppercase text-xs font-bold">{orgConfig.shortName} Governance</span>
           <span className="text-[#C5A059] font-mono tracking-[0.2em] uppercase text-xs font-bold ml-2">/ Audit & Legal</span>
         </div>
         <h1 className="text-4xl md:text-6xl font-black uppercase tracking-tighter leading-none mb-6">
           <span className="text-[#284D3D]">Terms &</span> <span className="text-[#C5A059]">Conditions</span>
         </h1>
         <p className="text-sm font-mono uppercase tracking-widest text-gray-500">
-          Last Updated: August 25, 2026
+          Last Updated: {legal?.lastUpdated || 'Pending Review'}
         </p>
       </header>
 
       {/* Preamble / Welcome Box */}
       <div className="bg-gray-50 border-l-4 border-[#C5A059] p-6 md:p-8 mb-12 space-y-4">
         <p className="text-base text-gray-800 font-medium leading-relaxed">
-          Welcome to <strong>Amanah Network</strong>. We are a Section 8 Company registered under the Companies Act, 2013, incorporated with the objective of promoting charitable causes and supporting economically disadvantaged and underprivileged individuals and communities.
+          Welcome to <strong>{orgConfig.name}</strong>. {legal?.entitySummary}
         </p>
         <p className="text-sm text-gray-600 leading-relaxed">
           These Terms and Conditions ("Terms") govern your access to and use of our website located at{' '}
-          <a href="https://amanahnetwork.in" target="_blank" rel="noopener noreferrer" className="text-[#284D3D] font-bold underline">
-            amanahnetwork.in
+          <a href={orgConfig.websiteUrl || '/'} target="_blank" rel="noopener noreferrer" className="text-[#284D3D] font-bold underline">
+            {orgConfig.domain || orgConfig.name}
           </a>
           , including any donations made, services availed, or content accessed through it. By accessing or using this Website, you agree to be bound by these Terms, and if you do not agree, please discontinue use of the Website.
         </p>
@@ -40,12 +45,12 @@ export default function Terms() {
             1. About Us
           </h2>
           <p className="leading-relaxed">
-            Amanah Network is registered as a Section 8 Company under the Companies Act, 2013. We are also registered under Section 12A and Section 80G of the Income Tax Act, 1961 enabling tax benefits on eligible donations, as well as FCRA registration requirements where applicable for foreign contributions. Our overarching mission is to provide comprehensive educational support to underprivileged individuals across communities.
+            {legal?.taxStatusNote}
           </p>
           <div className="bg-gray-50 p-4 border border-gray-200 font-mono text-sm space-y-1 text-gray-800">
-            <p><strong>Registered Office:</strong> Still Pending</p>
-            <p><strong>Email:</strong> admin.amanahnetwork@gmail.com</p>
-            <p><strong>Phone:</strong> XXXXXXXXXX</p>
+            <p><strong>Registered Office:</strong> {orgConfig.registeredOffice}</p>
+            <p><strong>Email:</strong> {grievanceEmail}</p>
+            <p><strong>Phone:</strong> {orgConfig.phone}</p>
           </div>
         </section>
 
@@ -75,7 +80,7 @@ export default function Terms() {
             4. Account Registration and Verification
           </h2>
           <p className="leading-relaxed">
-            Where the Website requires you to create an account or verify credentials, you are responsible for maintaining the confidentiality of your login details and ensuring all registration information remains accurate and updated. Email verification may be required to activate certain features, and you are responsible for ensuring that the email address provided is active and accessible. Amanah Network is not liable for any loss or damage arising from unauthorized access resulting from your failure to safeguard your account credentials.
+            Where the Website requires you to create an account or verify credentials, you are responsible for maintaining the confidentiality of your login details and ensuring all registration information remains accurate and updated. Email verification may be required to activate certain features, and you are responsible for ensuring that the email address provided is active and accessible. {orgConfig.name} is not liable for any loss or damage arising from unauthorized access resulting from your failure to safeguard your account credentials.
           </p>
         </section>
 
@@ -85,7 +90,7 @@ export default function Terms() {
             5. Donations
           </h2>
           <p className="leading-relaxed">
-            All donations made through this Website are voluntary and are deployed solely to further the charitable objectives of the Organization. Donations are generally non-refundable once processed, except in verified cases of duplicate transactions or technical errors, which must be reported within 3 business days by contacting us at <a href="mailto:contact@amanahnetwork.in" className="text-[#C5A059] font-bold underline">contact@amanahnetwork.in</a>. Donation receipts and tax exemption certificates under Section 80G will be issued electronically to the email address provided at transaction time. We process all contributions via secure, PCI-compliant third-party payment gateways and do not store raw card or banking credentials. The Organization reserves full right to allocate donated funds toward the programs and operational needs it deems most critical to fulfill its mission, unless a donation is explicitly earmarked for a specific cause and accepted in writing.
+            All donations made through this Website are voluntary and are deployed solely to further the charitable objectives of the Organization. Donations are generally non-refundable once processed, except in verified cases of duplicate transactions or technical errors, which must be reported within 3 business days by contacting us at <a href={`mailto:${contactEmail}`} className="text-[#C5A059] font-bold underline">{contactEmail}</a>. Electronic donation receipts will be issued to the email address provided at transaction time. We process all contributions via secure, PCI-compliant third-party payment gateways and do not store raw card or banking credentials. The Organization reserves full right to allocate donated funds toward the programs and operational needs it deems most critical to fulfill its mission, unless a donation is explicitly earmarked for a specific cause and accepted in writing.
           </p>
         </section>
 
@@ -95,7 +100,7 @@ export default function Terms() {
             6. Intellectual Property
           </h2>
           <p className="leading-relaxed">
-            All content published on this Website — including text, graphics, logos, images, software, and dynamic multimedia — is the exclusive property of Amanah Network or its licensors and is protected under applicable copyright, trademark, and intellectual property statutes. You may not reproduce, distribute, modify, or create derivative works from any website content without our express prior written permission, except for personal, non-commercial viewing.
+            All content published on this Website — including text, graphics, logos, images, software, and dynamic multimedia — is the exclusive property of {orgConfig.name} or its licensors and is protected under applicable copyright, trademark, and intellectual property statutes. You may not reproduce, distribute, modify, or create derivative works from any website content without our express prior written permission, except for personal, non-commercial viewing.
           </p>
         </section>
 
@@ -125,7 +130,7 @@ export default function Terms() {
             9. Limitation of Liability
           </h2>
           <p className="leading-relaxed">
-            To the fullest extent permitted by applicable law, Amanah Network, its trustees, directors, employees, and volunteers shall not be held liable for any direct, indirect, incidental, or consequential damages arising out of your use of or inability to use the Website, your reliance on information provided through our platform, decisions regarding service eligibility, or unauthorized access to your data not caused by our direct gross negligence.
+            To the fullest extent permitted by applicable law, {orgConfig.name}, its trustees, directors, employees, and volunteers shall not be held liable for any direct, indirect, incidental, or consequential damages arising out of your use of or inability to use the Website, your reliance on information provided through our platform, decisions regarding service eligibility, or unauthorized access to your data not caused by our direct gross negligence.
           </p>
         </section>
 
@@ -135,7 +140,7 @@ export default function Terms() {
             10. Indemnification
           </h2>
           <p className="leading-relaxed">
-            You agree to indemnify, defend, and hold harmless Amanah Network and its representatives from and against any claims, damages, liabilities, costs, or expenses, including reasonable legal fees, resulting from your violation of these Terms or misuse of the Website.
+            You agree to indemnify, defend, and hold harmless {orgConfig.name} and its representatives from and against any claims, damages, liabilities, costs, or expenses, including reasonable legal fees, resulting from your violation of these Terms or misuse of the Website.
           </p>
         </section>
 
@@ -145,7 +150,7 @@ export default function Terms() {
             11. Grievance Redressal
           </h2>
           <p className="leading-relaxed">
-            In compliance with the Information Technology Act, 2000, and associated rules, any grievances or complaints regarding the Website or our services may be directed to our designated Grievance Officer (Legal & Governance Cell) via email at contact@amanahnetwork.in, phone at 7889381717, or mail at our Registered Entity in India. We aim to acknowledge all formal grievances within 3 business days and resolve them within 7 business days of receipt.
+            In compliance with applicable information technology laws, any grievances or complaints regarding the Website or our services may be directed to our designated Grievance Officer ({legal?.grievanceOfficer || 'Legal & Governance Cell'}) via email at {contactEmail}, phone at {orgConfig.phone}, or mail at {orgConfig.registeredOffice}. We aim to acknowledge all formal grievances within {legal?.grievanceResponseDays || 3} business days and resolve them within {legal?.grievanceResolutionDays || 7} business days of receipt.
           </p>
         </section>
 
@@ -199,7 +204,7 @@ export default function Terms() {
             16. Contact Us
           </h2>
           <p className="leading-relaxed text-sm font-mono">
-            For inquiries regarding our terms, please contact Amanah Network (Registered Office: Still Pending) via email at admin.amanahnetwork@gmail.com or phone at XXXXXXXXXX.
+            For inquiries regarding our terms, please contact {orgConfig.name} ({orgConfig.registeredOffice}) via email at {grievanceEmail} or phone at {orgConfig.phone}.
           </p>
         </section>
 

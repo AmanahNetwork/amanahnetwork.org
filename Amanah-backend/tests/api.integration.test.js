@@ -10,6 +10,9 @@ process.env.RESEND_API_KEY = '';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test_jwt_secret_for_integration';
 process.env.RAZORPAY_KEY_ID = 'rzp_test_integration';
 process.env.RAZORPAY_KEY_SECRET = 'rzp_test_secret_integration';
+process.env.ORG_NAME = 'Example Charity';
+process.env.ALLOWED_ORIGIN_DOMAINS = 'example-charity.org';
+process.env.CONTACT_RECEIVER_EMAIL = 'inbox@example-charity.org';
 
 const { default: app } = await import('../api/server.js');
 const { maskAccountNumber } = await import('../utils/security.js');
@@ -25,15 +28,15 @@ test('1. GET /api/health returns operational status payload', async () => {
 test('2. CORS rejects disallowed origins and allows configured origins', async () => {
   const blocked = await request(app)
     .get('/api/health')
-    .set('Origin', 'https://amanahnetwork.evil.com');
+    .set('Origin', 'https://example-charity.evil.com');
   assert.equal(blocked.status, 403);
   assert.equal(blocked.body.error, 'Not allowed by CORS');
 
   const allowed = await request(app)
     .get('/api/health')
-    .set('Origin', 'https://amanahnetwork.org');
+    .set('Origin', 'https://example-charity.org');
   assert.equal(allowed.status, 200);
-  assert.equal(allowed.headers['access-control-allow-origin'], 'https://amanahnetwork.org');
+  assert.equal(allowed.headers['access-control-allow-origin'], 'https://example-charity.org');
 });
 
 test('2b. CSP header omits unsafe-inline from script-src', async () => {
@@ -58,6 +61,9 @@ test('3. Unauthenticated access to admin and transfer endpoints is rejected with
 
   const aidReqList = await request(app).get('/api/admin/disbursements/requests');
   assert.equal(aidReqList.status, 401);
+
+  const exportRes = await request(app).get('/api/admin/export');
+  assert.equal(exportRes.status, 401);
 });
 
 test('3c. POST /api/disbursements/request validates inputs cleanly', async () => {
@@ -167,20 +173,25 @@ test('7. Strengthened maskAccountNumber hides leading digits', () => {
   assert.equal(maskAccountNumber('1234'), '****');
 });
 
-test('8. Static ADMIN_KEY is rejected in production even when ALLOW_STATIC_ADMIN_KEY=true', async () => {
+test('8. Static admin key headers are completely removed and rejected with 401', async () => {
   const prevEnv = process.env.NODE_ENV;
   const prevAllow = process.env.ALLOW_STATIC_ADMIN_KEY;
   const prevKey = process.env.ADMIN_KEY;
 
   process.env.NODE_ENV = 'production';
   process.env.ALLOW_STATIC_ADMIN_KEY = 'true';
-  process.env.ADMIN_KEY = 'test-static-key-should-never-work-in-prod';
+  process.env.ADMIN_KEY = 'test-static-key-should-never-work';
 
   try {
     const headerRes = await request(app)
       .get('/api/admin/check-access')
       .set('x-governance-key', process.env.ADMIN_KEY);
-    assert.equal(headerRes.status, 403);
+    assert.equal(headerRes.status, 401);
+
+    const vaultRes = await request(app)
+      .post('/api/admin/verify-vault')
+      .send({ key: process.env.ADMIN_KEY });
+    assert.equal(vaultRes.status, 400);
   } finally {
     process.env.NODE_ENV = prevEnv;
     if (prevAllow === undefined) delete process.env.ALLOW_STATIC_ADMIN_KEY;

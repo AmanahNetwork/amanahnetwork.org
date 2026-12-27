@@ -79,9 +79,10 @@ function AppShell() {
     <>
       <SecurityManager />
       <Navbar />
-      <ErrorBoundary>
-        <Suspense fallback={<PageLoader />}>
-          <Routes>
+      <main>
+        <ErrorBoundary>
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
             <Route path="/" element={<Home />} />
 
             {/* Secret Gate Route for Aid Transfer & Agent Flow */}
@@ -132,9 +133,10 @@ function AppShell() {
 
             {/* Custom Formal 404 Page */}
             <Route path="*" element={<NotFound />} />
-          </Routes>
-        </Suspense>
-      </ErrorBoundary>
+            </Routes>
+          </Suspense>
+        </ErrorBoundary>
+      </main>
       <CookieConsent />
     </>
   );

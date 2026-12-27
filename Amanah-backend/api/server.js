@@ -1,17 +1,23 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express from 'express';
 import cors from 'cors';
 import mongoose from 'mongoose';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { getAllowedOrigins, getSecretTransferPath, validateStartupEnv } from '../config/env.js';
+import { getOrgConfig } from '../config/orgConfig.js';
 import { httpsRedirect, nosqlSanitizer } from '../middleware/security.js';
+import { createCsrfProtection, issueCsrfToken } from '../middleware/csrf.js';
+import { apiLimiter } from '../middleware/rateLimiters.js';
 import authRoutes from '../routes/auth.js';
 import paymentRoutes from '../routes/payments.js';
 import contactRoutes from '../routes/contact.js';
 import adminRoutes from '../routes/admin.js';
 import webhookRoutes from '../routes/webhooks.js';
 import disbursementRoutes from '../routes/disbursements.js';
+import jobRoutes from '../routes/jobs.js';
+import privacyRoutes from '../routes/privacy.js';
 import { createTransferRouter } from '../routes/transfers.js';
 import logger from '../utils/logger.js';
 import { captureExceptionSafe, initSentry } from '../utils/sentry.js';
@@ -24,33 +30,29 @@ if (process.env.NODE_ENV !== 'test') {
 const app = express();
 app.set('trust proxy', 1);
 
+// Attach correlation request ID to every request/response for structured tracing
+app.use((req, res, next) => {
+  const incoming = String(req.headers['x-request-id'] || '').trim();
+  const requestId = /^[a-zA-Z0-9._-]{8,64}$/.test(incoming) ? incoming : crypto.randomUUID();
+  req.id = requestId;
+  res.setHeader('X-Request-Id', requestId);
+  next();
+});
+
+const orgConfig = getOrgConfig();
 const allowedOrigins = new Set(getAllowedOrigins());
-const amanahOriginPattern = /^https:\/\/([a-z0-9-]+\.)?amanahnetwork\.(org|in)$/i;
-const previewOriginPattern =
-  process.env.ALLOW_VERCEL_PREVIEWS === 'true'
-    ? /^https:\/\/amanahnetwork-[a-z0-9-]+\.vercel\.app$/i
-    : null;
+const allowedDomainPattern = orgConfig.buildAllowedDomainPattern();
+const previewOriginPattern = orgConfig.buildPreviewOriginPattern();
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (
-        !origin ||
-        allowedOrigins.has(origin) ||
-        amanahOriginPattern.test(origin) ||
-        (previewOriginPattern && previewOriginPattern.test(origin))
-      ) {
-        return callback(null, true);
-      }
-      const err = new Error('Not allowed by CORS');
-      err.status = 403;
-      return callback(err);
-    },
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    credentials: true
-  })
-);
+const isAllowedOrigin = (origin) =>
+  Boolean(
+    origin &&
+      (allowedOrigins.has(origin) ||
+        (allowedDomainPattern && allowedDomainPattern.test(origin)) ||
+        (previewOriginPattern && previewOriginPattern.test(origin)))
+  );
 
+// Move Helmet ahead of CORS so even 403 CORS rejections carry security headers and hide X-Powered-By
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
@@ -79,6 +81,22 @@ app.use(
   })
 );
 
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || isAllowedOrigin(origin)) {
+        return callback(null, true);
+      }
+      const err = new Error('Not allowed by CORS');
+      err.status = 403;
+      return callback(err);
+    },
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    exposedHeaders: ['X-CSRF-Token'],
+    credentials: true
+  })
+);
+
 app.use((req, res, next) => {
   res.setHeader(
     'Permissions-Policy',
@@ -89,6 +107,13 @@ app.use((req, res, next) => {
 
 app.use(httpsRedirect);
 app.use(cookieParser());
+app.use(createCsrfProtection({ isAllowedOrigin }));
+
+// Issue a double-submit CSRF cookie + header/body token for browser clients
+app.get('/api/csrf-token', apiLimiter, (req, res) => {
+  const csrfToken = issueCsrfToken(req, res);
+  return res.status(200).json({ csrfToken });
+});
 app.use(webhookRoutes);
 app.use(express.json({ limit: '10kb' }));
 app.use(nosqlSanitizer);
@@ -100,6 +125,8 @@ app.use(paymentRoutes);
 app.use(contactRoutes);
 app.use(adminRoutes);
 app.use(disbursementRoutes);
+app.use(jobRoutes);
+app.use(privacyRoutes);
 app.use(createTransferRouter(secretTransferPath));
 
 app.get('/api/health', (req, res) => {
@@ -110,17 +137,35 @@ app.get('/api/health', (req, res) => {
     database: statusMap[dbState] || 'unknown',
     uptime: Math.floor(process.uptime()),
     timestamp: new Date().toISOString(),
-    environment: process.env.NODE_ENV || 'development'
+    environment: process.env.NODE_ENV || 'development',
+    requestId: req.id
+  });
+});
+
+app.get('/api/ready', async (req, res) => {
+  const dbReady = mongoose.connection.readyState === 1;
+  const redisConfigured = Boolean(
+    (process.env.UPSTASH_REDIS_REST_URL || '').trim() &&
+      (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
+  );
+  const ok = dbReady;
+  return res.status(ok ? 200 : 503).json({
+    ready: ok,
+    checks: {
+      database: dbReady ? 'ok' : 'not_connected',
+      redis: redisConfigured ? 'configured' : 'not_configured'
+    },
+    requestId: req.id
   });
 });
 
 app.get('/', (req, res) => {
-  res.send('Amanah Network API is running. Use /api/ for endpoints.');
+  res.send(`${orgConfig.name} API is running. Use /api/ for endpoints.`);
 });
 
 app.use((err, req, res, next) => {
   const status = err.status || 500;
-  logger.error({ err: err.message, status, path: req.path }, 'Global API error');
+  logger.error({ requestId: req.id, err: err.message, status, path: req.path }, 'Global API error');
   if (status >= 500) {
     captureExceptionSafe(err, { path: req.path, status });
   }

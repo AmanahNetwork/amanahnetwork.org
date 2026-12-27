@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import orgConfig from '../../config/orgConfig';
 
 const REDIRECT_SECONDS = 5;
 
@@ -44,7 +45,7 @@ export default function PaymentSuccess() {
         </h2>
 
         <p className="text-sm md:text-base text-gray-600 mb-6">
-          Thank you{receipt.donorName ? `, ${receipt.donorName}` : ''}. Your contribution has been verified and recorded on the Amanah Network ledger.
+          Thank you{receipt.donorName ? `, ${receipt.donorName}` : ''}. Your contribution has been verified and recorded on the {orgConfig.name} ledger.
         </p>
 
         {(receipt.amount || receipt.paymentId || receipt.orderId) && (
@@ -52,7 +53,7 @@ export default function PaymentSuccess() {
             {receipt.amount && (
               <div className="flex justify-between">
                 <span className="text-gray-500 uppercase">Amount</span>
-                <span className="font-bold text-[#284D3D]">INR {receipt.amount}</span>
+                <span className="font-bold text-[#284D3D]">{orgConfig.currency} {receipt.amount}</span>
               </div>
             )}
             {receipt.paymentId && (

@@ -1,4 +1,5 @@
 import { getAllowedOrigins } from '../config/env.js';
+import { getOrgConfig } from '../config/orgConfig.js';
 import { sanitizeNoSqlInPlace } from '../utils/security.js';
 import logger from '../utils/logger.js';
 
@@ -42,13 +43,11 @@ export const httpsRedirect = (req, res, next) => {
         })
         .filter(Boolean)
     );
+    const allowedDomainPattern = getOrgConfig().buildAllowedDomainPattern();
     const isAllowedHost =
       allowedHosts.has(rawHost) ||
       rawHost.endsWith('.vercel.app') ||
-      rawHost === 'amanahnetwork.org' ||
-      rawHost.endsWith('.amanahnetwork.org') ||
-      rawHost === 'amanahnetwork.in' ||
-      rawHost.endsWith('.amanahnetwork.in');
+      Boolean(allowedDomainPattern && allowedDomainPattern.test(`https://${rawHost}`));
 
     if (!isAllowedHost) {
       return res.status(400).json({ error: 'Invalid Host header.' });

@@ -1,17 +1,9 @@
 import jwt from 'jsonwebtoken';
-import crypto from 'crypto';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import { connectDB } from '../config/db.js';
 import { getSystemAdminId } from '../config/env.js';
+import { getOrgConfig } from '../config/orgConfig.js';
 import logger from '../utils/logger.js';
-
-const safeCompare = (a, b) => {
-  if (typeof a !== 'string' || typeof b !== 'string') return false;
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-};
 
 const extractClientIp = (req) => {
   // Rely on Express req.ip (respects app.set('trust proxy', 1)) to prevent X-Forwarded-For spoofing
@@ -48,43 +40,6 @@ export const enforceAdminIpAllowlist = (req, res, next) => {
 export const adminAuth = async (req, res, next) => {
   const jwtSecret = process.env.JWT_SECRET;
   const systemAdminId = getSystemAdminId();
-
-  // Optional static governance key path (keep disabled/deprecated in favor of DB admin + step-up MFA)
-  const useSecretKey = (
-    req.headers['x-governance-key'] ||
-    req.headers['x-admin-key'] ||
-    ''
-  ).trim();
-  const adminKey = (process.env.ADMIN_KEY || '').trim();
-
-  if (adminKey && useSecretKey && safeCompare(useSecretKey, adminKey)) {
-    if (process.env.NODE_ENV === 'production') {
-      return res.status(403).json({ error: 'Static governance key authentication is disabled.' });
-    }
-    const allowlist = (process.env.ADMIN_ALLOWED_IPS || '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (allowlist.length && !allowlist.includes(extractClientIp(req))) {
-      return res.status(403).json({ error: 'Admin access blocked from this IP.' });
-    }
-
-    const nowSec = Math.floor(Date.now() / 1000);
-    req.user = {
-      _id: systemAdminId,
-      role: 'ADMIN',
-      email: (process.env.GOVERNANCE_EMAIL || 'governance@amanahnetwork.org').trim(),
-      vaultUnlocked: true
-    };
-    req.authClaims = {
-      sub: String(systemAdminId),
-      role: 'ADMIN',
-      vaultUnlocked: true,
-      authMethod: 'static_key',
-      stepUpExp: nowSec + 600
-    };
-    return next();
-  }
 
   let token = req.cookies?.token;
   if (!token && req.headers.authorization?.startsWith('Bearer ')) {
@@ -145,7 +100,7 @@ export const adminAuth = async (req, res, next) => {
         : {
           _id: systemAdminId,
           role: 'ADMIN',
-          email: (process.env.GOVERNANCE_EMAIL || 'governance@amanahnetwork.org').trim(),
+          email: (process.env.GOVERNANCE_EMAIL || getOrgConfig().governanceEmail || 'governance@example.invalid').trim(),
           vaultUnlocked: true
         };
       req.authClaims = {

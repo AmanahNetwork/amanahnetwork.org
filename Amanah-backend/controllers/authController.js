@@ -5,6 +5,8 @@ import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import OtpVerification from '../models/OtpVerification.js';
 import { connectDB } from '../config/db.js';
 import { getSecureCookieOptions } from '../config/env.js';
+import { getOrgConfig } from '../config/orgConfig.js';
+import { clearCsrfToken, issueCsrfToken } from '../middleware/csrf.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import {
   escapeHtml,
@@ -109,6 +111,7 @@ export async function login(req, res) {
             { expiresIn: '1h' }
           );
           res.cookie('token', token, getSecureCookieOptions(3600000));
+          const csrfToken = issueCsrfToken(req, res, { rotate: true });
 
           await recordAudit({
             req,
@@ -121,6 +124,7 @@ export async function login(req, res) {
 
           return res.status(200).json({
             message: 'Login Successful',
+            csrfToken,
             user: { id: agent._id, name: agent.name, email: agent.email, role: 'AGENT' }
           });
         }
@@ -186,6 +190,7 @@ export async function logout(req, res) {
 
   res.clearCookie('token', clearOptions);
   res.clearCookie('stepUpToken', clearOptions);
+  clearCsrfToken(res);
   return res.status(200).json({ message: 'Logged out successfully' });
 }
 
@@ -227,28 +232,30 @@ export async function sendOtp(req, res) {
     return res.status(500).json({ error: 'Failed to generate OTP. Please try again.' });
   }
 
+  const org = getOrgConfig();
+  const safeOrgName = escapeHtml(org.name);
   const otpHtml = renderOfficialEmailHtml({
-    title: 'Verification OTP Code - Amanah Network',
+    title: `Verification OTP Code - ${org.name}`,
     preheader: `Your verification code is ${otp}. Valid for 10 minutes.`,
     contentHtml: `
       <div style="text-align: center; padding: 10px 0;">
-        <h2 style="color: #284D3D; margin-top: 0; font-size: 20px;">Email Verification Code</h2>
+        <h2 style="color: ${escapeHtml(org.primaryColor)}; margin-top: 0; font-size: 20px;">Email Verification Code</h2>
         <p style="font-size: 14px; color: #475569; margin: 0 0 24px;">Please use the following 6-digit One-Time Password (OTP) to complete your verification:</p>
-        <div style="display: inline-block; background-color: #f8fafc; border: 2px dashed #C5A059; border-radius: 8px; padding: 16px 32px; margin: 0 auto 20px;">
-          <span style="font-size: 34px; font-weight: 800; letter-spacing: 8px; color: #284D3D; font-family: monospace;">${otp}</span>
+        <div style="display: inline-block; background-color: #f8fafc; border: 2px dashed ${escapeHtml(org.accentColor)}; border-radius: 8px; padding: 16px 32px; margin: 0 auto 20px;">
+          <span style="font-size: 34px; font-weight: 800; letter-spacing: 8px; color: ${escapeHtml(org.primaryColor)}; font-family: monospace;">${otp}</span>
         </div>
         <p style="font-size: 12px; color: #94a3b8; margin: 15px 0 0;">
           This code will expire in <strong>10 minutes</strong>. If you did not initiate this request, you can safely ignore this email.
         </p>
       </div>
     `,
-    footerNote: 'Never share this code with anyone. Amanah Network will never ask for your OTP.'
+    footerNote: `Never share this code with anyone. ${safeOrgName} will never ask for your OTP.`
   });
 
   const mailResult = await sendMailHelper({
     to: cleanEmail,
-    subject: 'Your Amanah Verification OTP Code',
-    text: `Your verification OTP code for Amanah Network is: ${otp}`,
+    subject: `Your ${org.shortName} Verification OTP Code`,
+    text: `Your verification OTP code for ${org.name} is: ${otp}`,
     html: otpHtml
   });
 
@@ -344,22 +351,23 @@ export async function forgotPassword(req, res) {
 
     const safeName = escapeHtml(agent.name || 'Agent');
 
+    const org = getOrgConfig();
     const html = renderOfficialEmailHtml({
-      title: 'Password Reset Request - Amanah Network',
-      preheader: 'Your Amanah Network password reset token expires in 15 minutes.',
+      title: `Password Reset Request - ${org.name}`,
+      preheader: `Your ${org.name} password reset token expires in 15 minutes.`,
       contentHtml: `
-        <h2 style="color: #284D3D; margin-top: 0; font-size: 20px;">Password Reset Request</h2>
+        <h2 style="color: ${escapeHtml(org.primaryColor)}; margin-top: 0; font-size: 20px;">Password Reset Request</h2>
         <p>Hello ${safeName},</p>
         <p>We received a request to reset the password for <strong>${escapeHtml(cleanEmail)}</strong>.</p>
         <p style="font-size: 13px; color: #475569;">Reset Token (expires in 15 minutes): <code style="word-break: break-all;">${escapeHtml(rawToken)}</code></p>
         <p style="font-size: 12px; color: #64748b;">If you did not request this, ignore this email. Your current password remains unchanged.</p>
       `,
-      footerNote: 'Amanah Network Security'
+      footerNote: `${escapeHtml(org.name)} Security`
     });
 
     await sendMailHelper({
       to: cleanEmail,
-      subject: 'Amanah Network Password Reset Token',
+      subject: `${org.name} Password Reset Token`,
       text: `Your password reset token (expires in 15 minutes): ${rawToken}`,
       html
     });
@@ -436,6 +444,7 @@ export async function resetPassword(req, res) {
     const { maxAge, ...clearOptions } = getSecureCookieOptions(0);
     res.clearCookie('token', clearOptions);
     res.clearCookie('stepUpToken', clearOptions);
+    clearCsrfToken(res);
 
     await recordAudit({
       req,

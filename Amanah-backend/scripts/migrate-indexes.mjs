@@ -12,9 +12,12 @@ import mongoose from 'mongoose';
 import AidRequest from '../models/AidRequest.js';
 import AuditLog from '../models/AuditLog.js';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
+import ConsentRecord from '../models/ConsentRecord.js';
 import Donation from '../models/Donation.js';
 import Ledger from '../models/Ledger.js';
 import OtpVerification from '../models/OtpVerification.js';
+import PrivacyRequest from '../models/PrivacyRequest.js';
+import ReconciliationRun from '../models/ReconciliationRun.js';
 import TransferAid from '../models/TransferAid.js';
 import WebhookEvent from '../models/WebhookEvent.js';
 
@@ -29,7 +32,7 @@ const UNIQUE_CHECKS = [
   { name: 'webhookevents.(eventId,provider)', model: WebhookEvent, groupKey: { eventId: '$eventId', provider: '$provider' } }
 ];
 
-const MODELS = [AuthorizedAgent, Donation, Ledger, OtpVerification, TransferAid, AidRequest, AuditLog, WebhookEvent];
+const MODELS = [AuthorizedAgent, ConsentRecord, Donation, Ledger, OtpVerification, PrivacyRequest, ReconciliationRun, TransferAid, AidRequest, AuditLog, WebhookEvent];
 
 const run = async () => {
   const mongoUri = (process.env.MONGO_URI || '').trim();

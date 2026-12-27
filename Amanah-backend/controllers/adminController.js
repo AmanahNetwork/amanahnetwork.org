@@ -1,17 +1,22 @@
 import jwt from 'jsonwebtoken';
 import { validationResult } from 'express-validator';
+import AidRequest from '../models/AidRequest.js';
+import AuditLog from '../models/AuditLog.js';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import OtpVerification from '../models/OtpVerification.js';
 import Ledger from '../models/Ledger.js';
 import Donation from '../models/Donation.js';
+import TransferAid from '../models/TransferAid.js';
 import TreasuryReserve from '../models/TreasuryReserve.js';
 import { connectDB } from '../config/db.js';
-import { getSecureCookieOptions, getSystemAdminId } from '../config/env.js';
+import { getOrgConfig } from '../config/orgConfig.js';
+import { getSecureCookieOptions } from '../config/env.js';
+import { issueCsrfToken } from '../middleware/csrf.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { auditChainHealthCheck } from '../utils/auditChainHealthCheck.js';
 import {
   escapeHtml,
-  safeCompare,
+  maskAccountNumber,
   validateEmailAddress
 } from '../utils/security.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
@@ -221,82 +226,50 @@ export async function approveAgent(req, res) {
 }
 
 export async function verifyVault(req, res) {
-  const { key, totpCode, email } = req.body || {};
+  const { totpCode, email } = req.body || {};
   const normalizedTotp = typeof totpCode === 'string' ? totpCode.replace(/\s+/g, '') : '';
+
+  if (!normalizedTotp) {
+    return res.status(400).json({ error: 'A valid 6-digit TOTP authenticator code is required.' });
+  }
 
   try {
     await connectDB();
 
-    if (normalizedTotp) {
-      const verified = await verifyAdminStepUp({
-        adminId: req.user?._id || req.admin?.id,
-        email: email || req.user?.email,
-        totpCode: normalizedTotp
-      });
+    const verified = await verifyAdminStepUp({
+      adminId: req.user?._id || req.admin?.id,
+      email: email || req.user?.email,
+      totpCode: normalizedTotp
+    });
 
-      if (!verified?.ok || !verified?.adminId) {
-        await recordAudit({
-          req,
-          action: 'VAULT_UNLOCKED',
-          status: 'FAILED',
-          details: { reason: verified?.reason || 'Step-up failed' }
-        });
-        return res.status(401).json({ error: 'Invalid or expired TOTP code.' });
-      }
-
-      const method = verified.method || 'totp';
-      const agentRecord = await AuthorizedAgent.findById(verified.adminId)
-        .select('tokenVersion')
-        .lean();
-      const minted = mintVaultCookies(res, verified.adminId, method, agentRecord?.tokenVersion ?? 0);
-      if (!minted.ok) {
-        return res.status(minted.status).json({ error: minted.error });
-      }
-
+    if (!verified?.ok || !verified?.adminId) {
       await recordAudit({
         req,
         action: 'VAULT_UNLOCKED',
-        actorId: verified.adminId,
-        status: 'SUCCESS',
-        details: { method }
+        status: 'FAILED',
+        details: { reason: verified?.reason || 'Step-up failed' }
       });
-      return res.status(200).json({ unlocked: true, method, stepUpExp: minted.stepUpExp });
+      return res.status(401).json({ error: 'Invalid or expired TOTP code.' });
     }
 
-    if (process.env.NODE_ENV === 'production') {
-      await recordAudit({
-        req,
-        action: 'VAULT_UNLOCKED',
-        status: 'BLOCKED',
-        details: { reason: 'Static key disabled in production' }
-      });
-      return res.status(403).json({
-        error: 'Static vault key unlock is disabled in production. Use TOTP step-up.'
-      });
+    const method = verified.method || 'totp';
+    const agentRecord = await AuthorizedAgent.findById(verified.adminId)
+      .select('tokenVersion')
+      .lean();
+    const minted = mintVaultCookies(res, verified.adminId, method, agentRecord?.tokenVersion ?? 0);
+    if (!minted.ok) {
+      return res.status(minted.status).json({ error: minted.error });
     }
+    const csrfToken = issueCsrfToken(req, res, { rotate: true });
 
-    const adminKey = (process.env.ADMIN_KEY || '').trim();
-    const inputKey = typeof key === 'string' ? key.trim() : '';
-
-    if (adminKey && inputKey && safeCompare(inputKey, adminKey)) {
-      const systemAdminId = getSystemAdminId();
-      const minted = mintVaultCookies(res, systemAdminId, 'static_key');
-      if (!minted.ok) {
-        return res.status(minted.status).json({ error: minted.error });
-      }
-
-      await recordAudit({
-        req,
-        action: 'VAULT_UNLOCKED',
-        actorId: systemAdminId,
-        status: 'SUCCESS',
-        details: { method: 'static_key' }
-      });
-      return res.status(200).json({ unlocked: true, method: 'static_key', stepUpExp: minted.stepUpExp });
-    }
-
-    await recordAudit({ req, action: 'VAULT_UNLOCKED', status: 'FAILED' });
-    return res.status(403).json({ error: 'Invalid Governance Key' });
+    await recordAudit({
+      req,
+      action: 'VAULT_UNLOCKED',
+      actorId: verified.adminId,
+      status: 'SUCCESS',
+      details: { method }
+    });
+    return res.status(200).json({ unlocked: true, method, stepUpExp: minted.stepUpExp, csrfToken });
   } catch (error) {
     logger.error({ err: error?.message || error }, 'Verify vault error');
     return res.status(500).json({ error: 'Failed to verify vault step-up.' });
@@ -310,10 +283,11 @@ export function checkAccess(req, res) {
 export async function getReserve(req, res) {
   try {
     await connectDB();
-    const reserve = await TreasuryReserve.findById('MAIN_INR').lean();
+    const org = getOrgConfig();
+    const reserve = await TreasuryReserve.findById(org.reserveId).lean();
     return res.status(200).json({
-      id: 'MAIN_INR',
-      currency: reserve?.currency || 'INR',
+      id: org.reserveId,
+      currency: reserve?.currency || org.currency,
       balance: reserve?.balance ?? 0,
       updatedAt: reserve?.updatedAt || null
     });
@@ -372,14 +346,16 @@ export async function sendLedgerEmail(req, res) {
     const totalReceived = totalsMap.RECEIVED || 0;
     const totalSpent = totalsMap.SPENT || 0;
 
+    const org = getOrgConfig();
+    const safeSymbol = escapeHtml(org.currencySymbol);
     const rows = ledgerEntries
       .map(
         (e) => `
       <tr>
-        <td style="padding: 8px; border: 1px solid #ddd;">${new Date(e.timestamp).toLocaleString('en-IN')}</td>
+        <td style="padding: 8px; border: 1px solid #ddd;">${new Date(e.timestamp).toLocaleString(org.locale)}</td>
         <td style="padding: 8px; border: 1px solid #ddd; font-weight: bold; color: ${e.actionType === 'RECEIVED' ? '#2e7d32' : '#c62828'};">${escapeHtml(String(e.actionType))}</td>
         <td style="padding: 8px; border: 1px solid #ddd;">${escapeHtml(e.target)}</td>
-        <td style="padding: 8px; border: 1px solid #ddd;">₹${Number(e.amount).toLocaleString('en-IN')}</td>
+        <td style="padding: 8px; border: 1px solid #ddd;">${safeSymbol}${org.formatAmount(e.amount)}</td>
         <td style="padding: 8px; border: 1px solid #ddd; font-family: monospace; font-size: 11px;">${escapeHtml(e.transactionId)}</td>
       </tr>
     `
@@ -387,25 +363,25 @@ export async function sendLedgerEmail(req, res) {
       .join('');
 
     const reportHtml = renderOfficialEmailHtml({
-      title: `Amanah Audit Ledger Report (${new Date().toLocaleDateString('en-IN')})`,
-      preheader: `Official Amanah Network cryptographic audit report. Total entries: ${ledgerEntries.length}.`,
+      title: `${org.shortName} Audit Ledger Report (${new Date().toLocaleDateString(org.locale)})`,
+      preheader: `Official ${org.name} audit report. Total entries: ${ledgerEntries.length}.`,
       contentHtml: `
-        <h2 style="color: #284D3D; margin-top: 0; font-size: 20px;">Cryptographic Audit Ledger Report</h2>
-        <p style="margin: 4px 0 16px; color: #64748b; font-size: 13px;">Generated on ${new Date().toLocaleString('en-IN')} &bull; Total entries: <strong>${ledgerEntries.length}</strong></p>
+        <h2 style="color: ${escapeHtml(org.primaryColor)}; margin-top: 0; font-size: 20px;">Audit Ledger Report</h2>
+        <p style="margin: 4px 0 16px; color: #64748b; font-size: 13px;">Generated on ${new Date().toLocaleString(org.locale)} &bull; Total entries: <strong>${ledgerEntries.length}</strong></p>
 
         <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 15px;">
           <tr>
             <td style="padding: 10px; text-align: center;">
               <div style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700;">Total Received</div>
-              <div style="font-size: 20px; font-weight: 800; color: #166534; margin-top: 4px;">₹${totalReceived.toLocaleString('en-IN')}</div>
+              <div style="font-size: 20px; font-weight: 800; color: #166534; margin-top: 4px;">${safeSymbol}${org.formatAmount(totalReceived)}</div>
             </td>
             <td style="padding: 10px; text-align: center; border-left: 1px solid #e2e8f0;">
               <div style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700;">Total Disbursed</div>
-              <div style="font-size: 20px; font-weight: 800; color: #991b1b; margin-top: 4px;">₹${totalSpent.toLocaleString('en-IN')}</div>
+              <div style="font-size: 20px; font-weight: 800; color: #991b1b; margin-top: 4px;">${safeSymbol}${org.formatAmount(totalSpent)}</div>
             </td>
             <td style="padding: 10px; text-align: center; border-left: 1px solid #e2e8f0;">
               <div style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700;">Current Reserve</div>
-              <div style="font-size: 20px; font-weight: 800; color: #1e40af; margin-top: 4px;">₹${(totalReceived - totalSpent).toLocaleString('en-IN')}</div>
+              <div style="font-size: 20px; font-weight: 800; color: #1e40af; margin-top: 4px;">${safeSymbol}${org.formatAmount(totalReceived - totalSpent)}</div>
             </td>
           </tr>
         </table>
@@ -413,7 +389,7 @@ export async function sendLedgerEmail(req, res) {
         <div style="overflow-x: auto; margin-top: 20px;">
           <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
             <thead>
-              <tr style="background-color: #284D3D; color: #ffffff; text-align: left;">
+              <tr style="background-color: ${escapeHtml(org.primaryColor)}; color: #ffffff; text-align: left;">
                 <th style="padding: 10px; border: 1px solid #e2e8f0;">Date</th>
                 <th style="padding: 10px; border: 1px solid #e2e8f0;">Action</th>
                 <th style="padding: 10px; border: 1px solid #e2e8f0;">Target</th>
@@ -427,15 +403,15 @@ export async function sendLedgerEmail(req, res) {
           </table>
         </div>
       `,
-      footerNote: 'Amanah Governance System &bull; Cryptographically Verified Ledger'
+      footerNote: `${escapeHtml(org.shortName)} Governance System &bull; Verified Ledger`
     });
 
     const mailRes = await sendMailHelper({
       to: emailCheck.email,
-      subject: `Amanah Audit Ledger Report (${new Date().toLocaleDateString('en-IN')})`,
-      fromName: 'Amanah Governance',
+      subject: `${org.shortName} Audit Ledger Report (${new Date().toLocaleDateString(org.locale)})`,
+      fromName: `${org.shortName} Governance`,
       html: reportHtml,
-      text: `Amanah Audit Ledger Report generated on ${new Date().toLocaleDateString('en-IN')}.\nTotal records: ${ledgerEntries.length}\nTotal Received: INR ${totalReceived}\nTotal Disbursed: INR ${totalSpent}\nCurrent Reserve: INR ${totalReceived - totalSpent}.`
+      text: `${org.shortName} Audit Ledger Report generated on ${new Date().toLocaleDateString(org.locale)}.\nTotal records: ${ledgerEntries.length}\nTotal Received: ${org.currency} ${totalReceived}\nTotal Disbursed: ${org.currency} ${totalSpent}\nCurrent Reserve: ${org.currency} ${totalReceived - totalSpent}.`
     });
 
     if (!mailRes.success) {
@@ -512,5 +488,65 @@ export async function getAuditChainHealth(req, res) {
       ok: false,
       error: 'Failed to verify audit chain integrity.'
     });
+  }
+}
+
+export async function exportCustomerData(req, res) {
+  try {
+    await connectDB();
+    const org = getOrgConfig();
+    const MAX_EXPORT_ROWS = 5000;
+
+    const [donations, ledger, transfers, aidRequests, reserve, auditLogs, agents] = await Promise.all([
+      Donation.find().sort({ createdAt: -1 }).limit(MAX_EXPORT_ROWS).select('-__v').lean(),
+      Ledger.find().sort({ timestamp: -1 }).limit(MAX_EXPORT_ROWS).select('-__v').lean(),
+      TransferAid.find().sort({ date: -1 }).limit(MAX_EXPORT_ROWS).select('-__v').lean(),
+      AidRequest.find().sort({ createdAt: -1 }).limit(MAX_EXPORT_ROWS).select('-__v').lean(),
+      TreasuryReserve.find().select('-__v').lean(),
+      AuditLog.find().sort({ seq: -1 }).limit(MAX_EXPORT_ROWS).select('-__v').lean(),
+      AuthorizedAgent.find()
+        .limit(MAX_EXPORT_ROWS)
+        .select('-password -totpSecretEncrypted -lastUsedTotpStep -webauthnChallenge -__v')
+        .lean()
+    ]);
+
+    const safeTransfers = transfers.map((t) => ({
+      ...t,
+      accountNumber: maskAccountNumber(t.accountNumber)
+    }));
+
+    await recordAudit({
+      req,
+      action: 'DATA_EXPORT',
+      actorId: req.user?._id,
+      actorEmail: req.user?.email,
+      status: 'SUCCESS',
+      details: {
+        donations: donations.length,
+        ledger: ledger.length,
+        transfers: safeTransfers.length,
+        aidRequests: aidRequests.length
+      }
+    });
+
+    res.setHeader('Content-Disposition', `attachment; filename="export-${new Date().toISOString().slice(0, 10)}.json"`);
+    return res.status(200).json({
+      exportedAt: new Date().toISOString(),
+      organization: org.name,
+      currency: org.currency,
+      cappedAtPerCollection: MAX_EXPORT_ROWS,
+      data: {
+        donations,
+        ledger,
+        transfers: safeTransfers,
+        aidRequests,
+        treasuryReserve: reserve,
+        auditLogs,
+        authorizedAgents: agents
+      }
+    });
+  } catch (error) {
+    logger.error({ err: error?.message || error }, 'Customer data export failed');
+    return res.status(500).json({ error: 'Failed to export organization data.' });
   }
 }

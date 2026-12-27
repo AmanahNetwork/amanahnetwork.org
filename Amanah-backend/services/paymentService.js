@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import Razorpay from 'razorpay';
+import { getOrgConfig } from '../config/orgConfig.js';
 import { safeCompare } from '../utils/security.js';
 
 export const getRazorpayClient = () => {
@@ -42,7 +43,8 @@ export const reconcilePaymentWithGateway = async ({ orderId, paymentId, expected
   if (payment.order_id !== orderId || order.id !== orderId) {
     return { valid: false, reason: 'Payment order mismatch.' };
   }
-  if (payment.currency !== 'INR' || order.currency !== 'INR') {
+  const supportedCurrency = getOrgConfig().currency;
+  if (payment.currency !== supportedCurrency || order.currency !== supportedCurrency) {
     return { valid: false, reason: 'Unsupported payment currency.' };
   }
 

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import logo from '../amanahlogo.webp'; 
+import orgConfig from '../config/orgConfig';
+import logo from '../amanahlogo.webp';
 
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
@@ -31,10 +32,10 @@ export default function Navbar() {
         
         {/* LEFT: Logo & Name */}
         <Link to="/" className="flex items-center gap-3 h-full shrink-0">
-          <img src={logo} alt="Amanah Network" className="h-16 w-auto py-2 object-contain" />
+          <img src={logo} alt={orgConfig.name} className="h-16 w-auto py-2 object-contain" />
           <div className="flex flex-col justify-center">
-            <span className="text-xl font-black uppercase leading-none text-[#284D3D]">Amanah</span>   
-            <span className="text-[#C5A059] text-[10px] font-bold uppercase tracking-[0.2em]">Network</span>      
+            <span className="text-xl font-black uppercase leading-none text-[#284D3D]">{orgConfig.firstWord}</span>
+            <span className="text-[#C5A059] text-[10px] font-bold uppercase tracking-[0.2em]">{orgConfig.secondWord}</span>
           </div>
         </Link>
 

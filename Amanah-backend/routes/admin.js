@@ -11,6 +11,7 @@ import {
   approveAgent,
   checkAccess,
   enrollAgent,
+  exportCustomerData,
   getAnalytics,
   getAuditChainHealth,
   getDonations,
@@ -83,10 +84,11 @@ router.post(
   verifyVault
 );
 
-router.get('/api/admin/check-access', enforceAdminIpAllowlist, adminAuth, checkAccess);
+router.get('/api/admin/check-access', apiLimiter, enforceAdminIpAllowlist, adminAuth, checkAccess);
 
 router.get(
   '/api/admin/reserve',
+  apiLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   requireRole('ADMIN'),
@@ -96,6 +98,7 @@ router.get(
 
 router.get(
   '/api/admin/ledger',
+  apiLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   requireRole('ADMIN'),
@@ -115,6 +118,7 @@ router.post(
 
 router.get(
   '/api/donations',
+  apiLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   requireRole('ADMIN'),
@@ -124,6 +128,7 @@ router.get(
 
 router.get(
   '/api/admin/analytics',
+  apiLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   requireRole('ADMIN'),
@@ -132,11 +137,22 @@ router.get(
 
 router.get(
   '/api/admin/audit-chain/health',
+  apiLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   requireRole('ADMIN'),
   requireVaultStepUp,
   getAuditChainHealth
+);
+
+router.get(
+  '/api/admin/export',
+  apiLimiter,
+  enforceAdminIpAllowlist,
+  adminAuth,
+  requireRole('ADMIN'),
+  requireVaultStepUp,
+  exportCustomerData
 );
 
 export default router;

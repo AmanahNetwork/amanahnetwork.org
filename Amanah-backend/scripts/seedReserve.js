@@ -1,22 +1,26 @@
 import 'dotenv/config';
 import mongoose from 'mongoose';
 import { connectDB } from '../config/db.js';
+import { getOrgConfig } from '../config/orgConfig.js';
 import TreasuryReserve from '../models/TreasuryReserve.js';
 
-const initialBalance = Number(process.env.INITIAL_TREASURY_BALANCE_INR || 0);
+const org = getOrgConfig();
+const initialBalance = Number(
+  process.env.INITIAL_TREASURY_BALANCE || process.env.INITIAL_TREASURY_BALANCE_INR || 0
+);
 
 await connectDB();
 await TreasuryReserve.updateOne(
-    { _id: 'MAIN_INR' },
-    {
-        $setOnInsert: {
-            currency: 'INR',
-            balance: initialBalance,
-            updatedBy: 'seed_script'
-        }
-    },
-    { upsert: true }
+  { _id: org.reserveId },
+  {
+    $setOnInsert: {
+      currency: org.currency,
+      balance: initialBalance,
+      updatedBy: 'seed_script'
+    }
+  },
+  { upsert: true }
 );
 
-console.log(`TreasuryReserve MAIN_INR ready (initial balance if new: ${initialBalance} INR)`);
+console.log(`TreasuryReserve ${org.reserveId} ready (initial balance if new: ${initialBalance} ${org.currency})`);
 await mongoose.disconnect();

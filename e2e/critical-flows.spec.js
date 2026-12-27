@@ -1,0 +1,44 @@
+import { expect, test } from '@playwright/test';
+
+/**
+ * Critical end-to-end flows (runs against a local preview or test deployment).
+ * External payment/email calls are mocked or gated so no live funds or real emails are touched.
+ */
+test('1. Public donation page validates OTP before enabling checkout', async ({ page }) => {
+  await page.goto('/donate');
+  await expect(page.getByRole('heading', { name: /Unified/i })).toBeVisible();
+  const submitBtn = page.getByRole('button', { name: /Verify Email via OTP First|Authorize Donation/i });
+  await expect(submitBtn).toBeDisabled();
+});
+
+test('2. Aid request form submits cleanly with mocked backend API', async ({ page }) => {
+  await page.route('**/api/disbursements/request', async (route) => {
+    await route.fulfill({
+      status: 201,
+      contentType: 'application/json',
+      body: JSON.stringify({ message: 'Allocation proposal logged.', requestId: 'req_e2e_1', status: 'PENDING' })
+    });
+  });
+
+  await page.goto('/request-aid');
+  await page.locator('input[type="email"]').fill('school@example.org');
+  await page.locator('input[type="text"]').fill('Books for Grade 5');
+  await page.locator('input[type="number"]').fill('5000');
+  await page.locator('textarea').fill('Textbooks for 40 students.');
+  await page.getByRole('button', { name: /File Allocation Request/i }).click();
+  await expect(page.getByText(/SUCCESS/i)).toBeVisible();
+});
+
+test('3. Direct jumps to /dashboard, /admin-login, and /transferaid redirect to /', async ({ page }) => {
+  for (const path of ['/dashboard', '/admin-login', '/transferaid']) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/$/);
+  }
+});
+
+test('4. Admin Vault screen renders TOTP form on configured secret path', async ({ page }) => {
+  const secretPath = process.env.E2E_VAULT_PATH || '';
+  test.skip(!secretPath, 'Set E2E_VAULT_PATH to run vault unlock screen test.');
+  await page.goto(secretPath);
+  await expect(page.getByPlaceholder('6-Digit TOTP Code')).toBeVisible();
+});

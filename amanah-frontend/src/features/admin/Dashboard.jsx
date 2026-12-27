@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import { logoutAndRedirect } from '../../utils/authLogout';
+import { formatMoney, orgConfig } from '../../config/orgConfig';
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -13,6 +14,14 @@ export default function Dashboard() {
 
   const [filter, setFilter] = useState({ actionType: 'ALL' });
   const [dates, setDates] = useState({ from: '', to: '' });
+  const [liveEnabled, setLiveEnabled] = useState(true);
+
+  const shouldPoll = (query) => {
+    if (!vaultUnlocked || !liveEnabled) return false;
+    const status = query.state.error?.response?.status;
+    if (status === 401 || status === 428) return false;
+    return 5000;
+  };
 
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [vaultForm, setVaultForm] = useState({ email: '', totpCode: '' });
@@ -27,7 +36,9 @@ export default function Dashboard() {
       const res = await api.get('/api/admin/analytics');
       return res.data || { totalDonated: 0, totalSpent: 0, balance: 0 };
     },
-    enabled: vaultUnlocked
+    enabled: vaultUnlocked,
+    refetchInterval: shouldPoll,
+    refetchIntervalInBackground: false
   });
 
   const ledgerQuery = useQuery({
@@ -40,7 +51,9 @@ export default function Dashboard() {
       if (Array.isArray(res.data)) return res.data;
       return [];
     },
-    enabled: vaultUnlocked
+    enabled: vaultUnlocked,
+    refetchInterval: shouldPoll,
+    refetchIntervalInBackground: false
   });
 
   const handleUnlock = async (e) => {
@@ -176,17 +189,26 @@ export default function Dashboard() {
     <div className="p-8 max-w-6xl mx-auto font-mono bg-white min-h-screen">
       <header className="mb-10 border-b-2 border-black pb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-black uppercase text-[#284D3D]">Amanah Governance</h1>
+          <h1 className="text-4xl font-black uppercase text-[#284D3D]">{orgConfig.shortName} Governance</h1>
           <p className="text-sm font-bold uppercase tracking-widest text-gray-500">Secure Workstation | Authorized</p>
         </div>
-        <button
-          type="button"
-          disabled={loggingOut}
-          onClick={handleLogout}
-          className="border-2 border-black bg-black text-white px-5 py-2 text-xs font-bold uppercase tracking-widest hover:bg-red-700 hover:border-red-700 transition-colors disabled:opacity-50"
-        >
-          {loggingOut ? 'Locking...' : 'Lock Vault & Logout'}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setLiveEnabled((prev) => !prev)}
+            className="border-2 border-black px-3 py-2 text-xs font-bold uppercase tracking-widest hover:bg-gray-100 transition-colors"
+          >
+            {liveEnabled ? '● Live (5s)' : '○ Paused'}
+          </button>
+          <button
+            type="button"
+            disabled={loggingOut}
+            onClick={handleLogout}
+            className="border-2 border-black bg-black text-white px-5 py-2 text-xs font-bold uppercase tracking-widest hover:bg-red-700 hover:border-red-700 transition-colors disabled:opacity-50"
+          >
+            {loggingOut ? 'Locking...' : 'Lock Vault & Logout'}
+          </button>
+        </div>
       </header>
 
       {dataError && (
@@ -212,7 +234,7 @@ export default function Dashboard() {
           <div key={kpi.label} className={`${kpi.color} text-white p-6 shadow-lg`}>
             <h3 className="text-xs uppercase tracking-widest opacity-80">{kpi.label}</h3>
             <p className="text-3xl font-black mt-2">
-              {analyticsQuery.isLoading ? '...' : `₹${Number(kpi.val || 0).toLocaleString('en-IN')}`}
+              {analyticsQuery.isLoading ? '...' : formatMoney(kpi.val)}
             </p>
           </div>
         ))}

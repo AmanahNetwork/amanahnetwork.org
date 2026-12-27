@@ -6,6 +6,7 @@ import Ledger from '../models/Ledger.js';
 import TransferAid from '../models/TransferAid.js';
 import TreasuryReserve from '../models/TreasuryReserve.js';
 import { connectDB } from '../config/db.js';
+import { getOrgConfig } from '../config/orgConfig.js';
 import { createLedgerEntry } from '../services/ledgerService.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { safeCompare } from '../utils/security.js';
@@ -91,14 +92,14 @@ router.post(
                                 projectTitle: p.notes?.projectTitle || 'General Donation',
                                 orderId: p.order_id,
                                 paymentId: p.id,
-                                currency: p.currency || 'INR'
+                                currency: p.currency || getOrgConfig().currency
                             },
                             $set: { status: 'CAPTURED', amount: amountInr }
                         },
                         { upsert: true, session }
                     );
                     await TreasuryReserve.findOneAndUpdate(
-                        { _id: 'MAIN_INR' },
+                        { _id: getOrgConfig().reserveId },
                         { $inc: { balance: amountInr } },
                         { upsert: true, session }
                     );
@@ -127,7 +128,7 @@ router.post(
                     );
 
                     const debited = await TreasuryReserve.findOneAndUpdate(
-                        { _id: 'MAIN_INR', balance: { $gte: refundInr } },
+                        { _id: getOrgConfig().reserveId, balance: { $gte: refundInr } },
                         { $inc: { balance: -refundInr } },
                         { returnDocument: 'after', session }
                     );
