@@ -5,6 +5,7 @@ import adminAuth, { requirePermission } from '../middleware/adminAuth.js';
 import TransferAid from '../models/TransferAid.js';
 import TreasuryReserve from '../models/TreasuryReserve.js';
 import { connectDB } from '../config/db.js';
+import { getOrgConfig } from '../config/orgConfig.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { escapeHtml, maskAccountNumber, validateEmailAddress } from '../utils/security.js';
 import { transferIpLimiter, transferUserLimiter } from '../middleware/rateLimiters.js';
@@ -72,6 +73,7 @@ export function createTransferRouter(secretTransferPath) {
 
       try {
         await connectDB();
+        const org = getOrgConfig();
 
         const normalizedOrgName = String(transferData.orgName).trim();
         const normalizedAccount = String(transferData.accountNumber).trim();
@@ -122,7 +124,8 @@ export function createTransferRouter(secretTransferPath) {
           senderEmail:
             req.user?.email ||
             email ||
-            (process.env.GOVERNANCE_EMAIL || 'governance@amanahnetwork.org').trim(),
+            org.governanceEmail ||
+            'governance@example.invalid',
           authorizedAt: new Date()
         };
 
@@ -171,7 +174,7 @@ export function createTransferRouter(secretTransferPath) {
         }
 
         const reserved = await TreasuryReserve.findOneAndUpdate(
-          { _id: 'MAIN_INR', balance: { $gte: normalizedAmount } },
+          { _id: org.reserveId, balance: { $gte: normalizedAmount } },
           { $inc: { balance: -normalizedAmount } },
           { returnDocument: 'after', session }
         );
@@ -223,23 +226,24 @@ export function createTransferRouter(secretTransferPath) {
         if (payload.email) {
           try {
             const safeOrgName = escapeHtml(normalizedOrgName);
-            const safeDisbursedAmount = normalizedAmount.toLocaleString('en-IN');
+            const safeDisbursedAmount = org.formatAmount(normalizedAmount);
+            const safeSymbol = escapeHtml(org.currencySymbol);
 
             const disburseHtml = renderOfficialEmailHtml({
               title: 'Aid Disbursement Confirmation',
-              preheader: `Aid disbursement of ₹${safeDisbursedAmount} processed for ${safeOrgName}.`,
+              preheader: `Aid disbursement of ${org.currencySymbol}${safeDisbursedAmount} processed for ${safeOrgName}.`,
               contentHtml: `
-                <h2 style="color: #284D3D; margin-top: 0; font-size: 20px;">Aid Disbursement Approved &amp; Processed</h2>
+                <h2 style="color: ${escapeHtml(org.primaryColor)}; margin-top: 0; font-size: 20px;">Aid Disbursement Approved &amp; Processed</h2>
                 <p>Hello <strong>${safeOrgName}</strong>,</p>
-                <p>Your approved humanitarian aid disbursement has been successfully processed and transferred to your registered beneficiary account.</p>
-                <div style="background-color: #f8fafc; padding: 20px; border-left: 4px solid #284D3D; border-radius: 6px; margin: 22px 0;">
+                <p>Your approved humanitarian aid disbursement has been recorded by ${escapeHtml(org.name)}.</p>
+                <div style="background-color: #f8fafc; padding: 20px; border-left: 4px solid ${escapeHtml(org.primaryColor)}; border-radius: 6px; margin: 22px 0;">
                   <p style="margin: 0 0 8px;"><strong>Organization / Beneficiary:</strong> ${safeOrgName}</p>
-                  <p style="margin: 0 0 8px;"><strong>Disbursed Amount:</strong> ₹${safeDisbursedAmount}</p>
+                  <p style="margin: 0 0 8px;"><strong>Disbursed Amount:</strong> ${safeSymbol}${safeDisbursedAmount}</p>
                   <p style="margin: 0 0 8px;"><strong>Account Number:</strong> ${maskedAcc}</p>
                   <p style="margin: 0;"><strong>Transaction ID:</strong> <code style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-family: monospace;">${transferDoc._id}</code></p>
                 </div>
                 <p style="font-size: 13px; color: #64748b;">
-                  This transaction has been cryptographically signed and logged onto the immutable Amanah Governance Ledger.
+                  This transaction has been logged onto the ${escapeHtml(org.name)} Governance Ledger.
                 </p>
               `,
               footerNote: `Disbursement Confirmation &bull; Reference ID: ${transferDoc._id}`
@@ -247,10 +251,10 @@ export function createTransferRouter(secretTransferPath) {
 
             await sendMailHelper({
               to: payload.email,
-              subject: 'Donation Disbursement Confirmation - Amanah Network',
-              fromName: 'Amanah Governance',
+              subject: `Aid Disbursement Confirmation - ${org.name}`,
+              fromName: `${org.shortName} Governance`,
               html: disburseHtml,
-              text: `Hello ${normalizedOrgName}, your donation of INR ${normalizedAmount} has been successfully processed and sent to account ${maskedAcc}. Transaction ID: ${transferDoc._id}.`
+              text: `Hello ${normalizedOrgName}, your disbursement of ${org.currency} ${normalizedAmount} has been recorded for account ${maskedAcc}. Transaction ID: ${transferDoc._id}.`
             });
           } catch (mailErr) {
             logger.error({ err: mailErr.message }, 'Disbursement mail warning');
@@ -272,7 +276,7 @@ export function createTransferRouter(secretTransferPath) {
         if (transferDoc && isConfirmedRejection && normalizedAmount > 0) {
           try {
             await TreasuryReserve.findOneAndUpdate(
-              { _id: 'MAIN_INR' },
+              { _id: getOrgConfig().reserveId },
               { $inc: { balance: normalizedAmount } }
             );
             await TransferAid.updateOne(

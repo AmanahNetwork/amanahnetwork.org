@@ -1,5 +1,6 @@
 import express from 'express';
 import { escapeHtml, validateEmailAddress, validatePhoneNumber } from '../utils/security.js';
+import { getOrgConfig } from '../config/orgConfig.js';
 import { botProtection } from '../middleware/security.js';
 import { contactLimiter } from '../middleware/rateLimiters.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
@@ -42,16 +43,22 @@ router.post('/api/contact', contactLimiter, botProtection, async (req, res) => {
   const safeMobile = escapeHtml(cleanMobile);
   const safeMessage = escapeHtml(trimmedMessage);
 
-  const recipient = (process.env.CONTACT_RECEIVER_EMAIL || process.env.EMAIL_USER || 'amanahnetwork.org@gmail.com').trim();
+  const org = getOrgConfig();
+  const recipient = org.contactEmail;
+  if (!recipient) {
+    logger.error('CONTACT_RECEIVER_EMAIL is not configured');
+    return res.status(503).json({ error: 'Contact inbox is not configured.' });
+  }
+  const safeOrgName = escapeHtml(org.name);
   const contactHtml = renderOfficialEmailHtml({
     title: `New Contact Submission: ${safeName}`,
     preheader: `New contact submission from ${safeName} (${safeEmail})`,
     contentHtml: `
-      <h2 style="color: #284D3D; margin-top: 0; font-size: 20px;">New Contact / Association Application</h2>
-      <p>A new inquiry has been submitted through the public Amanah Network portal.</p>
-      <div style="background-color: #f8fafc; padding: 20px; border-left: 4px solid #C5A059; border-radius: 6px; margin: 20px 0;">
+      <h2 style="color: ${escapeHtml(org.primaryColor)}; margin-top: 0; font-size: 20px;">New Contact / Association Application</h2>
+      <p>A new inquiry has been submitted through the public ${safeOrgName} portal.</p>
+      <div style="background-color: #f8fafc; padding: 20px; border-left: 4px solid ${escapeHtml(org.accentColor)}; border-radius: 6px; margin: 20px 0;">
         <p style="margin: 0 0 8px;"><strong>Full Name:</strong> ${safeName}</p>
-        <p style="margin: 0 0 8px;"><strong>Email Address:</strong> <a href="mailto:${safeEmail}" style="color: #284D3D; font-weight: 600;">${safeEmail}</a></p>
+        <p style="margin: 0 0 8px;"><strong>Email Address:</strong> <a href="mailto:${safeEmail}" style="color: ${escapeHtml(org.primaryColor)}; font-weight: 600;">${safeEmail}</a></p>
         <p style="margin: 0;"><strong>Mobile Number:</strong> ${safeMobile}</p>
       </div>
       <p style="margin: 18px 0 8px; font-weight: 700; color: #1e293b;">Why do you want to join / Message:</p>
@@ -65,7 +72,7 @@ router.post('/api/contact', contactLimiter, botProtection, async (req, res) => {
       to: recipient,
       replyTo: emailCheck.email,
       subject: `New Contact Submission: ${safeName}`,
-      fromName: 'Amanah Contact Portal',
+      fromName: `${org.shortName} Contact Portal`,
       html: contactHtml,
       text: `New Contact Submission:\nFull Name: ${trimmedName}\nEmail: ${emailCheck.email}\nMobile: ${cleanMobile}\nMessage:\n${trimmedMessage}`
     });

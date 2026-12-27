@@ -10,6 +10,9 @@ process.env.RESEND_API_KEY = '';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test_jwt_secret_for_integration';
 process.env.RAZORPAY_KEY_ID = 'rzp_test_integration';
 process.env.RAZORPAY_KEY_SECRET = 'rzp_test_secret_integration';
+process.env.ORG_NAME = 'Example Charity';
+process.env.ALLOWED_ORIGIN_DOMAINS = 'example-charity.org';
+process.env.CONTACT_RECEIVER_EMAIL = 'inbox@example-charity.org';
 
 const { default: app } = await import('../api/server.js');
 const { maskAccountNumber } = await import('../utils/security.js');
@@ -25,15 +28,15 @@ test('1. GET /api/health returns operational status payload', async () => {
 test('2. CORS rejects disallowed origins and allows configured origins', async () => {
   const blocked = await request(app)
     .get('/api/health')
-    .set('Origin', 'https://amanahnetwork.evil.com');
+    .set('Origin', 'https://example-charity.evil.com');
   assert.equal(blocked.status, 403);
   assert.equal(blocked.body.error, 'Not allowed by CORS');
 
   const allowed = await request(app)
     .get('/api/health')
-    .set('Origin', 'https://amanahnetwork.org');
+    .set('Origin', 'https://example-charity.org');
   assert.equal(allowed.status, 200);
-  assert.equal(allowed.headers['access-control-allow-origin'], 'https://amanahnetwork.org');
+  assert.equal(allowed.headers['access-control-allow-origin'], 'https://example-charity.org');
 });
 
 test('2b. CSP header omits unsafe-inline from script-src', async () => {

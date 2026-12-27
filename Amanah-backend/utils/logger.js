@@ -36,7 +36,7 @@ export const logger = pino({
     censor: '[REDACTED]'
   },
   base: {
-    service: 'amanah-backend',
+    service: process.env.SERVICE_NAME || 'aid-platform-backend',
     env: process.env.NODE_ENV || 'development'
   }
 });

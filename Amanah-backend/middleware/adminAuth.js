@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import { connectDB } from '../config/db.js';
 import { getSystemAdminId } from '../config/env.js';
+import { getOrgConfig } from '../config/orgConfig.js';
 import logger from '../utils/logger.js';
 
 const safeCompare = (a, b) => {
@@ -73,7 +74,7 @@ export const adminAuth = async (req, res, next) => {
     req.user = {
       _id: systemAdminId,
       role: 'ADMIN',
-      email: (process.env.GOVERNANCE_EMAIL || 'governance@amanahnetwork.org').trim(),
+      email: (process.env.GOVERNANCE_EMAIL || getOrgConfig().governanceEmail || 'governance@example.invalid').trim(),
       vaultUnlocked: true
     };
     req.authClaims = {
@@ -145,7 +146,7 @@ export const adminAuth = async (req, res, next) => {
         : {
           _id: systemAdminId,
           role: 'ADMIN',
-          email: (process.env.GOVERNANCE_EMAIL || 'governance@amanahnetwork.org').trim(),
+          email: (process.env.GOVERNANCE_EMAIL || getOrgConfig().governanceEmail || 'governance@example.invalid').trim(),
           vaultUnlocked: true
         };
       req.authClaims = {

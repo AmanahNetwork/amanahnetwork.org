@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
+import { getOrgConfig } from '../config/orgConfig.js';
 import { encryptTotpSecret } from './mfaService.js';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -29,7 +30,7 @@ export const generateBase32Secret = (byteLength = 20) => {
 export const buildOtpAuthUri = ({
     secretBase32,
     email,
-    issuer = 'Amanah Network Vault'
+    issuer = getOrgConfig().totpIssuer
 }) => {
     const cleanEmail = String(email || '').trim().toLowerCase();
     const label = encodeURIComponent(`${issuer}:${cleanEmail}`);
@@ -46,7 +47,7 @@ export const buildOtpAuthUri = ({
 export const enrollAgentTotp = async ({
     email,
     secretBase32,
-    issuer = 'Amanah Network Vault'
+    issuer = getOrgConfig().totpIssuer
 }) => {
     const normalizedEmail = String(email || '').trim().toLowerCase();
     if (!normalizedEmail) {

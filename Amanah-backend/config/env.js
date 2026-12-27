@@ -1,14 +1,21 @@
-export const getAllowedOrigins = () =>
-  [
-    process.env.CLIENT_URL,
-    'https://amanahnetwork.org',
-    'https://www.amanahnetwork.org',
-    'https://amanahnetwork.in',
-    'https://www.amanahnetwork.in',
-    ...(process.env.NODE_ENV !== 'production'
-      ? ['http://localhost:5173', 'http://localhost:5000', 'http://localhost:3000']
-      : [])
-  ].filter(Boolean);
+import { getOrgConfig } from './orgConfig.js';
+
+export const getAllowedOrigins = () => {
+  const org = getOrgConfig();
+  const domainOrigins = org.allowedDomains.flatMap((d) => [`https://${d}`, `https://www.${d}`]);
+  return [
+    ...new Set(
+      [
+        process.env.CLIENT_URL,
+        process.env.APP_URL,
+        ...domainOrigins,
+        ...(process.env.NODE_ENV !== 'production'
+          ? ['http://localhost:5173', 'http://localhost:5000', 'http://localhost:3000']
+          : [])
+      ].filter(Boolean)
+    )
+  ];
+};
 
 export const getSecretTransferPath = () => {
   const configured = (process.env.SECRET_TRANSFER_PATH || '').trim();

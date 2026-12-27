@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { getAllowedOrigins, getSecretTransferPath, validateStartupEnv } from '../config/env.js';
+import { getOrgConfig } from '../config/orgConfig.js';
 import { httpsRedirect, nosqlSanitizer } from '../middleware/security.js';
 import authRoutes from '../routes/auth.js';
 import paymentRoutes from '../routes/payments.js';
@@ -24,12 +25,10 @@ if (process.env.NODE_ENV !== 'test') {
 const app = express();
 app.set('trust proxy', 1);
 
+const orgConfig = getOrgConfig();
 const allowedOrigins = new Set(getAllowedOrigins());
-const amanahOriginPattern = /^https:\/\/([a-z0-9-]+\.)?amanahnetwork\.(org|in)$/i;
-const previewOriginPattern =
-  process.env.ALLOW_VERCEL_PREVIEWS === 'true'
-    ? /^https:\/\/amanahnetwork-[a-z0-9-]+\.vercel\.app$/i
-    : null;
+const allowedDomainPattern = orgConfig.buildAllowedDomainPattern();
+const previewOriginPattern = orgConfig.buildPreviewOriginPattern();
 
 app.use(
   cors({
@@ -37,7 +36,7 @@ app.use(
       if (
         !origin ||
         allowedOrigins.has(origin) ||
-        amanahOriginPattern.test(origin) ||
+        (allowedDomainPattern && allowedDomainPattern.test(origin)) ||
         (previewOriginPattern && previewOriginPattern.test(origin))
       ) {
         return callback(null, true);
@@ -115,7 +114,7 @@ app.get('/api/health', (req, res) => {
 });
 
 app.get('/', (req, res) => {
-  res.send('Amanah Network API is running. Use /api/ for endpoints.');
+  res.send(`${orgConfig.name} API is running. Use /api/ for endpoints.`);
 });
 
 app.use((err, req, res, next) => {

@@ -6,6 +6,7 @@ import Ledger from '../models/Ledger.js';
 import Donation from '../models/Donation.js';
 import TreasuryReserve from '../models/TreasuryReserve.js';
 import { connectDB } from '../config/db.js';
+import { getOrgConfig } from '../config/orgConfig.js';
 import { getSecureCookieOptions, getSystemAdminId } from '../config/env.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { auditChainHealthCheck } from '../utils/auditChainHealthCheck.js';
@@ -372,14 +373,16 @@ export async function sendLedgerEmail(req, res) {
     const totalReceived = totalsMap.RECEIVED || 0;
     const totalSpent = totalsMap.SPENT || 0;
 
+    const org = getOrgConfig();
+    const safeSymbol = escapeHtml(org.currencySymbol);
     const rows = ledgerEntries
       .map(
         (e) => `
       <tr>
-        <td style="padding: 8px; border: 1px solid #ddd;">${new Date(e.timestamp).toLocaleString('en-IN')}</td>
+        <td style="padding: 8px; border: 1px solid #ddd;">${new Date(e.timestamp).toLocaleString(org.locale)}</td>
         <td style="padding: 8px; border: 1px solid #ddd; font-weight: bold; color: ${e.actionType === 'RECEIVED' ? '#2e7d32' : '#c62828'};">${escapeHtml(String(e.actionType))}</td>
         <td style="padding: 8px; border: 1px solid #ddd;">${escapeHtml(e.target)}</td>
-        <td style="padding: 8px; border: 1px solid #ddd;">₹${Number(e.amount).toLocaleString('en-IN')}</td>
+        <td style="padding: 8px; border: 1px solid #ddd;">${safeSymbol}${org.formatAmount(e.amount)}</td>
         <td style="padding: 8px; border: 1px solid #ddd; font-family: monospace; font-size: 11px;">${escapeHtml(e.transactionId)}</td>
       </tr>
     `
@@ -387,25 +390,25 @@ export async function sendLedgerEmail(req, res) {
       .join('');
 
     const reportHtml = renderOfficialEmailHtml({
-      title: `Amanah Audit Ledger Report (${new Date().toLocaleDateString('en-IN')})`,
-      preheader: `Official Amanah Network cryptographic audit report. Total entries: ${ledgerEntries.length}.`,
+      title: `${org.shortName} Audit Ledger Report (${new Date().toLocaleDateString(org.locale)})`,
+      preheader: `Official ${org.name} audit report. Total entries: ${ledgerEntries.length}.`,
       contentHtml: `
-        <h2 style="color: #284D3D; margin-top: 0; font-size: 20px;">Cryptographic Audit Ledger Report</h2>
-        <p style="margin: 4px 0 16px; color: #64748b; font-size: 13px;">Generated on ${new Date().toLocaleString('en-IN')} &bull; Total entries: <strong>${ledgerEntries.length}</strong></p>
+        <h2 style="color: ${escapeHtml(org.primaryColor)}; margin-top: 0; font-size: 20px;">Audit Ledger Report</h2>
+        <p style="margin: 4px 0 16px; color: #64748b; font-size: 13px;">Generated on ${new Date().toLocaleString(org.locale)} &bull; Total entries: <strong>${ledgerEntries.length}</strong></p>
 
         <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 15px;">
           <tr>
             <td style="padding: 10px; text-align: center;">
               <div style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700;">Total Received</div>
-              <div style="font-size: 20px; font-weight: 800; color: #166534; margin-top: 4px;">₹${totalReceived.toLocaleString('en-IN')}</div>
+              <div style="font-size: 20px; font-weight: 800; color: #166534; margin-top: 4px;">${safeSymbol}${org.formatAmount(totalReceived)}</div>
             </td>
             <td style="padding: 10px; text-align: center; border-left: 1px solid #e2e8f0;">
               <div style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700;">Total Disbursed</div>
-              <div style="font-size: 20px; font-weight: 800; color: #991b1b; margin-top: 4px;">₹${totalSpent.toLocaleString('en-IN')}</div>
+              <div style="font-size: 20px; font-weight: 800; color: #991b1b; margin-top: 4px;">${safeSymbol}${org.formatAmount(totalSpent)}</div>
             </td>
             <td style="padding: 10px; text-align: center; border-left: 1px solid #e2e8f0;">
               <div style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700;">Current Reserve</div>
-              <div style="font-size: 20px; font-weight: 800; color: #1e40af; margin-top: 4px;">₹${(totalReceived - totalSpent).toLocaleString('en-IN')}</div>
+              <div style="font-size: 20px; font-weight: 800; color: #1e40af; margin-top: 4px;">${safeSymbol}${org.formatAmount(totalReceived - totalSpent)}</div>
             </td>
           </tr>
         </table>
@@ -413,7 +416,7 @@ export async function sendLedgerEmail(req, res) {
         <div style="overflow-x: auto; margin-top: 20px;">
           <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
             <thead>
-              <tr style="background-color: #284D3D; color: #ffffff; text-align: left;">
+              <tr style="background-color: ${escapeHtml(org.primaryColor)}; color: #ffffff; text-align: left;">
                 <th style="padding: 10px; border: 1px solid #e2e8f0;">Date</th>
                 <th style="padding: 10px; border: 1px solid #e2e8f0;">Action</th>
                 <th style="padding: 10px; border: 1px solid #e2e8f0;">Target</th>
@@ -427,15 +430,15 @@ export async function sendLedgerEmail(req, res) {
           </table>
         </div>
       `,
-      footerNote: 'Amanah Governance System &bull; Cryptographically Verified Ledger'
+      footerNote: `${escapeHtml(org.shortName)} Governance System &bull; Verified Ledger`
     });
 
     const mailRes = await sendMailHelper({
       to: emailCheck.email,
-      subject: `Amanah Audit Ledger Report (${new Date().toLocaleDateString('en-IN')})`,
-      fromName: 'Amanah Governance',
+      subject: `${org.shortName} Audit Ledger Report (${new Date().toLocaleDateString(org.locale)})`,
+      fromName: `${org.shortName} Governance`,
       html: reportHtml,
-      text: `Amanah Audit Ledger Report generated on ${new Date().toLocaleDateString('en-IN')}.\nTotal records: ${ledgerEntries.length}\nTotal Received: INR ${totalReceived}\nTotal Disbursed: INR ${totalSpent}\nCurrent Reserve: INR ${totalReceived - totalSpent}.`
+      text: `${org.shortName} Audit Ledger Report generated on ${new Date().toLocaleDateString(org.locale)}.\nTotal records: ${ledgerEntries.length}\nTotal Received: ${org.currency} ${totalReceived}\nTotal Disbursed: ${org.currency} ${totalSpent}\nCurrent Reserve: ${org.currency} ${totalReceived - totalSpent}.`
     });
 
     if (!mailRes.success) {

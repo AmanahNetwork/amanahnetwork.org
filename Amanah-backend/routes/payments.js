@@ -4,6 +4,7 @@ import { body, validationResult } from 'express-validator';
 import Donation from '../models/Donation.js';
 import TreasuryReserve from '../models/TreasuryReserve.js';
 import { connectDB } from '../config/db.js';
+import { getOrgConfig } from '../config/orgConfig.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { validateEmailAddress, validatePhoneNumber } from '../utils/security.js';
 import { botProtection } from '../middleware/security.js';
@@ -46,9 +47,10 @@ router.post('/api/payment/create-order', paymentLimiter, botProtection, async (r
     return res.status(400).json({ error: phoneCheck.error });
   }
 
+  const org = getOrgConfig();
   const numericAmount = Number(amount);
   if (!Number.isFinite(numericAmount) || numericAmount < 1 || numericAmount > 10000000) {
-    return res.status(400).json({ error: 'Donation amount must be between ₹1 and ₹1,00,00,000.' });
+    return res.status(400).json({ error: `Donation amount must be between ${org.currencySymbol}1 and ${org.currencySymbol}1,00,00,000.` });
   }
 
   const razorpay = getRazorpayClient();
@@ -63,7 +65,7 @@ router.post('/api/payment/create-order', paymentLimiter, botProtection, async (r
 
     const order = await razorpay.orders.create({
       amount: Math.round(numericAmount * 100),
-      currency: 'INR',
+      currency: org.currency,
       receipt: `receipt_${Date.now()}`,
       notes: {
         donorEmail: emailCheck.email,
@@ -151,7 +153,7 @@ router.post('/api/payment/verify', paymentLimiter, async (req, res) => {
 
       await newDonation.save({ session });
       await TreasuryReserve.findOneAndUpdate(
-        { _id: 'MAIN_INR' },
+        { _id: getOrgConfig().reserveId },
         { $inc: { balance: reconciliation.verifiedAmountInr } },
         { upsert: true, session }
       );
