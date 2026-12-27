@@ -10,13 +10,12 @@ import TransferAid from '../models/TransferAid.js';
 import TreasuryReserve from '../models/TreasuryReserve.js';
 import { connectDB } from '../config/db.js';
 import { getOrgConfig } from '../config/orgConfig.js';
-import { getSecureCookieOptions, getSystemAdminId } from '../config/env.js';
+import { getSecureCookieOptions } from '../config/env.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { auditChainHealthCheck } from '../utils/auditChainHealthCheck.js';
 import {
   escapeHtml,
   maskAccountNumber,
-  safeCompare,
   validateEmailAddress
 } from '../utils/security.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
@@ -226,82 +225,49 @@ export async function approveAgent(req, res) {
 }
 
 export async function verifyVault(req, res) {
-  const { key, totpCode, email } = req.body || {};
+  const { totpCode, email } = req.body || {};
   const normalizedTotp = typeof totpCode === 'string' ? totpCode.replace(/\s+/g, '') : '';
+
+  if (!normalizedTotp) {
+    return res.status(400).json({ error: 'A valid 6-digit TOTP authenticator code is required.' });
+  }
 
   try {
     await connectDB();
 
-    if (normalizedTotp) {
-      const verified = await verifyAdminStepUp({
-        adminId: req.user?._id || req.admin?.id,
-        email: email || req.user?.email,
-        totpCode: normalizedTotp
-      });
+    const verified = await verifyAdminStepUp({
+      adminId: req.user?._id || req.admin?.id,
+      email: email || req.user?.email,
+      totpCode: normalizedTotp
+    });
 
-      if (!verified?.ok || !verified?.adminId) {
-        await recordAudit({
-          req,
-          action: 'VAULT_UNLOCKED',
-          status: 'FAILED',
-          details: { reason: verified?.reason || 'Step-up failed' }
-        });
-        return res.status(401).json({ error: 'Invalid or expired TOTP code.' });
-      }
-
-      const method = verified.method || 'totp';
-      const agentRecord = await AuthorizedAgent.findById(verified.adminId)
-        .select('tokenVersion')
-        .lean();
-      const minted = mintVaultCookies(res, verified.adminId, method, agentRecord?.tokenVersion ?? 0);
-      if (!minted.ok) {
-        return res.status(minted.status).json({ error: minted.error });
-      }
-
+    if (!verified?.ok || !verified?.adminId) {
       await recordAudit({
         req,
         action: 'VAULT_UNLOCKED',
-        actorId: verified.adminId,
-        status: 'SUCCESS',
-        details: { method }
+        status: 'FAILED',
+        details: { reason: verified?.reason || 'Step-up failed' }
       });
-      return res.status(200).json({ unlocked: true, method, stepUpExp: minted.stepUpExp });
+      return res.status(401).json({ error: 'Invalid or expired TOTP code.' });
     }
 
-    if (process.env.NODE_ENV === 'production') {
-      await recordAudit({
-        req,
-        action: 'VAULT_UNLOCKED',
-        status: 'BLOCKED',
-        details: { reason: 'Static key disabled in production' }
-      });
-      return res.status(403).json({
-        error: 'Static vault key unlock is disabled in production. Use TOTP step-up.'
-      });
+    const method = verified.method || 'totp';
+    const agentRecord = await AuthorizedAgent.findById(verified.adminId)
+      .select('tokenVersion')
+      .lean();
+    const minted = mintVaultCookies(res, verified.adminId, method, agentRecord?.tokenVersion ?? 0);
+    if (!minted.ok) {
+      return res.status(minted.status).json({ error: minted.error });
     }
 
-    const adminKey = (process.env.ADMIN_KEY || '').trim();
-    const inputKey = typeof key === 'string' ? key.trim() : '';
-
-    if (adminKey && inputKey && safeCompare(inputKey, adminKey)) {
-      const systemAdminId = getSystemAdminId();
-      const minted = mintVaultCookies(res, systemAdminId, 'static_key');
-      if (!minted.ok) {
-        return res.status(minted.status).json({ error: minted.error });
-      }
-
-      await recordAudit({
-        req,
-        action: 'VAULT_UNLOCKED',
-        actorId: systemAdminId,
-        status: 'SUCCESS',
-        details: { method: 'static_key' }
-      });
-      return res.status(200).json({ unlocked: true, method: 'static_key', stepUpExp: minted.stepUpExp });
-    }
-
-    await recordAudit({ req, action: 'VAULT_UNLOCKED', status: 'FAILED' });
-    return res.status(403).json({ error: 'Invalid Governance Key' });
+    await recordAudit({
+      req,
+      action: 'VAULT_UNLOCKED',
+      actorId: verified.adminId,
+      status: 'SUCCESS',
+      details: { method }
+    });
+    return res.status(200).json({ unlocked: true, method, stepUpExp: minted.stepUpExp });
   } catch (error) {
     logger.error({ err: error?.message || error }, 'Verify vault error');
     return res.status(500).json({ error: 'Failed to verify vault step-up.' });
@@ -315,10 +281,11 @@ export function checkAccess(req, res) {
 export async function getReserve(req, res) {
   try {
     await connectDB();
-    const reserve = await TreasuryReserve.findById('MAIN_INR').lean();
+    const org = getOrgConfig();
+    const reserve = await TreasuryReserve.findById(org.reserveId).lean();
     return res.status(200).json({
-      id: 'MAIN_INR',
-      currency: reserve?.currency || 'INR',
+      id: org.reserveId,
+      currency: reserve?.currency || org.currency,
       balance: reserve?.balance ?? 0,
       updatedAt: reserve?.updatedAt || null
     });
