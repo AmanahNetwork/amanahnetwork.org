@@ -1,0 +1,181 @@
+openapi: 3.1.0
+info:
+  title: White-Label Community Aid & Donations API
+  version: 1.0.0
+  description: Express 5 + MongoDB Atlas serverless API for transparent donations, aid workflows, ledger auditing, and DPDP privacy requests.
+servers:
+  - url: https://{customer-domain}
+    variables:
+      customer-domain:
+        default: example-ngo.org
+paths:
+  /api/health:
+    get:
+      summary: Liveness probe (fast; does not block on DB connect)
+      responses:
+        '200': { description: Operational or degraded status payload with X-Request-Id }
+  /api/ready:
+    get:
+      summary: Readiness probe (checks MongoDB connection state)
+      responses:
+        '200': { description: Ready }
+        '503': { description: Database not connected }
+  /api/auth/send-otp:
+    post:
+      summary: Send 6-digit email OTP (30s cooldown, IP + email rate limited)
+      responses:
+        '200': { description: OTP sent }
+        '400': { description: Invalid or disposable email }
+        '429': { description: Cooldown or rate limit exceeded }
+  /api/auth/verify-otp:
+    post:
+      summary: Verify 6-digit email OTP
+      responses:
+        '200': { description: Verified }
+        '400': { description: Invalid or expired OTP }
+  /api/auth/login:
+    post:
+      summary: AuthorizedAgent login (sets HttpOnly JWT cookie)
+      responses:
+        '200': { description: Authenticated }
+        '401': { description: Invalid credentials }
+        '429': { description: Account locked or rate limited }
+  /api/auth/logout:
+    post:
+      summary: Revoke session tokenVersion and clear cookies
+      responses:
+        '200': { description: Logged out }
+  /api/payment/create-order:
+    post:
+      summary: Create Razorpay order in configured ORG_CURRENCY
+      responses:
+        '200': { description: Razorpay order payload }
+        '503': { description: Gateway unconfigured }
+  /api/payment/verify:
+    post:
+      summary: Verify HMAC signature, reconcile with Razorpay API, record Donation + Reserve + Ledger atomically
+      responses:
+        '200': { description: Verified and recorded (idempotent) }
+        '400': { description: Invalid signature or mismatch }
+        '503': { description: Gateway unconfigured }
+  /api/verify-bank:
+    post:
+      summary: Verify beneficiary bank account (503 until RazorpayX wired)
+      responses:
+        '200': { description: Valid }
+        '503': { description: RazorpayX not configured }
+  /api/webhooks/razorpay:
+    post:
+      summary: Razorpay HMAC-signed webhook (payment.captured, refund.processed)
+      responses:
+        '200': { description: Processed or idempotent duplicate }
+        '401': { description: Invalid HMAC signature }
+  /api/webhooks/payout:
+    post:
+      summary: Payout HMAC-signed webhook (processed, failed, reversed)
+      responses:
+        '200': { description: Reconciled or ignored }
+        '401': { description: Invalid HMAC signature }
+  /api/contact:
+    post:
+      summary: Public contact / volunteer inquiry (HTML-escaped email via Resend)
+      responses:
+        '200': { description: Delivered }
+        '400': { description: Validation failed }
+        '502': { description: Email provider failure }
+  /api/disbursements/request:
+    post:
+      summary: Submit public aid allocation request (creates PENDING record)
+      responses:
+        '201': { description: Created }
+        '400': { description: Validation failed }
+  /api/admin/disbursements/requests:
+    get:
+      summary: Paginated admin list of aid requests (requires ADMIN + TOTP step-up)
+      responses:
+        '200': { description: Paginated list }
+        '401': { description: Unauthenticated }
+        '428': { description: Step-up MFA required }
+  /api/admin/disbursements/requests/{id}/transition:
+    post:
+      summary: Atomic role-checked workflow transition with Idempotency-Key and audit log
+      responses:
+        '200': { description: Transitioned }
+        '403': { description: Forbidden role }
+        '409': { description: Disallowed transition or concurrent change }
+  /api/admin/verify-vault:
+    post:
+      summary: TOTP MFA step-up verification (sets 10m stepUpToken cookie)
+      responses:
+        '200': { description: Vault unlocked }
+        '400': { description: Missing TOTP code }
+        '401': { description: Invalid/replayed TOTP code }
+  /api/admin/check-access:
+    get:
+      summary: Verify current session cookie validity
+      responses:
+        '200': { description: Authorized }
+        '401': { description: Unauthenticated }
+  /api/admin/reserve:
+    get:
+      summary: Read current TreasuryReserve balance (vault step-up required)
+      responses:
+        '200': { description: Reserve balance }
+  /api/admin/ledger:
+    get:
+      summary: Paginated ledger query (vault step-up required)
+      responses:
+        '200': { description: Paginated ledger items }
+  /api/admin/analytics:
+    get:
+      summary: MongoDB aggregation totals (totalDonated, totalSpent, balance)
+      responses:
+        '200': { description: Totals }
+  /api/admin/send-ledger-email:
+    post:
+      summary: Email filtered ledger summary via Resend (rate limited)
+      responses:
+        '200': { description: Sent }
+  /api/admin/audit-chain/health:
+    get:
+      summary: Stream-verify SHA-256 AuditLog hash chain
+      responses:
+        '200': { description: Valid chain }
+        '409': { description: Tampering or sequence discontinuity detected }
+  /api/admin/export:
+    get:
+      summary: Export org data JSON (masked bank accounts, secrets stripped, audited)
+      responses:
+        '200': { description: JSON attachment }
+  /api/privacy/consent:
+    post:
+      summary: Record DPDP cookie/privacy consent decision
+      responses:
+        '201': { description: Recorded }
+  /api/privacy/request:
+    post:
+      summary: Submit DPDP rights request (ACCESS, CORRECTION, ERASURE, WITHDRAW_CONSENT)
+      responses:
+        '201': { description: Logged }
+  /api/admin/privacy/requests:
+    get:
+      summary: List DPDP privacy requests (vault step-up required)
+      responses:
+        '200': { description: Paginated list }
+  /api/admin/privacy/requests/{id}:
+    patch:
+      summary: Update DPDP privacy request status (vault step-up required)
+      responses:
+        '200': { description: Updated }
+  /api/jobs/reconcile:
+    post:
+      summary: Daily Razorpay vs DB reconciliation (Upstash QStash JWT or CRON_JOB_SECRET)
+      responses:
+        '200': { description: Reconciliation report saved }
+        '401': { description: Unauthorized }
+  /api/jobs/sla-escalate:
+    post:
+      summary: Hourly aid-request SLA breach escalation (Upstash QStash JWT or CRON_JOB_SECRET)
+      responses:
+        '200': { description: Checked and escalated }
+        '401': { description: Unauthorized }
