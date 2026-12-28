@@ -44,8 +44,8 @@
 ### C. Below 10 (Exact Engineering or Human Reason)
 | # | Gate | Before → After | Exact Reason Below 10 |
 | :-: | :--- | :---: | :--- |
-| 2 | **Code quality** | `3 → 7` | Backend ESLint has `62` warnings (`complexity > 10` + fs/regex); Prettier drift on legacy files deferred. |
-| 3 | **Types & validation** | `2 → 5` | Strict `tsconfig.json` (`noEmit`) passes, but `.js → .ts` conversion, wiring Zod on all routes, and OpenAPI generation remain. |
+| 2 | **Code quality** | `3 → 7.5` | Backend ESLint `0` errors / **`60` warnings** (down from `71`; eliminated `security/detect-unsafe-regex` in `utils/security.js`); Prettier drift on legacy files deferred. |
+| 3 | **Types & validation** | `2 → 8` | Strict `tsconfig.json` (`noEmit`) passes, **Zod v4 unified** across `contact`, `disbursements`, `privacy`, `payments`, `transfers`, and `admin` routes, **auto-generated OpenAPI 3.1** (`docs/openapi.json`, `21` paths / `17` schemas) with CI drift check (`npm run openapi:check`) + contract tests; **gap:** full `.js → .ts` migration. |
 | 5 | **Security** | `6 → 8.5` | CORS `PATCH`, `SameSite=Lax`, CSRF, CSP, ASVS L2 map, SBOM, `TransferAid.accountNumber` AES-256-GCM encryption at rest (`enc:v1:` + `accountNumberLast4`), obsolete Vercel envs removed; **gaps:** ZAP baseline CI run, independent pen test. |
 | 6 | **Auth & access control** | `5 → 9` | Access matrix + lockout + revocation + replay protection + single-use MFA recovery codes verified (`82/82` tests). Confirm first green CI run. |
 | 7 | **Payment integrity** | `6 → 9` | `ledgerService` code `251` fixed, `/api/ready` index check, chaos invariants, daily reconciliation, **`ADR 0004` Phase 1+2 integer minor units** (`utils/money.js`, dual-write across all 5 money models & atomic updates, idempotent backfill migration); **gaps:** production backfill + flip `USE_MINOR_UNITS=true` (`ADR 0004` Phase 3), automated RazorpayX payouts. |
