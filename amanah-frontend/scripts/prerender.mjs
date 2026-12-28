@@ -28,23 +28,29 @@ const MIME = {
   '.json': 'application/json'
 };
 
+const buildAssetMap = (rootDir) => {
+  const map = new Map();
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else {
+        const relUrl = `/${path.relative(rootDir, fullPath).split(path.sep).join('/')}`;
+        map.set(relUrl, fullPath);
+      }
+    }
+  };
+  walk(rootDir);
+  return map;
+};
+
+const assetMap = buildAssetMap(distDir);
+const indexHtmlPath = assetMap.get('/index.html') || path.join(distDir, 'index.html');
+
 const server = http.createServer((req, res) => {
   const rawPath = (req.url || '/').split('?')[0];
-  let safeRel = 'index.html';
-  if (rawPath !== '/') {
-    try {
-      safeRel = decodeURIComponent(rawPath).replace(/^\/+/, '');
-    } catch {
-      safeRel = 'index.html';
-    }
-  }
-  const resolvedCandidate = path.resolve(distDir, safeRel);
-  const indexHtmlPath = path.join(distDir, 'index.html');
-  const insideDist = resolvedCandidate === distDir || resolvedCandidate.startsWith(`${distDir}${path.sep}`);
-  let filePath = insideDist ? resolvedCandidate : indexHtmlPath;
-  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-    filePath = indexHtmlPath;
-  }
+  const filePath = assetMap.get(rawPath) || indexHtmlPath;
   const ext = path.extname(filePath);
   res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
   fs.createReadStream(filePath).pipe(res);

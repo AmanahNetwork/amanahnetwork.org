@@ -1,8 +1,8 @@
 {
   "ignore": [
     "loadtests/**",
-    "e2e/**",
-    "playwright.config.js"
+    "amanah-frontend/e2e/**",
+    "amanah-frontend/playwright.config.js"
   ],
   "workspaces": {
     ".": {

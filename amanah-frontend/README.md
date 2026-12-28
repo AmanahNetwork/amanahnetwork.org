@@ -17,7 +17,7 @@ npm run dev         # local Vite dev server (http://localhost:5173)
 npm run lint        # ESLint (flat config + eslint-plugin-security)
 npm test            # Vitest unit tests
 npm run build       # production bundle to dist/
-npm run test:e2e    # Playwright specs (../e2e/critical-flows.spec.js)
+npm run test:e2e    # Playwright specs (e2e/critical-flows.spec.js)
 ```
 
 ## Notes
