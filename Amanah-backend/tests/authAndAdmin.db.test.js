@@ -105,6 +105,13 @@ test('1. /api/ready verifies required unique indexes and fails 503 when an index
   await Donation.createIndexes();
   const readyRestored = await request(app).get('/api/ready');
   assert.equal(readyRestored.status, 200);
+
+  // Simulate serverless cold start: disconnect then hit /api/ready directly
+  await mongoose.disconnect();
+  const readyAfterColdStart = await request(app).get('/api/ready');
+  assert.equal(readyAfterColdStart.status, 200);
+  assert.equal(readyAfterColdStart.body.ready, true);
+  assert.equal(readyAfterColdStart.body.checks.database, 'ok');
 });
 
 test('2. Full login -> TOTP vault unlock -> replay blocked -> logout revokes session', async () => {
