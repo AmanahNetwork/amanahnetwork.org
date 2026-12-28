@@ -163,7 +163,7 @@ jobs:
         with:
           node-version-file: '.nvmrc'
       - run: npm --prefix Amanah-backend ci --omit=dev
-      - run: npx --yes @cyclonedx/cyclonedx-npm --output-file sbom-backend.json
+      - run: npx --yes @cyclonedx/cyclonedx-npm --omit dev --output-file sbom-backend.json
         working-directory: Amanah-backend
       - uses: actions/upload-artifact@v4
         with:
