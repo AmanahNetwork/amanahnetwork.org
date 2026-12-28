@@ -1,4 +1,5 @@
 import { Component } from 'react';
+import * as Sentry from '@sentry/react';
 
 export default class ErrorBoundary extends Component {
   constructor(props) {
@@ -12,6 +13,9 @@ export default class ErrorBoundary extends Component {
 
   componentDidCatch(error, info) {
     console.error('UI ErrorBoundary caught:', error?.message || error, info?.componentStack);
+    Sentry.captureException(error, {
+      extra: { componentStack: info?.componentStack || '' }
+    });
   }
 
   handleReload = () => {

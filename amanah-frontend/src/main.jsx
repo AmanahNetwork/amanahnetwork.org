@@ -11,9 +11,16 @@ document.documentElement.style.setProperty('--org-accent', orgConfig.accentColor
 
 const sentryDsn = (import.meta.env.VITE_SENTRY_DSN || '').trim();
 if (sentryDsn) {
+  const environment = (
+    import.meta.env.VITE_SENTRY_ENV ||
+    import.meta.env.MODE ||
+    'production'
+  ).trim();
+  const release = (import.meta.env.VITE_SENTRY_RELEASE || '').trim();
   Sentry.init({
     dsn: sentryDsn,
-    environment: import.meta.env.MODE,
+    environment,
+    ...(release ? { release } : {}),
     sendDefaultPii: false,
     tracesSampleRate: 0.1
   });

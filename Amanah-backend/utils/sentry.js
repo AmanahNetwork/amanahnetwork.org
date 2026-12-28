@@ -2,28 +2,44 @@ import * as Sentry from '@sentry/node';
 
 let initialized = false;
 
-export const initSentry = () => {
-  const dsn = (process.env.SENTRY_DSN || '').trim();
-  if (!dsn || initialized) return false;
+const parseSampleRate = (raw) => {
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 0.1;
+};
 
-  Sentry.init({
+const stripSensitiveRequestData = (event) => {
+  if (event.request?.headers) {
+    delete event.request.headers.authorization;
+    delete event.request.headers.cookie;
+    delete event.request.headers['x-governance-key'];
+    delete event.request.headers['x-admin-key'];
+  }
+  if (event.request?.cookies) {
+    delete event.request.cookies;
+  }
+  return event;
+};
+
+export const buildSentryOptions = (env = process.env) => {
+  const dsn = (env.SENTRY_DSN || '').trim();
+  const environment = (env.SENTRY_ENV || env.VERCEL_ENV || env.NODE_ENV || 'development').trim();
+  const release = (env.SENTRY_RELEASE || env.VERCEL_GIT_COMMIT_SHA || '').trim();
+
+  return {
     dsn,
-    environment: process.env.NODE_ENV || 'development',
+    environment,
+    ...(release ? { release } : {}),
     sendDefaultPii: false,
-    tracesSampleRate: Number(process.env.SENTRY_TRACES_SAMPLE_RATE || 0.1),
-    beforeSend(event) {
-      if (event.request?.headers) {
-        delete event.request.headers.authorization;
-        delete event.request.headers.cookie;
-        delete event.request.headers['x-governance-key'];
-        delete event.request.headers['x-admin-key'];
-      }
-      if (event.request?.cookies) {
-        delete event.request.cookies;
-      }
-      return event;
-    }
-  });
+    tracesSampleRate: parseSampleRate(env.SENTRY_TRACES_SAMPLE_RATE),
+    beforeSend: stripSensitiveRequestData
+  };
+};
+
+export const initSentry = () => {
+  const options = buildSentryOptions(process.env);
+  if (!options.dsn || initialized) return false;
+
+  Sentry.init(options);
 
   initialized = true;
   return true;
