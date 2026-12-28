@@ -17,6 +17,7 @@ import {
   getDonations,
   getLedger,
   getReserve,
+  regenerateRecoveryCodes,
   sendLedgerEmail,
   verifyVault
 } from '../controllers/adminController.js';
@@ -82,6 +83,16 @@ router.post(
   enforceAdminIpAllowlist,
   attachOptionalSessionUser,
   verifyVault
+);
+
+router.post(
+  '/api/admin/mfa/recovery-codes/regenerate',
+  authLimiter,
+  enforceAdminIpAllowlist,
+  adminAuth,
+  requireRole('ADMIN'),
+  requireVaultStepUp,
+  regenerateRecoveryCodes
 );
 
 router.get('/api/admin/check-access', apiLimiter, enforceAdminIpAllowlist, adminAuth, checkAccess);

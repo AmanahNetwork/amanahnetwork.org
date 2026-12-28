@@ -307,3 +307,68 @@ test('5. Admin reserve, ledger, donations, analytics, export, and audit-chain he
   assert.equal(approved.status, 200);
   assert.equal(approved.body.agent.isVerified, true);
 });
+
+test('6. MFA recovery codes rotate, unlock vault once, block replay, and stay hidden from exports', async () => {
+  const email = 'recovery@example.org';
+  const admin = await AuthorizedAgent.create({
+    name: 'Recovery Admin',
+    email,
+    password: 'StrongPassword!123',
+    isVerified: true,
+    permissions: ['TRANSFER']
+  });
+  const token = jwt.sign({ id: admin._id, role: 'ADMIN', vaultUnlocked: true, authMethod: 'totp', tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
+  const stepUp = jwt.sign({ sub: String(admin._id), purpose: 'vault_step_up', authMethod: 'totp' }, JWT_SECRET, { expiresIn: '10m' });
+  const cookies = cookieStr({ token, stepUpToken: stepUp });
+
+  const rotated = await request(app)
+    .post('/api/admin/mfa/recovery-codes/regenerate')
+    .set('Origin', ORIGIN)
+    .set('X-Forwarded-For', '198.51.100.60')
+    .set('Cookie', cookies)
+    .set('X-CSRF-Token', CSRF)
+    .send({});
+  assert.equal(rotated.status, 200);
+  assert.equal(rotated.body.count, 10);
+  const firstCode = rotated.body.recoveryCodes[0];
+  assert.match(firstCode, /^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+  // Stored hashed only; never returned in customer exports
+  const exported = await request(app).get('/api/admin/export').set('Cookie', cookies);
+  assert.equal(exported.status, 200);
+  assert.ok(!JSON.stringify(exported.body).includes('totpRecoveryCodeHashes'));
+  assert.ok(!JSON.stringify(exported.body).includes(firstCode));
+
+  // Wrong recovery code fails
+  const badUse = await request(app)
+    .post('/api/admin/verify-vault')
+    .set('Origin', ORIGIN)
+    .set('X-Forwarded-For', '198.51.100.61')
+    .set('Cookie', `token=${token}; csrf_token=${CSRF}`)
+    .set('X-CSRF-Token', CSRF)
+    .send({ email, recoveryCode: 'ZZZZ-ZZZZ' });
+  assert.equal(badUse.status, 401);
+
+  // Valid recovery code succeeds once and decrements remainingCodes
+  const goodUse = await request(app)
+    .post('/api/admin/verify-vault')
+    .set('Origin', ORIGIN)
+    .set('X-Forwarded-For', '198.51.100.62')
+    .set('Cookie', `token=${token}; csrf_token=${CSRF}`)
+    .set('X-CSRF-Token', CSRF)
+    .send({ email, recoveryCode: firstCode });
+  assert.equal(goodUse.status, 200);
+  assert.equal(goodUse.body.unlocked, true);
+  assert.equal(goodUse.body.method, 'recovery_code');
+  assert.equal(goodUse.body.remainingCodes, 9);
+
+  // Replaying the same single-use code fails
+  const replay = await request(app)
+    .post('/api/admin/verify-vault')
+    .set('Origin', ORIGIN)
+    .set('X-Forwarded-For', '198.51.100.63')
+    .set('Cookie', `token=${token}; csrf_token=${CSRF}`)
+    .set('X-CSRF-Token', CSRF)
+    .send({ email, recoveryCode: firstCode });
+  assert.equal(replay.status, 401);
+});

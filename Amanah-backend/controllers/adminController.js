@@ -14,6 +14,7 @@ import { auditChainHealthCheck } from '../utils/auditChainHealthCheck.js';
 import { validateEmailAddress } from '../utils/security.js';
 import { sendMailHelper } from '../services/mailService.js';
 import { verifyAdminStepUp } from '../services/mfaService.js';
+import { consumeRecoveryCode, issueAgentRecoveryCodes } from '../services/mfaRecoveryService.js';
 import {
   buildLedgerEmailPayload,
   buildLedgerQuery,
@@ -119,28 +120,45 @@ export async function approveAgent(req, res) {
 }
 
 export async function verifyVault(req, res) {
-  const { totpCode, email } = req.body || {};
+  const { totpCode, recoveryCode, email } = req.body || {};
   const normalizedTotp = typeof totpCode === 'string' ? totpCode.replace(/\s+/g, '') : '';
-  if (!normalizedTotp) return res.status(400).json({ error: 'A valid 6-digit TOTP authenticator code is required.' });
-
+  const normalizedRecovery = typeof recoveryCode === 'string' ? recoveryCode.trim() : '';
+  if (!normalizedTotp && !normalizedRecovery) {
+    return res.status(400).json({ error: 'A valid 6-digit TOTP code or recovery code is required.' });
+  }
   try {
     await connectDB();
-    const verified = await verifyAdminStepUp({ adminId: req.user?._id || req.admin?.id, email: email || req.user?.email, totpCode: normalizedTotp });
+    const identity = { adminId: req.user?._id || req.admin?.id, email: email || req.user?.email };
+    const verified = normalizedRecovery
+      ? await consumeRecoveryCode({ ...identity, recoveryCode: normalizedRecovery })
+      : await verifyAdminStepUp({ ...identity, totpCode: normalizedTotp });
     if (!verified?.ok || !verified?.adminId) {
       await recordAudit({ req, action: 'VAULT_UNLOCKED', status: 'FAILED', details: { reason: verified?.reason || 'Step-up failed' } });
-      return res.status(401).json({ error: 'Invalid or expired TOTP code.' });
+      return res.status(401).json({ error: normalizedRecovery ? 'Invalid or used recovery code.' : 'Invalid or expired TOTP code.' });
     }
     const method = verified.method || 'totp';
     const agentRecord = await AuthorizedAgent.findById(verified.adminId).select('tokenVersion').lean();
     const minted = mintVaultCookies(res, verified.adminId, method, agentRecord?.tokenVersion ?? 0);
     if (!minted.ok) return res.status(minted.status).json({ error: minted.error });
-
     const csrfToken = issueCsrfToken(req, res, { rotate: true });
-    await recordAudit({ req, action: 'VAULT_UNLOCKED', actorId: verified.adminId, status: 'SUCCESS', details: { method } });
-    return res.status(200).json({ unlocked: true, method, stepUpExp: minted.stepUpExp, csrfToken });
+    await recordAudit({ req, action: 'VAULT_UNLOCKED', actorId: verified.adminId, status: 'SUCCESS', details: { method, ...(method === 'recovery_code' ? { remainingCodes: verified.remainingCodes } : {}) } });
+    return res.status(200).json({ unlocked: true, method, stepUpExp: minted.stepUpExp, csrfToken, ...(method === 'recovery_code' ? { remainingCodes: verified.remainingCodes } : {}) });
   } catch (error) {
     logger.error({ err: error?.message || error }, 'Verify vault error');
     return res.status(500).json({ error: 'Failed to verify vault step-up.' });
+  }
+}
+
+export async function regenerateRecoveryCodes(req, res) {
+  try {
+    await connectDB();
+    const result = await issueAgentRecoveryCodes({ adminId: req.user?._id, email: req.user?.email });
+    if (!result.ok) return res.status(404).json({ error: result.reason });
+    await recordAudit({ req, action: 'MFA_RECOVERY_CODES_ROTATED', actorId: result.adminId, status: 'SUCCESS', details: { count: result.count } });
+    return res.status(200).json({ recoveryCodes: result.recoveryCodes, count: result.count, warning: 'Store these single-use recovery codes securely. They will not be shown again.' });
+  } catch (error) {
+    logger.error({ err: error?.message || error }, 'Recovery code rotation error');
+    return res.status(500).json({ error: 'Failed to generate recovery codes.' });
   }
 }
 

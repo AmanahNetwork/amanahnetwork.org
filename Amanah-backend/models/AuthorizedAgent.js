@@ -26,10 +26,11 @@ const AuthorizedAgentSchema = new mongoose.Schema({
   // Permissions (RBAC)
   permissions: { type: [String], default: ['TRANSFER'] },
 
-  // Step-up MFA (TOTP + WebAuthn)
+  // Step-up MFA (TOTP + WebAuthn + single-use recovery codes)
   totpEnabled: { type: Boolean, default: false },
   totpSecretEncrypted: { type: String, default: null, select: false },
   lastUsedTotpStep: { type: Number, default: null, select: false },
+  totpRecoveryCodeHashes: { type: [String], default: [], select: false },
   webauthnCredentials: { type: [WebAuthnCredentialSchema], default: [] },
   webauthnChallenge: { type: String, default: null, select: false },
 
