@@ -1,0 +1,12 @@
+# Default owner for all files (replace with team handles as the org grows)
+* @azmatparimoo
+
+# Payment, auth, ledger, and workflow paths require explicit review
+/Amanah-backend/api/ @azmatparimoo
+/Amanah-backend/middleware/ @azmatparimoo
+/Amanah-backend/routes/ @azmatparimoo
+/Amanah-backend/services/ @azmatparimoo
+/Amanah-backend/models/ @azmatparimoo
+/Amanah-backend/config/ @azmatparimoo
+/.github/ @azmatparimoo
+/vercel.json @azmatparimoo
