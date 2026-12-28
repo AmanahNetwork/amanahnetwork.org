@@ -47,11 +47,15 @@ test('Core endpoints match OpenAPI contract status codes on invalid payloads', a
   assert.equal(badContact.status, 400);
   assert.ok(badContact.body.error);
 
-  const badAid = await request(app).post('/api/disbursements/request').send({ beneficiaryEmail: 'bad' });
+  const badAid = await request(app)
+    .post('/api/disbursements/request')
+    .send({ beneficiaryEmail: 'bad' });
   assert.equal(badAid.status, 400);
   assert.ok(Array.isArray(badAid.body.issues));
 
-  const badBank = await request(app).post('/api/verify-bank').send({ accountNumber: '123', ifsc: 'BAD' });
+  const badBank = await request(app)
+    .post('/api/verify-bank')
+    .send({ accountNumber: '123', ifsc: 'BAD' });
   assert.equal(badBank.status, 400);
   assert.ok(Array.isArray(badBank.body.issues));
 });

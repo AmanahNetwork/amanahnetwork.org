@@ -13,15 +13,27 @@ const resolveIdempotencyKey = (req) =>
 const isValidIdempotencyKey = (key) => key.length >= 8 && key.length <= 128;
 
 export function createTransferRouter(secretTransferPath) {
-  if (!secretTransferPath || typeof secretTransferPath !== 'string' || !secretTransferPath.startsWith('/')) {
+  if (
+    !secretTransferPath ||
+    typeof secretTransferPath !== 'string' ||
+    !secretTransferPath.startsWith('/')
+  ) {
     throw new Error('Invalid secretTransferPath provided to createTransferRouter');
   }
 
   const router = express.Router();
 
-  router.get(secretTransferPath, apiLimiter, adminAuth, requirePermission('TRANSFER'), (_req, res) => {
-    res.status(200).json({ message: 'Aid transfer gate operational. Use POST to execute fund transfers.' });
-  });
+  router.get(
+    secretTransferPath,
+    apiLimiter,
+    adminAuth,
+    requirePermission('TRANSFER'),
+    (_req, res) => {
+      res
+        .status(200)
+        .json({ message: 'Aid transfer gate operational. Use POST to execute fund transfers.' });
+    }
+  );
 
   router.post(
     secretTransferPath,

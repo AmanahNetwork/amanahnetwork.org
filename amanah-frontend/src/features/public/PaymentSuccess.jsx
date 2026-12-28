@@ -35,8 +35,12 @@ export default function PaymentSuccess() {
     <div className="py-24 px-6 md:px-12 lg:px-24">
       <div className="max-w-xl border-2 border-black bg-white p-8 md:p-10 shadow-[8px_8px_0px_0px_#284D3D]">
         <div className="mb-6">
-          <span className="text-[#284D3D] font-mono tracking-[0.2em] uppercase text-xs font-bold">Transaction</span>
-          <span className="text-[#C5A059] font-mono tracking-[0.2em] uppercase text-xs font-bold ml-2">Confirmed</span>
+          <span className="text-[#284D3D] font-mono tracking-[0.2em] uppercase text-xs font-bold">
+            Transaction
+          </span>
+          <span className="text-[#C5A059] font-mono tracking-[0.2em] uppercase text-xs font-bold ml-2">
+            Confirmed
+          </span>
         </div>
 
         <h2 className="text-3xl md:text-5xl font-black uppercase tracking-tighter leading-[0.95] mb-4">
@@ -45,7 +49,8 @@ export default function PaymentSuccess() {
         </h2>
 
         <p className="text-sm md:text-base text-gray-600 mb-6">
-          Thank you{receipt.donorName ? `, ${receipt.donorName}` : ''}. Your contribution has been verified and recorded on the {orgConfig.name} ledger.
+          Thank you{receipt.donorName ? `, ${receipt.donorName}` : ''}. Your contribution has been
+          verified and recorded on the {orgConfig.name} ledger.
         </p>
 
         {(receipt.amount || receipt.paymentId || receipt.orderId) && (
@@ -53,7 +58,9 @@ export default function PaymentSuccess() {
             {receipt.amount && (
               <div className="flex justify-between">
                 <span className="text-gray-500 uppercase">Amount</span>
-                <span className="font-bold text-[#284D3D]">{orgConfig.currency} {receipt.amount}</span>
+                <span className="font-bold text-[#284D3D]">
+                  {orgConfig.currency} {receipt.amount}
+                </span>
               </div>
             )}
             {receipt.paymentId && (

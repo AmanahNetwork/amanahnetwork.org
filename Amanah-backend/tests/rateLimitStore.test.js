@@ -27,7 +27,10 @@ test('2. Production fail-closed policy blocks requests when Redis is unconfigure
     process.env.NODE_ENV = 'production';
     delete process.env.UPSTASH_REDIS_REST_URL;
     delete process.env.UPSTASH_REDIS_REST_TOKEN;
-    const store = createRedisRateLimitStore(60000, { prefix: 'test_vault', failurePolicy: 'fail-closed' });
+    const store = createRedisRateLimitStore(60000, {
+      prefix: 'test_vault',
+      failurePolicy: 'fail-closed'
+    });
     const res = await store.increment('1.2.3.4');
     assert.equal(res.totalHits, Number.MAX_SAFE_INTEGER);
     assert.ok(res.resetTime instanceof Date);
@@ -46,7 +49,10 @@ test('3. Production local-fallback policy enforces bounded in-memory counts when
     process.env.NODE_ENV = 'production';
     delete process.env.UPSTASH_REDIS_REST_URL;
     delete process.env.UPSTASH_REDIS_REST_TOKEN;
-    const store = createRedisRateLimitStore(60000, { prefix: 'test_api', failurePolicy: 'local-fallback' });
+    const store = createRedisRateLimitStore(60000, {
+      prefix: 'test_api',
+      failurePolicy: 'local-fallback'
+    });
     const r1 = await store.increment('1.2.3.4');
     const r2 = await store.increment('1.2.3.4');
     assert.equal(r1.totalHits, 1);

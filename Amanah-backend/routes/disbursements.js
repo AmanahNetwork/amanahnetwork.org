@@ -68,7 +68,16 @@ const buildTransitionFields = ({ current, toStatus, note, user, linkedTransferId
   ...(linkedTransferId ? { linkedTransferId } : {})
 });
 
-const applyAtomicTransition = async ({ id, current, toStatus, actorRole, note, idempotencyKey, linkedTransferId, user }) => {
+const applyAtomicTransition = async ({
+  id,
+  current,
+  toStatus,
+  actorRole,
+  note,
+  idempotencyKey,
+  linkedTransferId,
+  user
+}) => {
   const now = new Date();
   const event = {
     from: current.status,
@@ -89,38 +98,45 @@ const applyAtomicTransition = async ({ id, current, toStatus, actorRole, note, i
   ).lean();
 };
 
-router.post('/api/disbursements/request', contactLimiter, botProtection, validateBody(aidRequestSchema), async (req, res) => {
-  const { beneficiaryEmail, projectTitle, amountRequested, justificationQuery } = req.validatedBody;
-  const emailCheck = validateEmailAddress(beneficiaryEmail);
-  if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
+router.post(
+  '/api/disbursements/request',
+  contactLimiter,
+  botProtection,
+  validateBody(aidRequestSchema),
+  async (req, res) => {
+    const { beneficiaryEmail, projectTitle, amountRequested, justificationQuery } =
+      req.validatedBody;
+    const emailCheck = validateEmailAddress(beneficiaryEmail);
+    if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
 
-  try {
-    await connectDB();
-    const doc = await AidRequest.create({
-      beneficiaryEmail: emailCheck.email,
-      projectTitle,
-      amountRequested,
-      justificationQuery,
-      status: 'PENDING'
-    });
-    await recordAudit({
-      req,
-      action: 'AID_REQUEST_CREATED',
-      actorEmail: emailCheck.email,
-      targetResource: String(doc._id),
-      status: 'SUCCESS',
-      details: { amountRequested }
-    });
-    return res.status(201).json({
-      message: 'Allocation proposal logged for board analysis.',
-      requestId: doc._id,
-      status: doc.status
-    });
-  } catch (error) {
-    logger.error({ err: error?.message || error }, 'Aid request creation error');
-    return res.status(500).json({ error: 'Failed to submit allocation request.' });
+    try {
+      await connectDB();
+      const doc = await AidRequest.create({
+        beneficiaryEmail: emailCheck.email,
+        projectTitle,
+        amountRequested,
+        justificationQuery,
+        status: 'PENDING'
+      });
+      await recordAudit({
+        req,
+        action: 'AID_REQUEST_CREATED',
+        actorEmail: emailCheck.email,
+        targetResource: String(doc._id),
+        status: 'SUCCESS',
+        details: { amountRequested }
+      });
+      return res.status(201).json({
+        message: 'Allocation proposal logged for board analysis.',
+        requestId: doc._id,
+        status: doc.status
+      });
+    } catch (error) {
+      logger.error({ err: error?.message || error }, 'Aid request creation error');
+      return res.status(500).json({ error: 'Failed to submit allocation request.' });
+    }
   }
-});
+);
 
 router.get(
   '/api/admin/disbursements/requests',
@@ -133,10 +149,16 @@ router.get(
     try {
       await connectDB();
       const { page, limit, skip } = parsePagination(req.query);
-      const status = typeof req.query?.status === 'string' ? req.query.status.trim().toUpperCase() : '';
+      const status =
+        typeof req.query?.status === 'string' ? req.query.status.trim().toUpperCase() : '';
       const filter = AID_REQUEST_WORKFLOW.states.includes(status) ? { status } : {};
       const [items, total] = await Promise.all([
-        AidRequest.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).select('-__v').lean(),
+        AidRequest.find(filter)
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .select('-__v')
+          .lean(),
         AidRequest.countDocuments(filter)
       ]);
       return res.status(200).json({
@@ -151,26 +173,59 @@ router.get(
 );
 
 const extractTransitionKey = (req) =>
-  String(req.headers['idempotency-key'] || req.validatedBody?.idempotencyKey || '').trim().slice(0, 128);
+  String(req.headers['idempotency-key'] || req.validatedBody?.idempotencyKey || '')
+    .trim()
+    .slice(0, 128);
 
-const executeTransitionRequest = async ({ req, id, toStatus, note, linkedTransferId, idempotencyKey }) => {
+const executeTransitionRequest = async ({
+  req,
+  id,
+  toStatus,
+  note,
+  linkedTransferId,
+  idempotencyKey
+}) => {
   await connectDB();
   const current = await AidRequest.findOne({ _id: { $eq: String(id) } }).lean();
   if (!current) return { status: 404, body: { error: 'Aid request not found.' } };
 
   const replayed = findReplayEvent(current, idempotencyKey);
   if (replayed) {
-    return { status: 200, body: { idempotent: true, requestId: current._id, status: current.status, transition: replayed } };
+    return {
+      status: 200,
+      body: {
+        idempotent: true,
+        requestId: current._id,
+        status: current.status,
+        transition: replayed
+      }
+    };
   }
 
   const actorRole = String(req.user?.role || '').toUpperCase();
   const check = assertTransition(AID_REQUEST_WORKFLOW, current.status, toStatus, actorRole);
   if (!check.ok) {
-    return { status: check.code === 'FORBIDDEN_ROLE' ? 403 : 409, body: { error: check.error, code: check.code } };
+    return {
+      status: check.code === 'FORBIDDEN_ROLE' ? 403 : 409,
+      body: { error: check.error, code: check.code }
+    };
   }
 
-  const updated = await applyAtomicTransition({ id, current, toStatus, actorRole, note, idempotencyKey, linkedTransferId, user: req.user });
-  if (!updated) return { status: 409, body: { error: 'Aid request state changed concurrently. Refresh and retry.' } };
+  const updated = await applyAtomicTransition({
+    id,
+    current,
+    toStatus,
+    actorRole,
+    note,
+    idempotencyKey,
+    linkedTransferId,
+    user: req.user
+  });
+  if (!updated)
+    return {
+      status: 409,
+      body: { error: 'Aid request state changed concurrently. Refresh and retry.' }
+    };
 
   await recordAudit({
     req,
@@ -183,7 +238,15 @@ const executeTransitionRequest = async ({ req, id, toStatus, note, linkedTransfe
     details: { from: current.status, to: toStatus, note }
   });
   await notifyBeneficiaryStatus(updated, toStatus, note);
-  return { status: 200, body: { requestId: updated._id, from: current.status, status: updated.status, statusChangedAt: updated.statusChangedAt } };
+  return {
+    status: 200,
+    body: {
+      requestId: updated._id,
+      from: current.status,
+      status: updated.status,
+      statusChangedAt: updated.statusChangedAt
+    }
+  };
 };
 
 router.post(
@@ -195,7 +258,8 @@ router.post(
   validateBody(aidTransitionSchema),
   async (req, res) => {
     const id = String(req.params.id || '').trim();
-    if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ error: 'Invalid aid request ID.' });
+    if (!mongoose.Types.ObjectId.isValid(id))
+      return res.status(400).json({ error: 'Invalid aid request ID.' });
 
     try {
       const result = await executeTransitionRequest({

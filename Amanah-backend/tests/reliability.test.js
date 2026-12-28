@@ -21,29 +21,24 @@ process.env.JWT_SECRET = 'test_jwt_reliability';
 const { default: app } = await import('../api/server.js');
 const { createRedisRateLimitStore } = await import('../services/rateLimitStore.js');
 
-const sign = (body, secret) =>
-  crypto.createHmac('sha256', secret).update(body).digest('hex');
+const sign = (body, secret) => crypto.createHmac('sha256', secret).update(body).digest('hex');
 
 test('1. Create order, verify, and verify-bank fail gracefully with 503 when Razorpay is unconfigured', async () => {
-  const orderRes = await request(app)
-    .post('/api/payment/create-order')
-    .send({
-      amount: 100,
-      donorEmail: 'donor@example.org',
-      donorName: 'Test Donor',
-      mobileNumber: '9876543210'
-    });
+  const orderRes = await request(app).post('/api/payment/create-order').send({
+    amount: 100,
+    donorEmail: 'donor@example.org',
+    donorName: 'Test Donor',
+    mobileNumber: '9876543210'
+  });
   assert.equal(orderRes.status, 503);
 
-  const verifyRes = await request(app)
-    .post('/api/payment/verify')
-    .send({
-      razorpay_order_id: 'order_123',
-      razorpay_payment_id: 'pay_123',
-      razorpay_signature: 'sig_123',
-      donorEmail: 'donor@example.org',
-      amount: 100
-    });
+  const verifyRes = await request(app).post('/api/payment/verify').send({
+    razorpay_order_id: 'order_123',
+    razorpay_payment_id: 'pay_123',
+    razorpay_signature: 'sig_123',
+    donorEmail: 'donor@example.org',
+    amount: 100
+  });
   assert.equal(verifyRes.status, 503);
 
   const bankRes = await request(app)

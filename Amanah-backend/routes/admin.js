@@ -7,7 +7,12 @@ import adminAuth, {
   requireRole,
   requireVaultStepUp
 } from '../middleware/adminAuth.js';
-import { apiLimiter, authLimiter, ledgerEmailLimiter, verifyVaultLimiter } from '../middleware/rateLimiters.js';
+import {
+  apiLimiter,
+  authLimiter,
+  ledgerEmailLimiter,
+  verifyVaultLimiter
+} from '../middleware/rateLimiters.js';
 import {
   approveAgent,
   checkAccess,

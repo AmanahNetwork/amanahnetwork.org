@@ -21,7 +21,9 @@ export const getSecretTransferPath = () => {
   const configured = (process.env.SECRET_TRANSFER_PATH || '').trim();
   if (!configured || !configured.startsWith('/')) {
     if (process.env.NODE_ENV === 'production') {
-      throw new Error('Server Configuration Error: SECRET_TRANSFER_PATH must be configured in production.');
+      throw new Error(
+        'Server Configuration Error: SECRET_TRANSFER_PATH must be configured in production.'
+      );
     }
     return '/api/admin/secure-aid-fund-transfer';
   }
@@ -32,7 +34,9 @@ export const getOtpSecret = () => {
   const secret = (process.env.OTP_SECRET || process.env.JWT_SECRET || '').trim();
   if (!secret) {
     if (process.env.NODE_ENV === 'production') {
-      throw new Error('Server Configuration Error: OTP_SECRET or JWT_SECRET is required in production.');
+      throw new Error(
+        'Server Configuration Error: OTP_SECRET or JWT_SECRET is required in production.'
+      );
     }
     return 'dev-only-otp-secret-change-me';
   }
@@ -60,13 +64,18 @@ export const getSecureCookieOptions = (customMaxAge = 3600000) => {
   };
 };
 
-export const getSystemAdminId = () =>
-  (process.env.SYSTEM_ADMIN_ID || 'system_master_admin').trim();
+export const getSystemAdminId = () => (process.env.SYSTEM_ADMIN_ID || 'system_master_admin').trim();
 
 export const validateStartupEnv = () => {
   const required = ['MONGO_URI', 'JWT_SECRET', 'CLIENT_URL'];
   if (process.env.NODE_ENV === 'production') {
-    required.push('APP_URL', 'SECRET_TRANSFER_PATH', 'RESEND_FROM_EMAIL', 'OTP_SECRET', 'MFA_ENCRYPTION_KEY');
+    required.push(
+      'APP_URL',
+      'SECRET_TRANSFER_PATH',
+      'RESEND_FROM_EMAIL',
+      'OTP_SECRET',
+      'MFA_ENCRYPTION_KEY'
+    );
   }
   const missing = required.filter((k) => !(process.env[k] || '').trim());
   if (missing.length > 0) {

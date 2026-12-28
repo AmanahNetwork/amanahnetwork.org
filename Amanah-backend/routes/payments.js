@@ -27,9 +27,13 @@ const MAX_DONOR_NAME_LENGTH = 100;
 const MAX_PROJECT_TITLE_LENGTH = 120;
 
 const sanitizeDonationMetadata = ({ donorName, mobileNumber, projectTitle }) => ({
-  donorName: String(donorName || 'Valued Donor').trim().slice(0, MAX_DONOR_NAME_LENGTH),
+  donorName: String(donorName || 'Valued Donor')
+    .trim()
+    .slice(0, MAX_DONOR_NAME_LENGTH),
   mobileNumber: mobileNumber ? String(mobileNumber).trim().slice(0, 20) : '',
-  projectTitle: String(projectTitle || 'General Donation').trim().slice(0, MAX_PROJECT_TITLE_LENGTH)
+  projectTitle: String(projectTitle || 'General Donation')
+    .trim()
+    .slice(0, MAX_PROJECT_TITLE_LENGTH)
 });
 
 const recordVerifiedDonation = async ({
@@ -64,7 +68,13 @@ const recordVerifiedDonation = async ({
         },
         { upsert: true, session }
       );
-      await createLedgerEntry('RECEIVED', metadata.donorName, reconciliation.verifiedAmountInr, paymentId, session);
+      await createLedgerEntry(
+        'RECEIVED',
+        metadata.donorName,
+        reconciliation.verifiedAmountInr,
+        paymentId,
+        session
+      );
     });
   } finally {
     await session.endSession();
@@ -86,39 +96,55 @@ const handleVerifyError = (res, error) => {
   if (error?.code === 11000 || msg.includes('duplicate key')) {
     return res.status(200).json({ status: 'success', message: 'Donation verified and recorded.' });
   }
-  const safeMsg = process.env.NODE_ENV === 'production' ? 'Internal Server Error' : msg || 'Internal Server Error';
+  const safeMsg =
+    process.env.NODE_ENV === 'production'
+      ? 'Internal Server Error'
+      : msg || 'Internal Server Error';
   return res.status(500).json({ error: safeMsg });
 };
 
-router.post('/api/payment/create-order', paymentLimiter, botProtection, validateBody(createOrderSchema), async (req, res) => {
-  const { amount, donorEmail, mobileNumber, projectTitle } = req.validatedBody;
-  const emailCheck = validateEmailAddress(donorEmail);
-  if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
+router.post(
+  '/api/payment/create-order',
+  paymentLimiter,
+  botProtection,
+  validateBody(createOrderSchema),
+  async (req, res) => {
+    const { amount, donorEmail, mobileNumber, projectTitle } = req.validatedBody;
+    const emailCheck = validateEmailAddress(donorEmail);
+    if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
 
-  const phoneCheck = validatePhoneNumber(mobileNumber);
-  if (!phoneCheck.valid) return res.status(400).json({ error: phoneCheck.error });
+    const phoneCheck = validatePhoneNumber(mobileNumber);
+    if (!phoneCheck.valid) return res.status(400).json({ error: phoneCheck.error });
 
-  if (!getRazorpayClient()) return res.status(503).json({ error: 'Payment gateway is not configured.' });
+    if (!getRazorpayClient())
+      return res.status(503).json({ error: 'Payment gateway is not configured.' });
 
-  try {
-    const order = await createRazorpayOrder({
-      amount: toMinorUnits(amount),
-      currency: getOrgConfig().currency,
-      receipt: `receipt_${Date.now()}`,
-      notes: { donorEmail: emailCheck.email, projectTitle: projectTitle.slice(0, MAX_PROJECT_TITLE_LENGTH) }
-    });
-    return res.status(200).json(order);
-  } catch (error) {
-    logger.error({ err: error?.message || error }, 'Payment creation error');
-    return res.status(500).json({ error: 'Failed to create payment order.' });
+    try {
+      const order = await createRazorpayOrder({
+        amount: toMinorUnits(amount),
+        currency: getOrgConfig().currency,
+        receipt: `receipt_${Date.now()}`,
+        notes: {
+          donorEmail: emailCheck.email,
+          projectTitle: projectTitle.slice(0, MAX_PROJECT_TITLE_LENGTH)
+        }
+      });
+      return res.status(200).json(order);
+    } catch (error) {
+      logger.error({ err: error?.message || error }, 'Payment creation error');
+      return res.status(500).json({ error: 'Failed to create payment order.' });
+    }
   }
-});
+);
 
 const parseVerifyPayload = (body = {}) => {
   const orderId = typeof body.razorpay_order_id === 'string' ? body.razorpay_order_id.trim() : '';
-  const paymentId = typeof body.razorpay_payment_id === 'string' ? body.razorpay_payment_id.trim() : '';
-  const signature = typeof body.razorpay_signature === 'string' ? body.razorpay_signature.trim() : '';
-  if (!orderId || !paymentId || !signature) return { ok: false, error: 'Missing required payment verification parameters.' };
+  const paymentId =
+    typeof body.razorpay_payment_id === 'string' ? body.razorpay_payment_id.trim() : '';
+  const signature =
+    typeof body.razorpay_signature === 'string' ? body.razorpay_signature.trim() : '';
+  if (!orderId || !paymentId || !signature)
+    return { ok: false, error: 'Missing required payment verification parameters.' };
   if (!verifyPaymentSignature({ orderId, paymentId, signature })) {
     logger.warn({ paymentId }, 'HMAC signature mismatch for payment');
     return { ok: false, error: 'Invalid payment signature.' };
@@ -133,10 +159,16 @@ router.post('/api/payment/verify', paymentLimiter, async (req, res) => {
     const { orderId, paymentId } = parsed;
     const { donorEmail, amount, donorName, mobileNumber, projectTitle } = req.body || {};
 
-    const reconciliation = await reconcilePaymentWithGateway({ orderId, paymentId, expectedAmountInr: amount });
+    const reconciliation = await reconcilePaymentWithGateway({
+      orderId,
+      paymentId,
+      expectedAmountInr: amount
+    });
     if (!reconciliation.valid) {
       logger.warn({ reason: reconciliation.reason }, 'Payment reconciliation failed');
-      return res.status(400).json({ error: reconciliation.reason || 'Payment reconciliation failed.' });
+      return res
+        .status(400)
+        .json({ error: reconciliation.reason || 'Payment reconciliation failed.' });
     }
 
     const donorEmailCheck = validateEmailAddress(donorEmail);
@@ -144,20 +176,37 @@ router.post('/api/payment/verify', paymentLimiter, async (req, res) => {
 
     await connectDB();
     if (await Donation.findOne({ paymentId: { $eq: paymentId } })) {
-      return res.status(200).json({ status: 'success', message: 'Payment already verified and recorded.' });
+      return res
+        .status(200)
+        .json({ status: 'success', message: 'Payment already verified and recorded.' });
     }
 
     const metadata = sanitizeDonationMetadata({ donorName, mobileNumber, projectTitle });
-    await recordVerifiedDonation({ cleanDonorEmail: donorEmailCheck.email, metadata, reconciliation, orderId, paymentId });
+    await recordVerifiedDonation({
+      cleanDonorEmail: donorEmailCheck.email,
+      metadata,
+      reconciliation,
+      orderId,
+      paymentId
+    });
     await recordAudit({
       req,
       action: 'DONATION_VERIFIED',
       actorEmail: donorEmailCheck.email,
       targetResource: paymentId,
       status: 'SUCCESS',
-      details: { amount: reconciliation.verifiedAmountInr, donorName: metadata.donorName, projectTitle: metadata.projectTitle }
+      details: {
+        amount: reconciliation.verifiedAmountInr,
+        donorName: metadata.donorName,
+        projectTitle: metadata.projectTitle
+      }
     });
-    await sendReceiptBestEffort(donorEmailCheck.email, metadata.donorName, reconciliation.verifiedAmountInr, paymentId);
+    await sendReceiptBestEffort(
+      donorEmailCheck.email,
+      metadata.donorName,
+      reconciliation.verifiedAmountInr,
+      paymentId
+    );
     return res.status(200).json({ status: 'success', message: 'Donation verified.' });
   } catch (error) {
     return handleVerifyError(res, error);
@@ -171,7 +220,10 @@ router.post('/api/verify-bank', apiLimiter, validateBody(verifyBankSchema), asyn
     return res.status(verification.valid ? 200 : 400).json({ valid: Boolean(verification.valid) });
   } catch (error) {
     const statusCode = error?.status === 503 ? 503 : 500;
-    const msg = process.env.NODE_ENV === 'production' ? 'Verification service unavailable' : error?.message || 'Verification service unavailable';
+    const msg =
+      process.env.NODE_ENV === 'production'
+        ? 'Verification service unavailable'
+        : error?.message || 'Verification service unavailable';
     return res.status(statusCode).json({ error: msg });
   }
 });

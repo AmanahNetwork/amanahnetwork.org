@@ -95,7 +95,9 @@ export async function verifyAndApplyPasswordReset({ token, newPassword, totpCode
   }
 
   const cleanEmail = matchedRecord.email.replace(/^reset:agent:/i, '');
-  const account = await AuthorizedAgent.findOne({ email: cleanEmail }).select('+totpSecretEncrypted');
+  const account = await AuthorizedAgent.findOne({ email: cleanEmail }).select(
+    '+totpSecretEncrypted'
+  );
   if (!account) {
     return { ok: false, status: 400, error: 'Invalid or expired reset token.' };
   }

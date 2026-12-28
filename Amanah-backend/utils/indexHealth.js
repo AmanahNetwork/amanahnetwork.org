@@ -23,7 +23,12 @@ const sameKeySpec = (actualKeys, expectedKeys) => {
 
 export async function verifyRequiredUniqueIndexes(db = mongoose.connection.db) {
   if (!db) {
-    return { ok: false, missing: REQUIRED_UNIQUE_INDEXES.map((r) => `${r.collection}:${Object.keys(r.keys).join('+')}`) };
+    return {
+      ok: false,
+      missing: REQUIRED_UNIQUE_INDEXES.map(
+        (r) => `${r.collection}:${Object.keys(r.keys).join('+')}`
+      )
+    };
   }
 
   const missing = [];

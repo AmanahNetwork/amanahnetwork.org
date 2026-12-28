@@ -49,7 +49,10 @@ const hasValidJwtClaims = (header, payload, rawBody) => {
   if (typeof payload.exp === 'number' && payload.exp < nowSec) return false;
   if (typeof payload.nbf === 'number' && payload.nbf > nowSec) return false;
   if (!payload.body) return true;
-  const bodyHash = crypto.createHash('sha256').update(rawBody || '').digest('base64url');
+  const bodyHash = crypto
+    .createHash('sha256')
+    .update(rawBody || '')
+    .digest('base64url');
   return safeCompare(bodyHash, stripTrailingEquals(payload.body));
 };
 
@@ -58,7 +61,10 @@ function verifyQStashJwt(token, signingKeys, rawBody) {
   if (!decoded || !hasValidJwtClaims(decoded.header, decoded.payload, rawBody)) return false;
   return signingKeys.some((key) => {
     if (!key) return false;
-    const expected = crypto.createHmac('sha256', key).update(`${decoded.headerB64}.${decoded.payloadB64}`).digest('base64url');
+    const expected = crypto
+      .createHmac('sha256', key)
+      .update(`${decoded.headerB64}.${decoded.payloadB64}`)
+      .digest('base64url');
     return safeCompare(expected, decoded.sigB64);
   });
 }
@@ -86,7 +92,9 @@ export function verifyJobRequest(req, res, next) {
   const cronOk = Boolean(cronSecret && providedSecret) && safeCompare(providedSecret, cronSecret);
 
   if (qstashOk || cronOk) return next();
-  return res.status(401).json({ error: upstashSig ? 'Invalid QStash signature.' : 'Unauthorized background job invocation.' });
+  return res.status(401).json({
+    error: upstashSig ? 'Invalid QStash signature.' : 'Unauthorized background job invocation.'
+  });
 }
 
 const fetchGatewayPayments = async (windowStart, windowEnd) => {
@@ -105,7 +113,8 @@ const fetchGatewayPayments = async (windowStart, windowEnd) => {
   }
 };
 
-const getAlertRecipient = (org) => (process.env.ALERT_EMAIL || org.governanceEmail || org.contactEmail || '').trim();
+const getAlertRecipient = (org) =>
+  (process.env.ALERT_EMAIL || org.governanceEmail || org.contactEmail || '').trim();
 
 const sendReconcileAlert = async (org, report, gatewayError) => {
   const alertTo = getAlertRecipient(org);
@@ -176,10 +185,26 @@ router.post('/api/jobs/reconcile', apiLimiter, verifyJobRequest, async (req, res
       actorRole: 'SYSTEM',
       targetResource: String(saved._id),
       status: saved.ok ? 'SUCCESS' : 'FAILED',
-      details: { discrepancyCount: report.discrepancies.length, gatewayError: gateway.gatewayError, alertSent }
+      details: {
+        discrepancyCount: report.discrepancies.length,
+        gatewayError: gateway.gatewayError,
+        alertSent
+      }
     });
-    recordMetric('reconciliation_run_completed', saved.ok ? 1 : 0, { discrepancyCount: report.discrepancies.length, drift: report.invariant?.drift ?? 0 }, req.id);
-    return res.status(200).json({ runId: saved._id, ok: saved.ok, gatewayError: gateway.gatewayError, alertSent, invariant: report.invariant, discrepancies: report.discrepancies });
+    recordMetric(
+      'reconciliation_run_completed',
+      saved.ok ? 1 : 0,
+      { discrepancyCount: report.discrepancies.length, drift: report.invariant?.drift ?? 0 },
+      req.id
+    );
+    return res.status(200).json({
+      runId: saved._id,
+      ok: saved.ok,
+      gatewayError: gateway.gatewayError,
+      alertSent,
+      invariant: report.invariant,
+      discrepancies: report.discrepancies
+    });
   } catch (err) {
     await recordDeadLetter('reconcile', req, err, { lookbackHours: req.body?.lookbackHours ?? 24 });
     return res.status(500).json({ error: 'Reconciliation job failed.' });
@@ -197,7 +222,14 @@ const claimEscalatedBreaches = async (req, breaches) => {
     ).lean();
     if (!claimed) continue;
     escalated.push(breach);
-    await recordAudit({ req, action: 'SLA_ESCALATED', actorRole: 'SYSTEM', targetResource: breach.id, status: 'SUCCESS', details: breach });
+    await recordAudit({
+      req,
+      action: 'SLA_ESCALATED',
+      actorRole: 'SYSTEM',
+      targetResource: breach.id,
+      status: 'SUCCESS',
+      details: breach
+    });
   }
   return escalated;
 };
@@ -206,8 +238,16 @@ router.post('/api/jobs/sla-escalate', apiLimiter, verifyJobRequest, async (req, 
   try {
     await connectDB();
     const org = getOrgConfig();
-    const active = await AidRequest.find({ status: { $in: ['PENDING', 'UNDER_REVIEW', 'APPROVED'] }, slaEscalatedAt: null }).limit(500).lean();
-    const escalated = await claimEscalatedBreaches(req, findSlaBreaches(active, AID_REQUEST_WORKFLOW, Date.now()));
+    const active = await AidRequest.find({
+      status: { $in: ['PENDING', 'UNDER_REVIEW', 'APPROVED'] },
+      slaEscalatedAt: null
+    })
+      .limit(500)
+      .lean();
+    const escalated = await claimEscalatedBreaches(
+      req,
+      findSlaBreaches(active, AID_REQUEST_WORKFLOW, Date.now())
+    );
     const alertTo = getAlertRecipient(org);
     if (escalated.length > 0 && alertTo) {
       await sendMailHelper({
@@ -222,7 +262,9 @@ router.post('/api/jobs/sla-escalate', apiLimiter, verifyJobRequest, async (req, 
       });
     }
     recordMetric('sla_escalated_count', escalated.length, { checked: active.length }, req.id);
-    return res.status(200).json({ checked: active.length, escalatedCount: escalated.length, escalated });
+    return res
+      .status(200)
+      .json({ checked: active.length, escalatedCount: escalated.length, escalated });
   } catch (err) {
     await recordDeadLetter('sla-escalate', req, err, {});
     return res.status(500).json({ error: 'SLA escalation job failed.' });

@@ -31,7 +31,8 @@ export default function NotFound() {
         </h1>
 
         <p className="text-xl md:text-2xl text-gray-700 font-medium max-w-2xl leading-relaxed mb-10">
-          The institutional document, ledger address, or directory path you requested does not exist within the {orgConfig.name} registry.
+          The institutional document, ledger address, or directory path you requested does not exist
+          within the {orgConfig.name} registry.
         </p>
 
         {/* Formal Diagnostic Panel */}
@@ -110,7 +111,9 @@ export default function NotFound() {
               className="p-4 border border-gray-200 hover:border-[#C5A059] hover:bg-amber-50/30 transition group flex flex-col justify-between"
             >
               <span className="text-gray-400 font-mono text-[10px] mb-2">DIR / 03</span>
-              <span className="group-hover:text-[#C5A059] transition">Institutional Associates →</span>
+              <span className="group-hover:text-[#C5A059] transition">
+                Institutional Associates →
+              </span>
             </Link>
             <Link
               to="/contact"

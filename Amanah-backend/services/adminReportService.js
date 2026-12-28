@@ -104,18 +104,22 @@ export const buildLedgerEmailPayload = ({ ledgerEntries, totalReceived, totalSpe
 
 export const collectCustomerExport = async (maxRows = 5000) => {
   const org = getOrgConfig();
-  const [donations, ledger, transfers, aidRequests, reserve, auditLogs, agents] = await Promise.all([
-    Donation.find().sort({ createdAt: -1 }).limit(maxRows).select('-__v').lean(),
-    Ledger.find().sort({ timestamp: -1 }).limit(maxRows).select('-__v').lean(),
-    TransferAid.find().sort({ date: -1 }).limit(maxRows).select('-__v').lean(),
-    AidRequest.find().sort({ createdAt: -1 }).limit(maxRows).select('-__v').lean(),
-    TreasuryReserve.find().select('-__v').lean(),
-    AuditLog.find().sort({ seq: -1 }).limit(maxRows).select('-__v').lean(),
-    AuthorizedAgent.find()
-      .limit(maxRows)
-      .select('-password -totpSecretEncrypted -lastUsedTotpStep -totpRecoveryCodeHashes -webauthnChallenge -__v')
-      .lean()
-  ]);
+  const [donations, ledger, transfers, aidRequests, reserve, auditLogs, agents] = await Promise.all(
+    [
+      Donation.find().sort({ createdAt: -1 }).limit(maxRows).select('-__v').lean(),
+      Ledger.find().sort({ timestamp: -1 }).limit(maxRows).select('-__v').lean(),
+      TransferAid.find().sort({ date: -1 }).limit(maxRows).select('-__v').lean(),
+      AidRequest.find().sort({ createdAt: -1 }).limit(maxRows).select('-__v').lean(),
+      TreasuryReserve.find().select('-__v').lean(),
+      AuditLog.find().sort({ seq: -1 }).limit(maxRows).select('-__v').lean(),
+      AuthorizedAgent.find()
+        .limit(maxRows)
+        .select(
+          '-password -totpSecretEncrypted -lastUsedTotpStep -totpRecoveryCodeHashes -webauthnChallenge -__v'
+        )
+        .lean()
+    ]
+  );
 
   const safeTransfers = transfers.map((t) => ({
     ...t,

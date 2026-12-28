@@ -9,10 +9,12 @@ const COUNTER_ID = 'audit_log_seq';
 function canonicalize(value) {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (value && typeof value === 'object') {
-    return Object.keys(value).sort().reduce((acc, k) => {
-      acc[k] = canonicalize(value[k]);
-      return acc;
-    }, {});
+    return Object.keys(value)
+      .sort()
+      .reduce((acc, k) => {
+        acc[k] = canonicalize(value[k]);
+        return acc;
+      }, {});
   }
   return value;
 }
@@ -34,7 +36,10 @@ const resolveActorFields = ({ req, actorId, actorEmail, actorRole }) => ({
 
 const fetchPreviousHash = async (seq) => {
   if (seq <= 1) return GENESIS_HASH;
-  const prevEntry = await AuditLog.findOne({ seq: { $lt: seq } }).sort({ seq: -1 }).select('entryHash').lean();
+  const prevEntry = await AuditLog.findOne({ seq: { $lt: seq } })
+    .sort({ seq: -1 })
+    .select('entryHash')
+    .lean();
   return prevEntry?.entryHash || GENESIS_HASH;
 };
 

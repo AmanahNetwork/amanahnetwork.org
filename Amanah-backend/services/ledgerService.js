@@ -2,7 +2,9 @@ import Ledger from '../models/Ledger.js';
 import { toMinorUnits } from '../utils/money.js';
 
 const hasValidFields = (actionType, target, numericAmount, transactionId) =>
-  Boolean(actionType && target && transactionId && Number.isFinite(numericAmount) && numericAmount > 0);
+  Boolean(
+    actionType && target && transactionId && Number.isFinite(numericAmount) && numericAmount > 0
+  );
 
 const isInActiveTransaction = (session) => Boolean(session && session.inTransaction());
 

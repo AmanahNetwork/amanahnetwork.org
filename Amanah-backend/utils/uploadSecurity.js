@@ -9,7 +9,8 @@ const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 const hasJpegSig = (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
 const hasPngSig = (b) => b.length >= 8 && PNG_SIG.every((byte, idx) => b[idx] === byte);
-const hasWebpSig = (b) => b.length >= 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP';
+const hasWebpSig = (b) =>
+  b.length >= 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP';
 const hasPdfSig = (b) => b.toString('ascii', 0, 5) === '%PDF-';
 
 const MAGIC_CHECKERS = new Map([
@@ -29,7 +30,9 @@ const hasValidMagicBytes = (ext, buffer) => {
 const assertAllowedFileMetadata = ({ originalname, mimetype, size }) => {
   if (!originalname || typeof originalname !== 'string') throw new Error('Invalid file name.');
   if (size && size > MAX_FILE_SIZE_BYTES) {
-    throw new Error(`File exceeds maximum permitted size of ${MAX_FILE_SIZE_BYTES / (1024 * 1024)}MB.`);
+    throw new Error(
+      `File exceeds maximum permitted size of ${MAX_FILE_SIZE_BYTES / (1024 * 1024)}MB.`
+    );
   }
   const ext = path.extname(originalname).toLowerCase();
   if (!ALLOWED_EXTENSIONS.has(ext)) {

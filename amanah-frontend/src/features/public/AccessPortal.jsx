@@ -44,9 +44,7 @@ export default function AccessPortal() {
         setTotpCode('');
       }
     } catch (err) {
-      setErrorMsg(
-        err.response?.data?.error || 'Invalid or expired authenticator code.'
-      );
+      setErrorMsg(err.response?.data?.error || 'Invalid or expired authenticator code.');
       setTotpCode('');
     } finally {
       setIsLoading(false);
@@ -58,11 +56,7 @@ export default function AccessPortal() {
       onSubmit={handleUnlock}
       className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-10"
     >
-      <img
-        src={logo}
-        alt={`${orgConfig.name} Logo`}
-        className="h-20 w-auto mb-6 object-contain"
-      />
+      <img src={logo} alt={`${orgConfig.name} Logo`} className="h-20 w-auto mb-6 object-contain" />
       <h2 className="text-xl font-bold mb-6 uppercase tracking-widest text-[#284D3D]">
         Governance Access
       </h2>
@@ -90,9 +84,7 @@ export default function AccessPortal() {
       />
 
       {errorMsg && (
-        <p className="text-xs font-bold text-red-600 mb-4 max-w-72 text-center">
-          {errorMsg}
-        </p>
+        <p className="text-xs font-bold text-red-600 mb-4 max-w-72 text-center">{errorMsg}</p>
       )}
 
       <button

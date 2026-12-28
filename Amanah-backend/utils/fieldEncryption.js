@@ -20,8 +20,7 @@ const getFieldEncryptionKey = () => {
   return crypto.createHash('sha256').update(raw).digest();
 };
 
-export const isEncryptedField = (value) =>
-  typeof value === 'string' && value.startsWith(PREFIX);
+export const isEncryptedField = (value) => typeof value === 'string' && value.startsWith(PREFIX);
 
 export const encryptField = (plainText) => {
   if (plainText === null || plainText === undefined) return plainText;
@@ -49,10 +48,9 @@ export const decryptField = (payload) => {
   const key = getFieldEncryptionKey();
   const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
   decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
-  return Buffer.concat([
-    decipher.update(Buffer.from(cipherHex, 'hex')),
-    decipher.final()
-  ]).toString('utf8');
+  return Buffer.concat([decipher.update(Buffer.from(cipherHex, 'hex')), decipher.final()]).toString(
+    'utf8'
+  );
 };
 
 export const extractLast4 = (accountNumber) => {

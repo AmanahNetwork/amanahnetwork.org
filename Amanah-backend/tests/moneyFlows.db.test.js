@@ -73,11 +73,21 @@ before(async () => {
     permissions: ['TRANSFER']
   });
 
-  const adminToken = jwt.sign({ id: admin._id, role: 'ADMIN', vaultUnlocked: true, authMethod: 'totp', tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
-  const stepUp = jwt.sign({ sub: String(admin._id), purpose: 'vault_step_up', authMethod: 'totp' }, JWT_SECRET, { expiresIn: '10m' });
+  const adminToken = jwt.sign(
+    { id: admin._id, role: 'ADMIN', vaultUnlocked: true, authMethod: 'totp', tv: 0 },
+    JWT_SECRET,
+    { expiresIn: '1h' }
+  );
+  const stepUp = jwt.sign(
+    { sub: String(admin._id), purpose: 'vault_step_up', authMethod: 'totp' },
+    JWT_SECRET,
+    { expiresIn: '10m' }
+  );
   adminCookies = `token=${adminToken}; stepUpToken=${stepUp}; csrf_token=${CSRF}`;
 
-  const agentToken = jwt.sign({ id: agent._id, role: 'AGENT', tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
+  const agentToken = jwt.sign({ id: agent._id, role: 'AGENT', tv: 0 }, JWT_SECRET, {
+    expiresIn: '1h'
+  });
   agentCookies = `token=${agentToken}; csrf_token=${CSRF}`;
 });
 
@@ -125,7 +135,10 @@ test('1. Razorpay payment.captured webhook credits once and deduplicates retries
   const reserve = await TreasuryReserve.findById('MAIN_INR').lean();
   assert.equal(reserve.balance, 2500);
   assert.equal(reserve.balanceMinor, 250000);
-  assert.equal(await Ledger.countDocuments({ actionType: 'RECEIVED', transactionId: 'pay_wh_001' }), 1);
+  assert.equal(
+    await Ledger.countDocuments({ actionType: 'RECEIVED', transactionId: 'pay_wh_001' }),
+    1
+  );
   assert.equal(await Donation.countDocuments({ paymentId: 'pay_wh_001' }), 1);
 });
 
@@ -177,7 +190,10 @@ test('3. Valid refund debits reserve once and ignores duplicate refund webhook',
 
   const reserve = await TreasuryReserve.findById('MAIN_INR').lean();
   assert.equal(reserve.balance, 2000);
-  assert.equal(await Ledger.countDocuments({ actionType: 'SPENT', transactionId: 'rfnd_ok_001' }), 1);
+  assert.equal(
+    await Ledger.countDocuments({ actionType: 'SPENT', transactionId: 'rfnd_ok_001' }),
+    1
+  );
 });
 
 test('4. Aid transfer debits atomically, masks account number, replays idempotently, and blocks overspend', async () => {
@@ -205,8 +221,14 @@ test('4. Aid transfer debits atomically, masks account number, replays idempoten
   assert.ok(!String(t1.body.accountNumber).includes('123456789012'));
 
   const storedTransfer = await TransferAid.findById(t1.body.transactionId).lean();
-  assert.ok(storedTransfer.accountNumber.startsWith('enc:v1:'), 'accountNumber must be AES-256-GCM encrypted at rest');
-  assert.ok(!storedTransfer.accountNumber.includes('123456789012'), 'plaintext accountNumber must not appear in MongoDB');
+  assert.ok(
+    storedTransfer.accountNumber.startsWith('enc:v1:'),
+    'accountNumber must be AES-256-GCM encrypted at rest'
+  );
+  assert.ok(
+    !storedTransfer.accountNumber.includes('123456789012'),
+    'plaintext accountNumber must not appear in MongoDB'
+  );
   assert.equal(storedTransfer.accountNumberLast4, '9012');
 
   // Replay with same Idempotency-Key returns same settled result without debiting again
@@ -252,7 +274,13 @@ test('5. Payout failed webhook refunds reserve exactly once', async () => {
   const raw = JSON.stringify({
     event: 'payout.failed',
     payload: {
-      payout: { entity: { id: 'pout_fail_001', reference_id: String(pendingTransfer._id), failure_reason: 'BANK_DOWN' } }
+      payout: {
+        entity: {
+          id: 'pout_fail_001',
+          reference_id: String(pendingTransfer._id),
+          failure_reason: 'BANK_DOWN'
+        }
+      }
     }
   });
   const sig = sign(raw, PAYOUT_WH_SECRET);

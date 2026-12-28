@@ -37,11 +37,15 @@ function AuthProbe() {
   const auth = useAuth();
   return (
     <div>
-      <span data-testid="auth-state">{auth.isCheckingSession ? 'loading' : auth.isAuthenticated ? 'yes' : 'no'}</span>
+      <span data-testid="auth-state">
+        {auth.isCheckingSession ? 'loading' : auth.isAuthenticated ? 'yes' : 'no'}
+      </span>
       <span data-testid="vault-state">{auth.vaultUnlocked ? 'unlocked' : 'locked'}</span>
       <span data-testid="gate-state">{auth.gatePassed ? 'open' : 'closed'}</span>
       <button onClick={() => auth.markGatePassed()}>pass-gate</button>
-      <button onClick={() => auth.markLoggedIn({ email: 'a@b.org', role: 'AGENT' })}>login-agent</button>
+      <button onClick={() => auth.markLoggedIn({ email: 'a@b.org', role: 'AGENT' })}>
+        login-agent
+      </button>
       <button onClick={() => auth.endSession()}>end-session</button>
     </div>
   );
@@ -49,10 +53,16 @@ function AuthProbe() {
 
 describe('AuthContext', () => {
   it('hydrates ADMIN session from /api/admin/check-access, reacts to step-up event, and logs out', async () => {
-    api.get.mockResolvedValueOnce({ data: { authorized: true, user: { email: 'admin@example.org', role: 'ADMIN' } } });
+    api.get.mockResolvedValueOnce({
+      data: { authorized: true, user: { email: 'admin@example.org', role: 'ADMIN' } }
+    });
     api.post.mockResolvedValueOnce({ data: { message: 'ok' } });
 
-    render(<AuthProvider><AuthProbe /></AuthProvider>);
+    render(
+      <AuthProvider>
+        <AuthProbe />
+      </AuthProvider>
+    );
     await waitFor(() => expect(screen.getByTestId('auth-state')).toHaveTextContent('yes'));
     expect(screen.getByTestId('vault-state')).toHaveTextContent('unlocked');
 
@@ -81,10 +91,18 @@ describe('Contact feature', () => {
     api.post.mockResolvedValueOnce({ data: { message: 'ok' } });
     const { container } = render(<Contact />);
 
-    fireEvent.change(container.querySelector('input[name="name"]'), { target: { value: 'Amina Khan' } });
-    fireEvent.change(container.querySelector('input[name="mobile"]'), { target: { value: '9876543210' } });
-    fireEvent.change(container.querySelector('input[name="email"]'), { target: { value: 'amina@example.org' } });
-    fireEvent.change(container.querySelector('textarea[name="message"]'), { target: { value: 'Want to volunteer.' } });
+    fireEvent.change(container.querySelector('input[name="name"]'), {
+      target: { value: 'Amina Khan' }
+    });
+    fireEvent.change(container.querySelector('input[name="mobile"]'), {
+      target: { value: '9876543210' }
+    });
+    fireEvent.change(container.querySelector('input[name="email"]'), {
+      target: { value: 'amina@example.org' }
+    });
+    fireEvent.change(container.querySelector('textarea[name="message"]'), {
+      target: { value: 'Want to volunteer.' }
+    });
     fireEvent.click(screen.getByRole('button', { name: /Submit Application/i }));
 
     await waitFor(() => expect(screen.getByText(/Application Received/i)).toBeVisible());
@@ -98,9 +116,15 @@ describe('Contact feature', () => {
     const { container } = render(<Contact />);
 
     fireEvent.change(container.querySelector('input[name="name"]'), { target: { value: 'Bilal' } });
-    fireEvent.change(container.querySelector('input[name="mobile"]'), { target: { value: '9876543210' } });
-    fireEvent.change(container.querySelector('input[name="email"]'), { target: { value: 'bilal@example.org' } });
-    fireEvent.change(container.querySelector('textarea[name="message"]'), { target: { value: 'Hello team' } });
+    fireEvent.change(container.querySelector('input[name="mobile"]'), {
+      target: { value: '9876543210' }
+    });
+    fireEvent.change(container.querySelector('input[name="email"]'), {
+      target: { value: 'bilal@example.org' }
+    });
+    fireEvent.change(container.querySelector('textarea[name="message"]'), {
+      target: { value: 'Hello team' }
+    });
     fireEvent.click(screen.getByRole('button', { name: /Submit Application/i }));
 
     await waitFor(() => expect(screen.getByText(/Inbox unavailable/i)).toBeVisible());
@@ -113,17 +137,27 @@ describe('RequestAid feature', () => {
     api.post.mockResolvedValueOnce({ data: { requestId: 'r1' } });
     const { container } = render(<RequestAid />);
 
-    fireEvent.change(container.querySelector('input[type="email"]'), { target: { value: 'school@example.org' } });
-    fireEvent.change(container.querySelector('input[type="text"]'), { target: { value: 'Winter Coats' } });
-    fireEvent.change(container.querySelector('input[type="number"]'), { target: { value: '2500' } });
-    fireEvent.change(container.querySelector('textarea'), { target: { value: 'Warm clothes for students.' } });
+    fireEvent.change(container.querySelector('input[type="email"]'), {
+      target: { value: 'school@example.org' }
+    });
+    fireEvent.change(container.querySelector('input[type="text"]'), {
+      target: { value: 'Winter Coats' }
+    });
+    fireEvent.change(container.querySelector('input[type="number"]'), {
+      target: { value: '2500' }
+    });
+    fireEvent.change(container.querySelector('textarea'), {
+      target: { value: 'Warm clothes for students.' }
+    });
     fireEvent.click(screen.getByRole('button', { name: /File Allocation Request/i }));
 
     await waitFor(() => expect(screen.getByText(/\[SUCCESS\]/i)).toBeVisible());
 
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     api.post.mockRejectedValueOnce(new Error('network down'));
-    fireEvent.change(container.querySelector('input[type="email"]'), { target: { value: 's2@example.org' } });
+    fireEvent.change(container.querySelector('input[type="email"]'), {
+      target: { value: 's2@example.org' }
+    });
     fireEvent.change(container.querySelector('input[type="text"]'), { target: { value: 'Books' } });
     fireEvent.change(container.querySelector('input[type="number"]'), { target: { value: '500' } });
     fireEvent.change(container.querySelector('textarea'), { target: { value: 'Need books.' } });
@@ -141,7 +175,9 @@ describe('Donate feature', () => {
       .mockResolvedValueOnce({ data: { verified: true } });
 
     renderWithProviders(<Donate />);
-    fireEvent.change(screen.getByLabelText(/Email Address/i), { target: { value: 'donor@example.org' } });
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: 'donor@example.org' }
+    });
     fireEvent.click(screen.getByRole('button', { name: /Send OTP/i }));
 
     await waitFor(() => expect(screen.getByLabelText(/Enter 6-Digit OTP/i)).toBeVisible());
@@ -157,12 +193,23 @@ describe('Donate feature', () => {
 describe('Dashboard feature', () => {
   it('unlocks vault via TOTP, displays KPIs + ledger, toggles polling, and emails report', async () => {
     api.get.mockImplementation((url) => {
-      if (url === '/api/admin/check-access') return Promise.resolve({ data: { authorized: false } });
-      if (url === '/api/admin/analytics') return Promise.resolve({ data: { totalDonated: 5000, totalSpent: 1200, balance: 3800 } });
+      if (url === '/api/admin/check-access')
+        return Promise.resolve({ data: { authorized: false } });
+      if (url === '/api/admin/analytics')
+        return Promise.resolve({ data: { totalDonated: 5000, totalSpent: 1200, balance: 3800 } });
       if (url === '/api/admin/ledger') {
         return Promise.resolve({
           data: {
-            items: [{ _id: 'l1', timestamp: '2026-12-28T10:00:00Z', actionType: 'RECEIVED', target: 'Amina', amount: 5000, transactionId: 'pay_1' }]
+            items: [
+              {
+                _id: 'l1',
+                timestamp: '2026-12-28T10:00:00Z',
+                actionType: 'RECEIVED',
+                target: 'Amina',
+                amount: 5000,
+                transactionId: 'pay_1'
+              }
+            ]
           }
         });
       }
@@ -170,15 +217,20 @@ describe('Dashboard feature', () => {
     });
     api.post.mockImplementation((url) => {
       if (url === '/api/admin/verify-vault') return Promise.resolve({ data: { unlocked: true } });
-      if (url === '/api/admin/send-ledger-email') return Promise.resolve({ data: { message: 'Ledger report sent successfully' } });
+      if (url === '/api/admin/send-ledger-email')
+        return Promise.resolve({ data: { message: 'Ledger report sent successfully' } });
       return Promise.resolve({ data: {} });
     });
 
     renderWithProviders(<Dashboard />);
     await waitFor(() => expect(screen.getByPlaceholderText(/6-Digit TOTP Code/i)).toBeVisible());
 
-    fireEvent.change(screen.getByPlaceholderText(/admin/i), { target: { value: 'admin@example.org' } });
-    fireEvent.change(screen.getByPlaceholderText(/6-Digit TOTP Code/i), { target: { value: '123456' } });
+    fireEvent.change(screen.getByPlaceholderText(/admin/i), {
+      target: { value: 'admin@example.org' }
+    });
+    fireEvent.change(screen.getByPlaceholderText(/6-Digit TOTP Code/i), {
+      target: { value: '123456' }
+    });
     fireEvent.click(screen.getByRole('button', { name: /Unlock/i }));
 
     await waitFor(() => expect(screen.getByText('Amina')).toBeVisible());
@@ -187,7 +239,9 @@ describe('Dashboard feature', () => {
     fireEvent.click(screen.getByRole('button', { name: /Live \(5s\)/i }));
     expect(screen.getByRole('button', { name: /Paused/i })).toBeVisible();
 
-    fireEvent.change(screen.getByLabelText(/Recipient email/i), { target: { value: 'audit@example.org' } });
+    fireEvent.change(screen.getByLabelText(/Recipient email/i), {
+      target: { value: 'audit@example.org' }
+    });
     fireEvent.click(screen.getByRole('button', { name: /Send Email/i }));
     await waitFor(() => expect(screen.getByText(/Ledger report sent successfully/i)).toBeVisible());
   });

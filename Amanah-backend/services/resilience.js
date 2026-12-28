@@ -21,7 +21,13 @@ export function withTimeout(promiseFactory, timeoutMs = 5000, label = 'operation
 
 export async function withRetryJitter(
   fn,
-  { retries = 2, baseDelayMs = 100, maxDelayMs = 1500, shouldRetry = () => true, sleep = defaultSleep } = {}
+  {
+    retries = 2,
+    baseDelayMs = 100,
+    maxDelayMs = 1500,
+    shouldRetry = () => true,
+    sleep = defaultSleep
+  } = {}
 ) {
   let lastErr;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
@@ -45,7 +51,12 @@ function defaultSleep(ms) {
 }
 
 export class CircuitBreaker {
-  constructor({ name = 'external', failureThreshold = 3, cooldownMs = 30000, now = Date.now } = {}) {
+  constructor({
+    name = 'external',
+    failureThreshold = 3,
+    cooldownMs = 30000,
+    now = Date.now
+  } = {}) {
     this.name = name;
     this.failureThreshold = failureThreshold;
     this.cooldownMs = cooldownMs;

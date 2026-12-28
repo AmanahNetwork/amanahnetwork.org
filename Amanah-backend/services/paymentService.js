@@ -4,7 +4,11 @@ import { getOrgConfig } from '../config/orgConfig.js';
 import { safeCompare } from '../utils/security.js';
 import { CircuitBreaker, withRetryJitter, withTimeout } from './resilience.js';
 
-const razorpayBreaker = new CircuitBreaker({ name: 'razorpay', failureThreshold: 4, cooldownMs: 30000 });
+const razorpayBreaker = new CircuitBreaker({
+  name: 'razorpay',
+  failureThreshold: 4,
+  cooldownMs: 30000
+});
 const RAZORPAY_TIMEOUT_MS = 8000;
 
 const isTransientGatewayError = (err) => {
@@ -21,7 +25,11 @@ export const createRazorpayOrder = async (orderParams) => {
     throw err;
   }
   return razorpayBreaker.exec(() =>
-    withTimeout(() => razorpay.orders.create(orderParams), RAZORPAY_TIMEOUT_MS, 'razorpay.orders.create')
+    withTimeout(
+      () => razorpay.orders.create(orderParams),
+      RAZORPAY_TIMEOUT_MS,
+      'razorpay.orders.create'
+    )
   );
 };
 
@@ -34,7 +42,12 @@ export const listRazorpayPayments = async (queryParams) => {
   }
   return razorpayBreaker.exec(() =>
     withRetryJitter(
-      () => withTimeout(() => razorpay.payments.all(queryParams), RAZORPAY_TIMEOUT_MS, 'razorpay.payments.all'),
+      () =>
+        withTimeout(
+          () => razorpay.payments.all(queryParams),
+          RAZORPAY_TIMEOUT_MS,
+          'razorpay.payments.all'
+        ),
       { retries: 1, baseDelayMs: 150, shouldRetry: isTransientGatewayError }
     )
   );
@@ -118,7 +131,9 @@ export const verifyBankAccountWithGateway = async ({ accountNumber, ifsc, orgNam
   const sourceAccountNumber = (process.env.RAZORPAYX_ACCOUNT_NUMBER || '').trim();
 
   if (!keyId || !keySecret || !sourceAccountNumber) {
-    const err = new Error('Live bank verification requires dedicated RazorpayX credentials and source account.');
+    const err = new Error(
+      'Live bank verification requires dedicated RazorpayX credentials and source account.'
+    );
     err.status = 503;
     throw err;
   }

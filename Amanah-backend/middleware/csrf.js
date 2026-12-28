@@ -52,14 +52,16 @@ const hasValidDoubleSubmitToken = (req) => {
   return safeCompare(cookieToken, headerToken);
 };
 
-export const createCsrfProtection = ({ isAllowedOrigin }) => (req, res, next) => {
-  if (isExemptRequest(req)) return next();
-  const candidateOrigin = extractCandidateOrigin(req);
-  if (!candidateOrigin || !isAllowedOrigin(candidateOrigin)) {
-    return res.status(403).json({ error: 'CSRF validation failed.' });
-  }
-  if (!hasValidDoubleSubmitToken(req)) {
-    return res.status(403).json({ error: 'CSRF token mismatch.' });
-  }
-  return next();
-};
+export const createCsrfProtection =
+  ({ isAllowedOrigin }) =>
+  (req, res, next) => {
+    if (isExemptRequest(req)) return next();
+    const candidateOrigin = extractCandidateOrigin(req);
+    if (!candidateOrigin || !isAllowedOrigin(candidateOrigin)) {
+      return res.status(403).json({ error: 'CSRF validation failed.' });
+    }
+    if (!hasValidDoubleSubmitToken(req)) {
+      return res.status(403).json({ error: 'CSRF token mismatch.' });
+    }
+    return next();
+  };

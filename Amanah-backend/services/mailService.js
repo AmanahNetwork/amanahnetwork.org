@@ -4,7 +4,11 @@ import { escapeHtml } from '../utils/security.js';
 import { CircuitBreaker, withRetryJitter, withTimeout } from './resilience.js';
 import logger from '../utils/logger.js';
 
-const resendBreaker = new CircuitBreaker({ name: 'resend', failureThreshold: 5, cooldownMs: 30000 });
+const resendBreaker = new CircuitBreaker({
+  name: 'resend',
+  failureThreshold: 5,
+  cooldownMs: 30000
+});
 const RESEND_TIMEOUT_MS = 8000;
 
 const isTransientMailError = (err) => {
@@ -95,7 +99,8 @@ export const renderOfficialEmailHtml = ({ title, preheader, contentHtml, footerN
 };
 
 const buildResendPayload = ({ cleanTo, subject, html, text, replyTo, fromName }) => {
-  const fromEmail = (process.env.RESEND_FROM_EMAIL || '').trim() || `${fromName} <onboarding@resend.dev>`;
+  const fromEmail =
+    (process.env.RESEND_FROM_EMAIL || '').trim() || `${fromName} <onboarding@resend.dev>`;
   const payload = {
     from: fromEmail,
     to: [cleanTo],
@@ -119,10 +124,18 @@ export const sendMailHelper = async ({ to, subject, html, text, replyTo, fromNam
   }
 
   try {
-    const payload = buildResendPayload({ cleanTo, subject, html, text, replyTo, fromName: fromName || getOrgConfig().name });
+    const payload = buildResendPayload({
+      cleanTo,
+      subject,
+      html,
+      text,
+      replyTo,
+      fromName: fromName || getOrgConfig().name
+    });
     const { data, error } = await resendBreaker.exec(() =>
       withRetryJitter(
-        () => withTimeout(() => resend.emails.send(payload), RESEND_TIMEOUT_MS, 'resend.emails.send'),
+        () =>
+          withTimeout(() => resend.emails.send(payload), RESEND_TIMEOUT_MS, 'resend.emails.send'),
         { retries: 1, baseDelayMs: 200, shouldRetry: isTransientMailError }
       )
     );

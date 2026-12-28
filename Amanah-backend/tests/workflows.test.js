@@ -19,39 +19,67 @@ const {
   assertTransition,
   findSlaBreaches
 } = await import('../services/stateMachine.js');
-const {
-  checkLedgerReserveInvariant,
-  computeReconciliationReport
-} = await import('../services/reconciliationService.js');
+const { checkLedgerReserveInvariant, computeReconciliationReport } =
+  await import('../services/reconciliationService.js');
 const { default: app } = await import('../api/server.js');
 
 test('1. AID_REQUEST_WORKFLOW allows valid role-checked transitions and blocks invalid jumps', () => {
   assert.equal(assertTransition(AID_REQUEST_WORKFLOW, 'PENDING', 'UNDER_REVIEW', 'AGENT').ok, true);
   assert.equal(assertTransition(AID_REQUEST_WORKFLOW, 'PENDING', 'UNDER_REVIEW', 'ADMIN').ok, true);
-  assert.equal(assertTransition(AID_REQUEST_WORKFLOW, 'UNDER_REVIEW', 'APPROVED', 'ADMIN').ok, true);
+  assert.equal(
+    assertTransition(AID_REQUEST_WORKFLOW, 'UNDER_REVIEW', 'APPROVED', 'ADMIN').ok,
+    true
+  );
   assert.equal(assertTransition(AID_REQUEST_WORKFLOW, 'APPROVED', 'DISBURSED', 'AGENT').ok, true);
 
   // Role check: AGENT cannot approve or reject
-  assert.equal(assertTransition(AID_REQUEST_WORKFLOW, 'UNDER_REVIEW', 'APPROVED', 'AGENT').code, 'FORBIDDEN_ROLE');
-  assert.equal(assertTransition(AID_REQUEST_WORKFLOW, 'PENDING', 'REJECTED', 'AGENT').code, 'FORBIDDEN_ROLE');
+  assert.equal(
+    assertTransition(AID_REQUEST_WORKFLOW, 'UNDER_REVIEW', 'APPROVED', 'AGENT').code,
+    'FORBIDDEN_ROLE'
+  );
+  assert.equal(
+    assertTransition(AID_REQUEST_WORKFLOW, 'PENDING', 'REJECTED', 'AGENT').code,
+    'FORBIDDEN_ROLE'
+  );
 
   // State jump check: cannot skip straight from PENDING to DISBURSED or reopen REJECTED
-  assert.equal(assertTransition(AID_REQUEST_WORKFLOW, 'PENDING', 'DISBURSED', 'ADMIN').code, 'DISALLOWED_TRANSITION');
-  assert.equal(assertTransition(AID_REQUEST_WORKFLOW, 'REJECTED', 'APPROVED', 'ADMIN').code, 'DISALLOWED_TRANSITION');
-  assert.equal(assertTransition(AID_REQUEST_WORKFLOW, 'DISBURSED', 'REJECTED', 'ADMIN').code, 'DISALLOWED_TRANSITION');
+  assert.equal(
+    assertTransition(AID_REQUEST_WORKFLOW, 'PENDING', 'DISBURSED', 'ADMIN').code,
+    'DISALLOWED_TRANSITION'
+  );
+  assert.equal(
+    assertTransition(AID_REQUEST_WORKFLOW, 'REJECTED', 'APPROVED', 'ADMIN').code,
+    'DISALLOWED_TRANSITION'
+  );
+  assert.equal(
+    assertTransition(AID_REQUEST_WORKFLOW, 'DISBURSED', 'REJECTED', 'ADMIN').code,
+    'DISALLOWED_TRANSITION'
+  );
 });
 
 test('2. TRANSFER, DONATION, and AGENT workflows enforce terminal states and roles', () => {
   assert.equal(assertTransition(TRANSFER_WORKFLOW, 'PENDING', 'INITIATED', 'AGENT').ok, true);
   assert.equal(assertTransition(TRANSFER_WORKFLOW, 'INITIATED', 'SETTLED', 'SYSTEM').ok, true);
-  assert.equal(assertTransition(TRANSFER_WORKFLOW, 'SETTLED', 'FAILED', 'ADMIN').code, 'DISALLOWED_TRANSITION');
+  assert.equal(
+    assertTransition(TRANSFER_WORKFLOW, 'SETTLED', 'FAILED', 'ADMIN').code,
+    'DISALLOWED_TRANSITION'
+  );
 
   assert.equal(assertTransition(DONATION_WORKFLOW, 'PENDING', 'SUCCESS', 'SYSTEM').ok, true);
   assert.equal(assertTransition(DONATION_WORKFLOW, 'SUCCESS', 'REFUNDED', 'ADMIN').ok, true);
-  assert.equal(assertTransition(DONATION_WORKFLOW, 'REFUNDED', 'CAPTURED', 'SYSTEM').code, 'DISALLOWED_TRANSITION');
+  assert.equal(
+    assertTransition(DONATION_WORKFLOW, 'REFUNDED', 'CAPTURED', 'SYSTEM').code,
+    'DISALLOWED_TRANSITION'
+  );
 
-  assert.equal(assertTransition(AGENT_WORKFLOW, 'PENDING_VERIFICATION', 'VERIFIED', 'ADMIN').ok, true);
-  assert.equal(assertTransition(AGENT_WORKFLOW, 'VERIFIED', 'SUSPENDED', 'AGENT').code, 'FORBIDDEN_ROLE');
+  assert.equal(
+    assertTransition(AGENT_WORKFLOW, 'PENDING_VERIFICATION', 'VERIFIED', 'ADMIN').ok,
+    true
+  );
+  assert.equal(
+    assertTransition(AGENT_WORKFLOW, 'VERIFIED', 'SUSPENDED', 'AGENT').code,
+    'FORBIDDEN_ROLE'
+  );
 });
 
 test('3. findSlaBreaches detects overdue non-escalated records only', () => {
@@ -59,18 +87,33 @@ test('3. findSlaBreaches detects overdue non-escalated records only', () => {
   const records = [
     { _id: '1', status: 'PENDING', statusChangedAt: new Date(now - 50 * 3600 * 1000) },
     { _id: '2', status: 'PENDING', statusChangedAt: new Date(now - 10 * 3600 * 1000) },
-    { _id: '3', status: 'PENDING', statusChangedAt: new Date(now - 60 * 3600 * 1000), slaEscalatedAt: new Date() },
+    {
+      _id: '3',
+      status: 'PENDING',
+      statusChangedAt: new Date(now - 60 * 3600 * 1000),
+      slaEscalatedAt: new Date()
+    },
     { _id: '4', status: 'APPROVED', statusChangedAt: new Date(now - 49 * 3600 * 1000) },
     { _id: '5', status: 'REJECTED', statusChangedAt: new Date(now - 200 * 3600 * 1000) }
   ];
 
   const breaches = findSlaBreaches(records, AID_REQUEST_WORKFLOW, now);
-  assert.deepEqual(breaches.map((b) => b.id), ['1', '4']);
+  assert.deepEqual(
+    breaches.map((b) => b.id),
+    ['1', '4']
+  );
 });
 
 test('4. Ledger-vs-reserve invariant detects exact matches and drift', () => {
-  assert.equal(checkLedgerReserveInvariant({ totalReceived: 1000, totalSpent: 350, reserveBalance: 650 }).ok, true);
-  const drifted = checkLedgerReserveInvariant({ totalReceived: 1000, totalSpent: 350, reserveBalance: 600 });
+  assert.equal(
+    checkLedgerReserveInvariant({ totalReceived: 1000, totalSpent: 350, reserveBalance: 650 }).ok,
+    true
+  );
+  const drifted = checkLedgerReserveInvariant({
+    totalReceived: 1000,
+    totalSpent: 350,
+    reserveBalance: 600
+  });
   assert.equal(drifted.ok, false);
   assert.equal(drifted.drift, -50);
 });
@@ -93,10 +136,11 @@ test('5. computeReconciliationReport flags MISSING_IN_DB, AMOUNT_MISMATCH, and R
   });
 
   assert.equal(report.ok, false);
-  assert.deepEqual(
-    report.discrepancies.map((d) => d.type).sort(),
-    ['AMOUNT_MISMATCH', 'MISSING_IN_DB', 'RESERVE_DRIFT']
-  );
+  assert.deepEqual(report.discrepancies.map((d) => d.type).sort(), [
+    'AMOUNT_MISMATCH',
+    'MISSING_IN_DB',
+    'RESERVE_DRIFT'
+  ]);
 });
 
 test('6. AidRequest transition route requires authentication (401)', async () => {
@@ -119,8 +163,13 @@ test('7. QStash/Cron job endpoints reject unauthenticated or forged requests wit
 
   // Verify forged HS256 upstash-signature is rejected
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
-  const payload = Buffer.from(JSON.stringify({ iss: 'Upstash', exp: Math.floor(Date.now() / 1000) + 60 })).toString('base64url');
-  const sig = crypto.createHmac('sha256', 'wrong_key').update(`${header}.${payload}`).digest('base64url');
+  const payload = Buffer.from(
+    JSON.stringify({ iss: 'Upstash', exp: Math.floor(Date.now() / 1000) + 60 })
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', 'wrong_key')
+    .update(`${header}.${payload}`)
+    .digest('base64url');
   const forged = await request(app)
     .post('/api/jobs/reconcile')
     .set('upstash-signature', `${header}.${payload}.${sig}`)
@@ -130,7 +179,10 @@ test('7. QStash/Cron job endpoints reject unauthenticated or forged requests wit
   // Verify QStash body hash mismatch is rejected even with valid signing key
   process.env.QSTASH_CURRENT_SIGNING_KEY = 'qstash_test_key';
   const bodyObj = { lookbackHours: 24 };
-  const bodyHash = crypto.createHash('sha256').update(JSON.stringify({ lookbackHours: 99 })).digest('base64url');
+  const bodyHash = crypto
+    .createHash('sha256')
+    .update(JSON.stringify({ lookbackHours: 99 }))
+    .digest('base64url');
   const badBodyPayload = Buffer.from(
     JSON.stringify({ iss: 'Upstash', exp: Math.floor(Date.now() / 1000) + 60, body: bodyHash })
   ).toString('base64url');
@@ -154,14 +206,24 @@ test('8. verifyJobRequest accepts valid QStash JWT and valid CRON_JOB_SECRET', a
   const payload = Buffer.from(
     JSON.stringify({ iss: 'Upstash', exp: Math.floor(Date.now() / 1000) + 60, body: bodyHash })
   ).toString('base64url');
-  const sig = crypto.createHmac('sha256', 'qstash_valid_key').update(`${header}.${payload}`).digest('base64url');
+  const sig = crypto
+    .createHmac('sha256', 'qstash_valid_key')
+    .update(`${header}.${payload}`)
+    .digest('base64url');
 
   let called = false;
   let statusCode = 200;
   verifyJobRequest(
     { headers: { 'upstash-signature': `${header}.${payload}.${sig}` }, body: bodyObj },
-    { status(c) { statusCode = c; return { json() {} }; } },
-    () => { called = true; }
+    {
+      status(c) {
+        statusCode = c;
+        return { json() {} };
+      }
+    },
+    () => {
+      called = true;
+    }
   );
   assert.equal(called, true);
   assert.equal(statusCode, 200);
@@ -169,8 +231,14 @@ test('8. verifyJobRequest accepts valid QStash JWT and valid CRON_JOB_SECRET', a
   let calledCron = false;
   verifyJobRequest(
     { headers: { 'x-job-secret': 'test_cron_secret_12345' }, body: {} },
-    { status() { return { json() {} }; } },
-    () => { calledCron = true; }
+    {
+      status() {
+        return { json() {} };
+      }
+    },
+    () => {
+      calledCron = true;
+    }
   );
   assert.equal(calledCron, true);
 });

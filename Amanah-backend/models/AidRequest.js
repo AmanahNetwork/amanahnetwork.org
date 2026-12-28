@@ -94,6 +94,5 @@ AidRequestSchema.index({ status: 1, createdAt: -1 });
 AidRequestSchema.index({ status: 1, statusChangedAt: 1 });
 AidRequestSchema.index({ beneficiaryEmail: 1, createdAt: -1 });
 
-const AidRequest =
-  mongoose.models.AidRequest || mongoose.model('AidRequest', AidRequestSchema);
+const AidRequest = mongoose.models.AidRequest || mongoose.model('AidRequest', AidRequestSchema);
 export default AidRequest;

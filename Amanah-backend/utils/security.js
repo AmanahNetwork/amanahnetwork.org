@@ -64,7 +64,9 @@ export function sanitizeNoSqlInPlace(obj) {
 
 export function hashOtp(email, otp) {
   const secret = getOtpSecret();
-  const normalizedEmail = String(email ?? '').toLowerCase().trim();
+  const normalizedEmail = String(email ?? '')
+    .toLowerCase()
+    .trim();
   const normalizedOtp = String(otp ?? '').trim();
   return crypto
     .createHmac('sha256', secret)
@@ -83,7 +85,8 @@ const isValidDomainName = (domain) => {
 export function validateEmailAddress(email) {
   if (typeof email !== 'string') return { valid: false, error: 'Email address is required.' };
   const normalized = email.trim().toLowerCase();
-  if (!normalized || normalized.length > 254) return { valid: false, error: 'Invalid email address.' };
+  if (!normalized || normalized.length > 254)
+    return { valid: false, error: 'Invalid email address.' };
   const parts = normalized.split('@');
   if (parts.length !== 2) return { valid: false, error: 'Invalid email address format.' };
   const [local, domain] = parts;
@@ -91,7 +94,8 @@ export function validateEmailAddress(email) {
     return { valid: false, error: 'Invalid email local part.' };
   }
   if (!isValidDomainName(domain)) return { valid: false, error: 'Invalid email domain.' };
-  if (DISPOSABLE_DOMAINS.has(domain)) return { valid: false, error: 'Disposable email addresses are not permitted.' };
+  if (DISPOSABLE_DOMAINS.has(domain))
+    return { valid: false, error: 'Disposable email addresses are not permitted.' };
   return { valid: true, email: normalized };
 }
 

@@ -4,19 +4,43 @@ import { useDonateFlow } from './useDonateFlow';
 
 export default function Donate() {
   const {
-    donorName, setDonorName, mobileNumber, setMobileNumber, donorEmail, setDonorEmail,
-    otp, setOtp, amount, setAmount, agreed, setAgreed, otpSent, setOtpSent,
-    isEmailVerified, setIsEmailVerified, isSendingOtp, isVerifyingOtp,
-    resendCooldown, setResendCooldown, isLoading, message,
-    handleSendOtp, handleVerifyOtp, handleDonation
+    donorName,
+    setDonorName,
+    mobileNumber,
+    setMobileNumber,
+    donorEmail,
+    setDonorEmail,
+    otp,
+    setOtp,
+    amount,
+    setAmount,
+    agreed,
+    setAgreed,
+    otpSent,
+    setOtpSent,
+    isEmailVerified,
+    setIsEmailVerified,
+    isSendingOtp,
+    isVerifyingOtp,
+    resendCooldown,
+    setResendCooldown,
+    isLoading,
+    message,
+    handleSendOtp,
+    handleVerifyOtp,
+    handleDonation
   } = useDonateFlow();
 
   return (
     <div className="py-24 px-6 md:px-12 lg:px-24">
       <header className="mb-12 text-left">
         <div className="mb-6">
-          <span className="text-[#284D3D] font-mono tracking-[0.2em] uppercase text-xs font-bold">Secure</span>
-          <span className="text-[#8a6a26] font-mono tracking-[0.2em] uppercase text-xs font-bold ml-2">Portal</span>
+          <span className="text-[#284D3D] font-mono tracking-[0.2em] uppercase text-xs font-bold">
+            Secure
+          </span>
+          <span className="text-[#8a6a26] font-mono tracking-[0.2em] uppercase text-xs font-bold ml-2">
+            Portal
+          </span>
         </div>
         <h1 className="text-4xl md:text-6xl font-black uppercase tracking-tighter leading-[0.9] mb-6">
           <span className="text-[#284D3D]">Unified</span>
@@ -37,7 +61,9 @@ export default function Donate() {
               : 'p-4 border bg-red-50 text-red-700 border-red-200'
           }`}
         >
-          <span className="font-mono mr-2">{message.type === 'success' ? '[SUCCESS]' : '[ERROR]'}</span>
+          <span className="font-mono mr-2">
+            {message.type === 'success' ? '[SUCCESS]' : '[ERROR]'}
+          </span>
           {message.text}
         </div>
       )}
@@ -45,10 +71,15 @@ export default function Donate() {
       <form onSubmit={handleDonation} className="space-y-6 max-w-xl">
         <div>
           <div className="flex justify-between items-center mb-2">
-            <label htmlFor="donor-name" className="block text-xs font-bold uppercase tracking-widest">
+            <label
+              htmlFor="donor-name"
+              className="block text-xs font-bold uppercase tracking-widest"
+            >
               Full Name
             </label>
-            <span className={`text-[10px] font-mono ${donorName.length >= 25 ? 'text-red-700 font-bold' : 'text-gray-600'}`}>
+            <span
+              className={`text-[10px] font-mono ${donorName.length >= 25 ? 'text-red-700 font-bold' : 'text-gray-600'}`}
+            >
               {donorName.length}/25
             </span>
           </div>
@@ -65,7 +96,10 @@ export default function Donate() {
         </div>
 
         <div>
-          <label htmlFor="donor-mobile" className="block text-xs font-bold uppercase tracking-widest mb-2">
+          <label
+            htmlFor="donor-mobile"
+            className="block text-xs font-bold uppercase tracking-widest mb-2"
+          >
             Mobile Number
           </label>
           <input
@@ -81,7 +115,10 @@ export default function Donate() {
         </div>
 
         <div>
-          <label htmlFor="donor-email" className="block text-xs font-bold uppercase tracking-widest mb-2">
+          <label
+            htmlFor="donor-email"
+            className="block text-xs font-bold uppercase tracking-widest mb-2"
+          >
             Email Address
           </label>
           <div className="flex flex-col sm:flex-row gap-2">
@@ -121,7 +158,10 @@ export default function Donate() {
 
         {otpSent && !isEmailVerified && (
           <div className="bg-gray-50 border-2 border-black p-4 space-y-3">
-            <label htmlFor="donor-otp" className="block text-xs font-bold uppercase tracking-widest">
+            <label
+              htmlFor="donor-otp"
+              className="block text-xs font-bold uppercase tracking-widest"
+            >
               Enter 6-Digit OTP Sent to Your Email
             </label>
             <div className="flex flex-col sm:flex-row gap-2">
@@ -154,7 +194,10 @@ export default function Donate() {
         )}
 
         <div>
-          <label htmlFor="donor-amount" className="block text-xs font-bold uppercase tracking-widest mb-2">
+          <label
+            htmlFor="donor-amount"
+            className="block text-xs font-bold uppercase tracking-widest mb-2"
+          >
             Donation Amount ({orgConfig.currency})
           </label>
           <input
@@ -178,9 +221,17 @@ export default function Donate() {
             required
             className="w-5 h-5 accent-[#284D3D]"
           />
-          <label htmlFor="terms" className="text-xs font-bold uppercase tracking-widest cursor-pointer">
+          <label
+            htmlFor="terms"
+            className="text-xs font-bold uppercase tracking-widest cursor-pointer"
+          >
             I agree to the
-            <Link to="/terms" target="_blank" rel="noopener noreferrer" className="text-[#8a6a26] underline ml-1">
+            <Link
+              to="/terms"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#8a6a26] underline ml-1"
+            >
               Terms &amp; Conditions
             </Link>
           </label>
@@ -191,7 +242,11 @@ export default function Donate() {
           disabled={isLoading || !agreed || !isEmailVerified}
           className="w-full p-4 bg-[#284D3D] text-white font-bold uppercase tracking-widest border-2 border-black hover:bg-black transition-all duration-300 disabled:bg-gray-600 disabled:cursor-not-allowed"
         >
-          {isLoading ? 'Processing securely...' : !isEmailVerified ? 'Verify Email via OTP First' : 'Authorize Donation'}
+          {isLoading
+            ? 'Processing securely...'
+            : !isEmailVerified
+              ? 'Verify Email via OTP First'
+              : 'Authorize Donation'}
         </button>
       </form>
     </div>

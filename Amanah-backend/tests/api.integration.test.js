@@ -46,7 +46,10 @@ test('2b. CSP header omits unsafe-inline from script-src', async () => {
   const res = await request(app).get('/api/health');
   assert.equal(res.status, 200);
   const csp = String(res.headers['content-security-policy'] || '');
-  assert.ok(csp.includes("script-src 'self' https://checkout.razorpay.com"), `Unexpected CSP: ${csp}`);
+  assert.ok(
+    csp.includes("script-src 'self' https://checkout.razorpay.com"),
+    `Unexpected CSP: ${csp}`
+  );
   assert.equal(csp.includes("'unsafe-inline'"), false, 'CSP must not include unsafe-inline');
 });
 
@@ -70,24 +73,20 @@ test('3. Unauthenticated access to admin and transfer endpoints is rejected with
 });
 
 test('3c. POST /api/disbursements/request validates inputs cleanly', async () => {
-  const badEmail = await request(app)
-    .post('/api/disbursements/request')
-    .send({
-      beneficiaryEmail: 'fake@mailinator.com',
-      projectTitle: 'Books',
-      amountRequested: 500,
-      justificationQuery: 'Need books'
-    });
+  const badEmail = await request(app).post('/api/disbursements/request').send({
+    beneficiaryEmail: 'fake@mailinator.com',
+    projectTitle: 'Books',
+    amountRequested: 500,
+    justificationQuery: 'Need books'
+  });
   assert.equal(badEmail.status, 400);
 
-  const badAmount = await request(app)
-    .post('/api/disbursements/request')
-    .send({
-      beneficiaryEmail: 'school@example.org',
-      projectTitle: 'Books',
-      amountRequested: 0,
-      justificationQuery: 'Need books'
-    });
+  const badAmount = await request(app).post('/api/disbursements/request').send({
+    beneficiaryEmail: 'school@example.org',
+    projectTitle: 'Books',
+    amountRequested: 0,
+    justificationQuery: 'Need books'
+  });
   assert.equal(badAmount.status, 400);
 });
 
@@ -113,14 +112,12 @@ test('4. POST /api/contact validates inputs and does not mask delivery errors as
   assert.equal(badEmail.status, 400);
 
   // With RESEND_API_KEY unset in test, should cleanly escape fields and return 502 (not ReferenceError or 200)
-  const validPayload = await request(app)
-    .post('/api/contact')
-    .send({
-      name: 'Amina Khan',
-      email: 'amina@example.com',
-      mobile: '+91 9876543210',
-      message: 'Want to volunteer for relief work.'
-    });
+  const validPayload = await request(app).post('/api/contact').send({
+    name: 'Amina Khan',
+    email: 'amina@example.com',
+    mobile: '+91 9876543210',
+    message: 'Want to volunteer for relief work.'
+  });
   assert.equal(validPayload.status, 502);
   assert.match(validPayload.body.error, /Unable to deliver contact application/);
 });
@@ -131,14 +128,12 @@ test('5. POST /api/payment/verify rejects forged signatures and validates inputs
     .send({ razorpay_order_id: 'order_123' });
   assert.equal(missingRes.status, 400);
 
-  const forgedRes = await request(app)
-    .post('/api/payment/verify')
-    .send({
-      razorpay_order_id: 'order_123',
-      razorpay_payment_id: 'pay_123',
-      razorpay_signature: 'forged_signature_hex',
-      amount: 500
-    });
+  const forgedRes = await request(app).post('/api/payment/verify').send({
+    razorpay_order_id: 'order_123',
+    razorpay_payment_id: 'pay_123',
+    razorpay_signature: 'forged_signature_hex',
+    amount: 500
+  });
   assert.equal(forgedRes.status, 400);
   assert.equal(forgedRes.body.error, 'Invalid payment signature.');
 
@@ -148,14 +143,12 @@ test('5. POST /api/payment/verify rejects forged signatures and validates inputs
     .update('order_123|pay_123')
     .digest('hex');
 
-  const unverifiedGatewayRes = await request(app)
-    .post('/api/payment/verify')
-    .send({
-      razorpay_order_id: 'order_123',
-      razorpay_payment_id: 'pay_123',
-      razorpay_signature: validSig,
-      amount: 500
-    });
+  const unverifiedGatewayRes = await request(app).post('/api/payment/verify').send({
+    razorpay_order_id: 'order_123',
+    razorpay_payment_id: 'pay_123',
+    razorpay_signature: validSig,
+    amount: 500
+  });
   assert.ok([400, 500, 503].includes(unverifiedGatewayRes.status));
 });
 

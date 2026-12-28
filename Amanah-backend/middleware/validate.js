@@ -18,7 +18,9 @@ export const validateBody = (schema) => (req, res, next) => {
 export const validateQuery = (schema) => (req, res, next) => {
   const result = schema.safeParse(req.query || {});
   if (!result.success) {
-    return res.status(400).json({ error: result.error.issues[0]?.message || 'Invalid query parameters.' });
+    return res
+      .status(400)
+      .json({ error: result.error.issues[0]?.message || 'Invalid query parameters.' });
   }
   req.validatedQuery = result.data;
   return next();
