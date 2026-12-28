@@ -21,6 +21,39 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  commitlint:
+    name: Commitlint (Conventional Commits)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npx commitlint --from "${{ github.event.pull_request.base.sha }}" --to "${{ github.event.pull_request.head.sha }}" --verbose
+
+  quality:
+    name: Code Quality, Duplication & License Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npm --prefix Amanah-backend ci
+      - run: npm --prefix amanah-frontend ci
+      - run: npx eslint Amanah-backend scripts api
+      - run: npm run jscpd
+      - run: npm run license-check
+
   backend:
     name: Backend Tests, Coverage & Audit
     runs-on: ubuntu-latest
@@ -90,3 +123,31 @@ jobs:
           sleep 3
           k6 run -e BASE_URL=http://127.0.0.1:5050 -e STAGE=100 loadtests/k6-smoke.js
           kill $SRV_PID || true
+
+  clean-machine-setup:
+    name: Clean-Machine Setup (<30 min proof)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_ENV: test
+      JWT_SECRET: ci-setup-jwt-secret-placeholder-not-for-prod
+      OTP_SECRET: ci-setup-otp-secret-placeholder-not-for-prod
+      SECRET_TRANSFER_PATH: /api/admin/secure-aid-fund-transfer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - name: Timed clean install, lint, test, and build
+        run: |
+          START=$(date +%s)
+          npm ci
+          npm --prefix Amanah-backend ci
+          npm --prefix amanah-frontend ci
+          npm run lint
+          npm --prefix Amanah-backend test
+          npm --prefix amanah-frontend test
+          npm --prefix amanah-frontend run build
+          ELAPSED=$(( $(date +%s) - START ))
+          echo "Clean-machine setup completed in ${ELAPSED}s (target < 1800s)"
+          test "$ELAPSED" -lt 1800
