@@ -29,11 +29,13 @@ test('2. Aid request form submits cleanly with mocked backend API', async ({ pag
   await expect(page.getByText(/SUCCESS/i)).toBeVisible();
 });
 
-test('3. Direct jumps to /dashboard, /admin-login, and /transferaid redirect to /', async ({ page }) => {
-  for (const path of ['/dashboard', '/admin-login', '/transferaid']) {
+test('3. Direct jumps to protected routes redirect to / and /dashboard returns 404', async ({ page }) => {
+  for (const path of ['/admin-login', '/enrollment', '/transferaid']) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/$/);
   }
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: /404/ })).toBeVisible();
 });
 
 test('4. Home page renders <main> landmark, skip link, and canonical/JSON-LD SEO tags', async ({ page }) => {
