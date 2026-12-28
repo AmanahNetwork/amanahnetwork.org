@@ -20,6 +20,7 @@ import jobRoutes from '../routes/jobs.js';
 import privacyRoutes from '../routes/privacy.js';
 import { createTransferRouter } from '../routes/transfers.js';
 import logger from '../utils/logger.js';
+import { verifyRequiredUniqueIndexes } from '../utils/indexHealth.js';
 import { captureExceptionSafe, initSentry } from '../utils/sentry.js';
 
 if (process.env.NODE_ENV !== 'test') {
@@ -148,11 +149,16 @@ app.get('/api/ready', async (req, res) => {
     (process.env.UPSTASH_REDIS_REST_URL || '').trim() &&
       (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
   );
-  const ok = dbReady;
+  const indexCheck = dbReady
+    ? await verifyRequiredUniqueIndexes()
+    : { ok: false, missing: [] };
+  const ok = dbReady && indexCheck.ok;
   return res.status(ok ? 200 : 503).json({
     ready: ok,
     checks: {
       database: dbReady ? 'ok' : 'not_connected',
+      indexes: !dbReady ? 'skipped' : indexCheck.ok ? 'ok' : 'missing',
+      ...(dbReady && !indexCheck.ok ? { missingIndexes: indexCheck.missing } : {}),
       redis: redisConfigured ? 'configured' : 'not_configured'
     },
     requestId: req.id
