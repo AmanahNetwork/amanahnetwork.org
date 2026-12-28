@@ -55,6 +55,7 @@ jobs:
       - run: npm run license-check
       - run: npm run branding-check
       - run: npm run validate-org
+      - run: npm run link-check
 
   backend:
     name: Backend Tests, Coverage & Audit

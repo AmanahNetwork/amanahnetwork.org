@@ -19,6 +19,7 @@
     "license-check": "node scripts/check-licenses.mjs",
     "branding-check": "node scripts/check-hardcoded-branding.mjs",
     "validate-org": "node scripts/validate-org-profile.mjs",
+    "link-check": "node scripts/check-doc-links.mjs",
     "security-check": "npm audit && cd Amanah-backend && npm audit && cd ../amanah-frontend && npm audit"
   },
   "dependencies": {
