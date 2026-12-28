@@ -2,12 +2,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import * as Sentry from '@sentry/react';
 import { AuthProvider, useAuth } from '../context/AuthContext';
+import ErrorBoundary from '../components/ErrorBoundary';
 import Contact from '../features/public/Contact';
 import RequestAid from '../features/public/RequestAid';
 import Donate from '../features/public/Donate';
 import Dashboard from '../features/admin/Dashboard';
 import api from '../api';
+
+vi.mock('@sentry/react', () => ({
+  captureException: vi.fn()
+}));
 
 vi.mock('../api', () => ({
   default: {
@@ -244,5 +250,29 @@ describe('Dashboard feature', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /Send Email/i }));
     await waitFor(() => expect(screen.getByText(/Ledger report sent successfully/i)).toBeVisible());
+  });
+});
+
+describe('ErrorBoundary', () => {
+  it('captures render errors in Sentry and displays fallback UI', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    function Boom() {
+      throw new Error('Render crash test');
+    }
+
+    render(
+      <ErrorBoundary>
+        <Boom />
+      </ErrorBoundary>
+    );
+
+    expect(screen.getByRole('heading', { name: /Something Went Wrong/i })).toBeVisible();
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(Sentry.captureException.mock.calls[0][0]).toBeInstanceOf(Error);
+    expect(Sentry.captureException.mock.calls[0][0].message).toBe('Render crash test');
+    expect(Sentry.captureException.mock.calls[0][1]).toHaveProperty('extra.componentStack');
+
+    errorSpy.mockRestore();
   });
 });

@@ -1,0 +1,74 @@
+name: Sentry Release & Source Maps
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sentry-release:
+    name: Upload Source Maps & Mark Sentry Release
+    runs-on: ubuntu-latest
+    env:
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG || 'amanah-network' }}
+      SENTRY_FRONTEND_PROJECT: ${{ vars.SENTRY_FRONTEND_PROJECT || 'amanah-frontend' }}
+      SENTRY_BACKEND_PROJECT: ${{ vars.SENTRY_BACKEND_PROJECT || 'amanah-backend' }}
+    steps:
+      - name: Check SENTRY_AUTH_TOKEN availability
+        id: check
+        run: |
+          if [ -n "${SENTRY_AUTH_TOKEN:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "SENTRY_AUTH_TOKEN secret not configured; skipping source map upload and release marker."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.enabled == 'true'
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.enabled == 'true'
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+          cache-dependency-path: amanah-frontend/package-lock.json
+
+      - name: Build frontend with hidden source maps
+        if: steps.check.outputs.enabled == 'true'
+        working-directory: amanah-frontend
+        env:
+          SENTRY_UPLOAD_SOURCEMAPS: '1'
+          VITE_SENTRY_ENV: production
+          VITE_SENTRY_RELEASE: ${{ github.sha }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Sentry CLI
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          curl -fsSL https://cli.sentry.dev/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Create release, upload frontend source maps, and record deploy
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          sentry release create "$SENTRY_ORG/${{ github.sha }}" \
+            --project "$SENTRY_FRONTEND_PROJECT" \
+            --project "$SENTRY_BACKEND_PROJECT"
+          sentry sourcemap inject ./amanah-frontend/dist
+          sentry sourcemap upload \
+            --org "$SENTRY_ORG" \
+            --project "$SENTRY_FRONTEND_PROJECT" \
+            --release "${{ github.sha }}" \
+            ./amanah-frontend/dist
+          sentry release set-commits "$SENTRY_ORG/${{ github.sha }}" --auto || true
+          sentry release finalize "$SENTRY_ORG/${{ github.sha }}"
+          sentry release deploy "$SENTRY_ORG/${{ github.sha }}" production

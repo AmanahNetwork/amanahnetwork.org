@@ -4,7 +4,16 @@ import react from '@vitejs/plugin-react';
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  define: {
+    'import.meta.env.VITE_SENTRY_ENV': JSON.stringify(
+      process.env.VITE_SENTRY_ENV || process.env.VERCEL_ENV || ''
+    ),
+    'import.meta.env.VITE_SENTRY_RELEASE': JSON.stringify(
+      process.env.VITE_SENTRY_RELEASE || process.env.VERCEL_GIT_COMMIT_SHA || ''
+    )
+  },
   build: {
+    sourcemap: process.env.SENTRY_UPLOAD_SOURCEMAPS === '1' ? 'hidden' : false,
     rollupOptions: {
       output: {
         manualChunks(id) {
