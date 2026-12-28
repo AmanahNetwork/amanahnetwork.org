@@ -350,10 +350,12 @@ test('7. Privacy consent logging and rights request admin workflow succeed on re
     .post('/api/privacy/request')
     .send({ email: 'citizen@example.org', requestType: 'ACCESS', details: 'Copy of records' });
   assert.equal(reqCreated.status, 201);
+  assert.ok(reqCreated.body.dueAt, 'PrivacyRequest must return SLA dueAt timestamp');
 
   const list = await request(app).get('/api/admin/privacy/requests').set('Cookie', adminCookies);
   assert.equal(list.status, 200);
   assert.equal(list.body.items.length, 1);
+  assert.equal(list.body.sla.overdueCount, 0);
 
   const patched = await request(app)
     .patch(`/api/admin/privacy/requests/${reqCreated.body.requestId}`)

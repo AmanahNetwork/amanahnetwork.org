@@ -8,10 +8,13 @@ const DeadLetterJobSchema = new mongoose.Schema(
     payloadSummary: { type: mongoose.Schema.Types.Mixed, default: {} },
     attempts: { type: Number, default: 1 },
     status: { type: String, enum: ['OPEN', 'RETRIED', 'RESOLVED'], default: 'OPEN', index: true },
-    createdAt: { type: Date, default: Date.now, index: true }
+    createdAt: { type: Date, default: Date.now }
   },
   { collection: 'deadletterjobs' }
 );
+
+// Automated retention: expire resolved/old DLQ payloads after 90 days
+DeadLetterJobSchema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 60 * 60 });
 
 const DeadLetterJob =
   mongoose.models.DeadLetterJob || mongoose.model('DeadLetterJob', DeadLetterJobSchema);

@@ -17,12 +17,19 @@ const PrivacyRequestSchema = new mongoose.Schema(
     },
     resolutionNote: { type: String, trim: true, maxlength: 1000, default: '' },
     resolvedBy: { type: String, default: null },
-    resolvedAt: { type: Date, default: null }
+    resolvedAt: { type: Date, default: null },
+    // FLAG FOR LAWYER: confirm statutory SLA window under DPDP rules (default 30 days)
+    dueAt: {
+      type: Date,
+      default: () => new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      index: true
+    }
   },
   { timestamps: true }
 );
 
 PrivacyRequestSchema.index({ status: 1, createdAt: -1 });
+PrivacyRequestSchema.index({ status: 1, dueAt: 1 });
 
 const PrivacyRequest =
   mongoose.models.PrivacyRequest || mongoose.model('PrivacyRequest', PrivacyRequestSchema);

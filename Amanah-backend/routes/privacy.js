@@ -92,6 +92,7 @@ router.post('/api/privacy/request', contactLimiter, botProtection, async (req, r
     return res.status(201).json({
       requestId: doc._id,
       status: doc.status,
+      dueAt: doc.dueAt,
       message: 'Your privacy request has been logged for review.'
     });
   } catch (err) {
@@ -115,13 +116,18 @@ router.get(
       const status = typeof req.query?.status === 'string' ? req.query.status.trim().toUpperCase() : '';
       const filter = ALLOWED_STATUSES.has(status) ? { status } : {};
 
-      const [items, total] = await Promise.all([
+      const [items, total, overdueCount] = await Promise.all([
         PrivacyRequest.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).select('-__v').lean(),
-        PrivacyRequest.countDocuments(filter)
+        PrivacyRequest.countDocuments(filter),
+        PrivacyRequest.countDocuments({
+          status: { $in: ['OPEN', 'IN_PROGRESS'] },
+          dueAt: { $lt: new Date() }
+        })
       ]);
 
       return res.status(200).json({
         items,
+        sla: { overdueCount },
         pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
       });
     } catch (err) {
