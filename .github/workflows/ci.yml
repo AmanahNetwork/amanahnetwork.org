@@ -53,6 +53,8 @@ jobs:
       - run: npx eslint Amanah-backend scripts api
       - run: npm run jscpd
       - run: npm run license-check
+      - run: npm run branding-check
+      - run: npm run validate-org
 
   backend:
     name: Backend Tests, Coverage & Audit
