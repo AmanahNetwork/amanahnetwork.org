@@ -292,27 +292,42 @@ export async function sendLedgerEmail(req, res) {
   try {
     await connectDB();
     const query = buildLedgerQuery({ from, to, actionType });
-    const [totalsAgg, ledgerEntries] = await Promise.all([
+    const [totalsAgg, ledgerEntries, totalCount] = await Promise.all([
       Ledger.aggregate([
         { $match: query },
-        { $group: { _id: '$actionType', total: { $sum: '$amount' } } }
+        {
+          $group: {
+            _id: '$actionType',
+            totalMinor: { $sum: { $ifNull: ['$amountMinor', { $multiply: ['$amount', 100] }] } }
+          }
+        }
       ]),
-      Ledger.find(query).sort({ timestamp: -1 }).limit(500).lean()
+      Ledger.find(query).sort({ timestamp: -1 }).limit(500).lean(),
+      Ledger.countDocuments(query)
     ]);
-    const totalsMap = Object.fromEntries(totalsAgg.map((t) => [t._id, t.total]));
+    const totalsMap = Object.fromEntries(totalsAgg.map((t) => [t._id, Math.round(t.totalMinor)]));
+    const totalReceived = (totalsMap.RECEIVED || 0) / 100;
+    const totalSpent = (totalsMap.SPENT || 0) / 100;
+    const truncated = totalCount > ledgerEntries.length;
     const emailPayload = buildLedgerEmailPayload({
       ledgerEntries,
-      totalReceived: totalsMap.RECEIVED || 0,
-      totalSpent: totalsMap.SPENT || 0
+      totalReceived,
+      totalSpent,
+      totalCount
     });
     const mailRes = await sendMailHelper({ to: emailCheck.email, ...emailPayload });
     if (!mailRes.success)
       return res
         .status(502)
         .json({ error: mailRes.error || 'Failed to send ledger email via Resend.' });
-    return res
-      .status(200)
-      .json({ message: `Ledger report sent successfully to ${emailCheck.email}` });
+    return res.status(200).json({
+      message: truncated
+        ? `Ledger report sent to ${emailCheck.email} (latest ${ledgerEntries.length} of ${totalCount} entries included).`
+        : `Ledger report sent successfully to ${emailCheck.email}`,
+      truncated,
+      includedCount: ledgerEntries.length,
+      totalCount
+    });
   } catch (error) {
     logger.error({ err: error?.message || error }, 'Send ledger email error');
     return res.status(500).json({ error: 'Failed to send ledger email.' });
@@ -336,16 +351,45 @@ export async function getDonations(req, res) {
   }
 }
 
+let analyticsCache = { expiresAt: 0, payload: null };
+const ANALYTICS_CACHE_TTL_MS = 15000;
+
+export const invalidateAnalyticsCache = () => {
+  analyticsCache = { expiresAt: 0, payload: null };
+};
+
 export async function getAnalytics(req, res) {
   try {
+    const useCache = process.env.NODE_ENV !== 'test';
+    if (useCache && analyticsCache.payload && Date.now() < analyticsCache.expiresAt) {
+      res.setHeader('X-Cache', 'HIT');
+      return res.json(analyticsCache.payload);
+    }
     await connectDB();
     const totalsAgg = await Ledger.aggregate([
-      { $group: { _id: '$actionType', total: { $sum: '$amount' } } }
+      {
+        $group: {
+          _id: '$actionType',
+          totalMinor: { $sum: { $ifNull: ['$amountMinor', { $multiply: ['$amount', 100] }] } }
+        }
+      }
     ]);
-    const totalsMap = Object.fromEntries(totalsAgg.map((t) => [t._id, t.total]));
-    const received = totalsMap.RECEIVED || 0;
-    const spent = totalsMap.SPENT || 0;
-    return res.json({ totalDonated: received, totalSpent: spent, balance: received - spent });
+    const totalsMap = Object.fromEntries(totalsAgg.map((t) => [t._id, Math.round(t.totalMinor)]));
+    const receivedMinor = totalsMap.RECEIVED || 0;
+    const spentMinor = totalsMap.SPENT || 0;
+    const payload = {
+      totalDonated: receivedMinor / 100,
+      totalSpent: spentMinor / 100,
+      balance: (receivedMinor - spentMinor) / 100,
+      totalDonatedMinor: receivedMinor,
+      totalSpentMinor: spentMinor,
+      balanceMinor: receivedMinor - spentMinor
+    };
+    if (useCache) {
+      analyticsCache = { expiresAt: Date.now() + ANALYTICS_CACHE_TTL_MS, payload };
+    }
+    res.setHeader('X-Cache', 'MISS');
+    return res.json(payload);
   } catch (error) {
     logger.error({ err: error?.message || error }, 'Analytics route error');
     return res.status(500).json({ error: 'Failed to load analytics data' });

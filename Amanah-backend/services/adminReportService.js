@@ -35,9 +35,22 @@ export const buildLedgerQuery = ({ from, to, actionType }) => {
   return query;
 };
 
-export const buildLedgerEmailPayload = ({ ledgerEntries, totalReceived, totalSpent }) => {
+export const buildLedgerEmailPayload = ({
+  ledgerEntries,
+  totalReceived,
+  totalSpent,
+  totalCount
+}) => {
   const org = getOrgConfig();
   const safeSymbol = escapeHtml(org.currencySymbol);
+  const fullCount = typeof totalCount === 'number' ? totalCount : ledgerEntries.length;
+  const isTruncated = fullCount > ledgerEntries.length;
+  const truncationBannerHtml = isTruncated
+    ? `<div style="margin: 0 0 16px; padding: 10px 14px; background: #fffbeb; border: 1px solid #f59e0b; color: #92400e; font-size: 12px; border-radius: 4px;"><strong>Partial Table Notice:</strong> Showing the latest <strong>${ledgerEntries.length}</strong> of <strong>${fullCount}</strong> matching entries. Summary totals above include all ${fullCount} entries.</div>`
+    : '';
+  const truncationText = isTruncated
+    ? `\nNOTE: Table truncated to latest ${ledgerEntries.length} of ${fullCount} matching entries. Totals cover all ${fullCount} entries.`
+    : '';
   const rows = ledgerEntries
     .map(
       (e) => `
@@ -57,7 +70,8 @@ export const buildLedgerEmailPayload = ({ ledgerEntries, totalReceived, totalSpe
     preheader: `Official ${org.name} audit report. Total entries: ${ledgerEntries.length}.`,
     contentHtml: `
       <h2 style="color: ${escapeHtml(org.primaryColor)}; margin-top: 0; font-size: 20px;">Audit Ledger Report</h2>
-      <p style="margin: 4px 0 16px; color: #64748b; font-size: 13px;">Generated on ${escapeHtml(org.formatDateTime(Date.now()))} &bull; Total entries: <strong>${ledgerEntries.length}</strong></p>
+      <p style="margin: 4px 0 16px; color: #64748b; font-size: 13px;">Generated on ${escapeHtml(org.formatDateTime(Date.now()))} &bull; Matching entries: <strong>${fullCount}</strong>${isTruncated ? ` (showing latest ${ledgerEntries.length})` : ''}</p>
+      ${truncationBannerHtml}
       <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 15px;">
         <tr>
           <td style="padding: 10px; text-align: center;">
@@ -98,7 +112,7 @@ export const buildLedgerEmailPayload = ({ ledgerEntries, totalReceived, totalSpe
     subject: `${org.shortName} Audit Ledger Report (${org.formatDate(Date.now())})`,
     fromName: `${org.shortName} Governance`,
     html,
-    text: `${org.shortName} Audit Ledger Report generated on ${org.formatDateTime(Date.now())}.\nTotal records: ${ledgerEntries.length}\nTotal Received: ${org.currency} ${totalReceived}\nTotal Disbursed: ${org.currency} ${totalSpent}\nCurrent Reserve: ${org.currency} ${totalReceived - totalSpent}.`
+    text: `${org.shortName} Audit Ledger Report generated on ${org.formatDateTime(Date.now())}.\nTotal matching records: ${fullCount} (included rows: ${ledgerEntries.length})${truncationText}\nTotal Received: ${org.currency} ${totalReceived}\nTotal Disbursed: ${org.currency} ${totalSpent}\nCurrent Reserve: ${org.currency} ${totalReceived - totalSpent}.`
   };
 };
 

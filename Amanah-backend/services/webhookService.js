@@ -9,7 +9,7 @@ import { getOrgConfig } from '../config/orgConfig.js';
 import { createLedgerEntry } from './ledgerService.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { safeCompare } from '../utils/security.js';
-import { toMinorUnits } from '../utils/money.js';
+import { shouldUseMinorUnits, toMinorUnits } from '../utils/money.js';
 import logger from '../utils/logger.js';
 
 export function verifyHmacHex(rawBody, signatureHeader, secret) {
@@ -94,9 +94,13 @@ const handleRefundProcessedEvent = async (event, session) => {
     { $set: { status: 'REFUNDED' } },
     { session }
   );
+  const refundMinor = toMinorUnits(refundInr);
+  const debitFilter = shouldUseMinorUnits()
+    ? { _id: getOrgConfig().reserveId, balanceMinor: { $gte: refundMinor } }
+    : { _id: getOrgConfig().reserveId, balance: { $gte: refundInr } };
   const debited = await TreasuryReserve.findOneAndUpdate(
-    { _id: getOrgConfig().reserveId, balance: { $gte: refundInr } },
-    { $inc: { balance: -refundInr, balanceMinor: -toMinorUnits(refundInr) } },
+    debitFilter,
+    { $inc: { balance: -refundInr, balanceMinor: -refundMinor } },
     { returnDocument: 'after', session }
   );
   if (!debited) {

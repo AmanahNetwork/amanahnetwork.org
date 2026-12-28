@@ -1,10 +1,11 @@
 import express from 'express';
+import crypto from 'crypto';
 import mongoose from 'mongoose';
 import Donation from '../models/Donation.js';
 import TreasuryReserve from '../models/TreasuryReserve.js';
 import { connectDB } from '../config/db.js';
 import { getOrgConfig } from '../config/orgConfig.js';
-import { createOrderSchema, verifyBankSchema } from '../config/schemas.js';
+import { createOrderSchema, verifyBankSchema, verifyPaymentSchema } from '../config/schemas.js';
 import { validateBody } from '../middleware/validate.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { validateEmailAddress, validatePhoneNumber } from '../utils/security.js';
@@ -103,13 +104,22 @@ const handleVerifyError = (res, error) => {
   return res.status(500).json({ error: safeMsg });
 };
 
+const buildOrderReceipt = (idempotencyKeyHeader) => {
+  const raw = typeof idempotencyKeyHeader === 'string' ? idempotencyKeyHeader.trim() : '';
+  if (raw.length >= 8 && raw.length <= 128) {
+    const hash = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 24);
+    return `rcpt_${hash}`;
+  }
+  return `receipt_${Date.now()}`;
+};
+
 router.post(
   '/api/payment/create-order',
   paymentLimiter,
   botProtection,
   validateBody(createOrderSchema),
   async (req, res) => {
-    const { amount, donorEmail, mobileNumber, projectTitle } = req.validatedBody;
+    const { amount, donorEmail, donorName, mobileNumber, projectTitle } = req.validatedBody;
     const emailCheck = validateEmailAddress(donorEmail);
     if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
 
@@ -123,9 +133,10 @@ router.post(
       const order = await createRazorpayOrder({
         amount: toMinorUnits(amount),
         currency: getOrgConfig().currency,
-        receipt: `receipt_${Date.now()}`,
+        receipt: buildOrderReceipt(req.headers['idempotency-key']),
         notes: {
           donorEmail: emailCheck.email,
+          donorName: donorName.slice(0, MAX_DONOR_NAME_LENGTH),
           projectTitle: projectTitle.slice(0, MAX_PROJECT_TITLE_LENGTH)
         }
       });
@@ -152,12 +163,16 @@ const parseVerifyPayload = (body = {}) => {
   return { ok: true, orderId, paymentId };
 };
 
-router.post('/api/payment/verify', paymentLimiter, async (req, res) => {
-  try {
-    const parsed = parseVerifyPayload(req.body);
-    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-    const { orderId, paymentId } = parsed;
-    const { donorEmail, amount, donorName, mobileNumber, projectTitle } = req.body || {};
+router.post(
+  '/api/payment/verify',
+  paymentLimiter,
+  validateBody(verifyPaymentSchema),
+  async (req, res) => {
+    try {
+      const parsed = parseVerifyPayload(req.validatedBody);
+      if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+      const { orderId, paymentId } = parsed;
+      const { donorEmail, amount, donorName, mobileNumber, projectTitle } = req.validatedBody;
 
     const reconciliation = await reconcilePaymentWithGateway({
       orderId,
@@ -211,7 +226,8 @@ router.post('/api/payment/verify', paymentLimiter, async (req, res) => {
   } catch (error) {
     return handleVerifyError(res, error);
   }
-});
+  }
+);
 
 router.post('/api/verify-bank', apiLimiter, validateBody(verifyBankSchema), async (req, res) => {
   const { accountNumber, ifsc, orgName } = req.validatedBody;
