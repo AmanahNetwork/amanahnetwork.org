@@ -1,5 +1,6 @@
 import express from 'express';
 import { connectDB } from '../config/db.js';
+import { webhookLimiter } from '../middleware/rateLimiters.js';
 import {
   buildTransferLookup,
   getRawBodyBuffer,
@@ -12,6 +13,7 @@ const router = express.Router();
 
 router.post(
   '/api/webhooks/razorpay',
+  webhookLimiter,
   express.raw({ type: 'application/json', limit: '256kb' }),
   async (req, res) => {
     const secret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
@@ -45,6 +47,7 @@ router.post(
 
 router.post(
   '/api/webhooks/payout',
+  webhookLimiter,
   express.raw({ type: 'application/json', limit: '256kb' }),
   async (req, res) => {
     const secret = (process.env.PAYOUT_WEBHOOK_SECRET || '').trim();

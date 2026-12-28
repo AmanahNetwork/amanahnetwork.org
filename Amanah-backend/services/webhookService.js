@@ -47,19 +47,20 @@ export async function processRazorpayWebhookEvent({ eventId, event }) {
       if (event.event === 'payment.captured') {
         const p = event.payload?.payment?.entity;
         const amountInr = Number(p?.amount) / 100;
-        if (!p?.id || !Number.isFinite(amountInr) || amountInr <= 0) return;
+        const paymentId = typeof p?.id === 'string' ? p.id.trim() : '';
+        if (!paymentId || !Number.isFinite(amountInr) || amountInr <= 0) return;
 
         await Donation.findOneAndUpdate(
-          { paymentId: p.id },
+          { paymentId: { $eq: paymentId } },
           {
             $setOnInsert: {
-              donorEmail: p.email || 'webhook@razorpay.invalid',
-              donorName: p.notes?.donorName || 'Razorpay Donor',
-              mobileNumber: p.contact || '0000000000',
-              projectTitle: p.notes?.projectTitle || 'General Donation',
-              orderId: p.order_id,
-              paymentId: p.id,
-              currency: p.currency || getOrgConfig().currency
+              donorEmail: typeof p.email === 'string' && p.email.trim() ? p.email.trim() : 'webhook@razorpay.invalid',
+              donorName: typeof p.notes?.donorName === 'string' && p.notes.donorName.trim() ? p.notes.donorName.trim() : 'Razorpay Donor',
+              mobileNumber: typeof p.contact === 'string' && p.contact.trim() ? p.contact.trim() : '0000000000',
+              projectTitle: typeof p.notes?.projectTitle === 'string' && p.notes.projectTitle.trim() ? p.notes.projectTitle.trim() : 'General Donation',
+              orderId: typeof p.order_id === 'string' ? p.order_id.trim() : '',
+              paymentId,
+              currency: typeof p.currency === 'string' && p.currency.trim() ? p.currency.trim() : getOrgConfig().currency
             },
             $set: { status: 'CAPTURED', amount: amountInr }
           },
@@ -70,18 +71,20 @@ export async function processRazorpayWebhookEvent({ eventId, event }) {
           { $inc: { balance: amountInr } },
           { upsert: true, session }
         );
-        await createLedgerEntry('RECEIVED', p.notes?.donorName || p.id, amountInr, p.id, session);
+        await createLedgerEntry('RECEIVED', typeof p.notes?.donorName === 'string' && p.notes.donorName.trim() ? p.notes.donorName.trim() : paymentId, amountInr, paymentId, session);
       }
 
       if (event.event === 'refund.processed') {
         const r = event.payload?.refund?.entity;
         const refundInr = Number(r?.amount) / 100;
-        if (!r?.id || !r?.payment_id || !Number.isFinite(refundInr) || refundInr <= 0) return;
+        const refundId = typeof r?.id === 'string' ? r.id.trim() : '';
+        const refundPaymentId = typeof r?.payment_id === 'string' ? r.payment_id.trim() : '';
+        if (!refundId || !refundPaymentId || !Number.isFinite(refundInr) || refundInr <= 0) return;
 
-        const existingRefund = await Ledger.findOne({ actionType: 'SPENT', transactionId: String(r.id) }).session(session);
+        const existingRefund = await Ledger.findOne({ actionType: 'SPENT', transactionId: { $eq: refundId } }).session(session);
         if (existingRefund) return;
 
-        await Donation.updateOne({ paymentId: r.payment_id }, { $set: { status: 'REFUNDED' } }, { session });
+        await Donation.updateOne({ paymentId: { $eq: refundPaymentId } }, { $set: { status: 'REFUNDED' } }, { session });
         const debited = await TreasuryReserve.findOneAndUpdate(
           { _id: getOrgConfig().reserveId, balance: { $gte: refundInr } },
           { $inc: { balance: -refundInr } },
@@ -92,7 +95,7 @@ export async function processRazorpayWebhookEvent({ eventId, event }) {
           err.status = 409;
           throw err;
         }
-        await createLedgerEntry('SPENT', `REFUND:${r.payment_id}`, refundInr, r.id, session);
+        await createLedgerEntry('SPENT', `REFUND:${refundPaymentId}`, refundInr, refundId, session);
       }
     });
     return { status: 200, body: { received: true } };

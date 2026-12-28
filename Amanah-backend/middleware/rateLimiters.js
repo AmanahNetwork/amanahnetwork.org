@@ -142,3 +142,19 @@ export const ledgerEmailLimiter = createRedisLimiter({
   keyGenerator: (req) => `ledger_email:${req.user?._id || req.user?.email || ipKeyGenerator(req.ip)}`,
   message: { error: 'Too many ledger email requests. Please try again later.' }
 });
+
+export const webhookLimiter = createRedisLimiter({
+  prefix: 'webhook_ip',
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  failurePolicy: 'local-fallback',
+  message: { error: 'Too many webhook requests. Please try again later.' }
+});
+
+export const healthLimiter = createRedisLimiter({
+  prefix: 'health_ip',
+  windowMs: 60 * 1000,
+  max: 600,
+  failurePolicy: 'local-fallback',
+  message: { error: 'Too many readiness checks. Please slow down.' }
+});

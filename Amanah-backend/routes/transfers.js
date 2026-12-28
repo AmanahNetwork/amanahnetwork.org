@@ -1,7 +1,7 @@
 import express from 'express';
 import { body, validationResult } from 'express-validator';
 import adminAuth, { requirePermission } from '../middleware/adminAuth.js';
-import { transferIpLimiter, transferUserLimiter } from '../middleware/rateLimiters.js';
+import { apiLimiter, transferIpLimiter, transferUserLimiter } from '../middleware/rateLimiters.js';
 import { connectDB } from '../config/db.js';
 import { validateEmailAddress } from '../utils/security.js';
 import { executeAidTransfer } from '../services/transferService.js';
@@ -13,7 +13,7 @@ export function createTransferRouter(secretTransferPath) {
 
   const router = express.Router();
 
-  router.get(secretTransferPath, adminAuth, requirePermission('TRANSFER'), (_req, res) => {
+  router.get(secretTransferPath, apiLimiter, adminAuth, requirePermission('TRANSFER'), (_req, res) => {
     res.status(200).json({ message: 'Aid transfer gate operational. Use POST to execute fund transfers.' });
   });
 

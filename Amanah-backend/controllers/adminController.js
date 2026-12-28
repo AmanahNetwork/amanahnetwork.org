@@ -92,17 +92,18 @@ export async function approveAgent(req, res) {
   if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0]?.msg || 'Validation error' });
 
   const { agentId, email } = req.body || {};
+  const validAgentId = typeof agentId === 'string' && /^[0-9a-fA-F]{24}$/.test(agentId.trim()) ? agentId.trim() : '';
   let cleanEmail = '';
   if (email) {
     const emailCheck = validateEmailAddress(email);
     if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
     cleanEmail = normalizeEmail(emailCheck.email);
   }
-  if (!agentId && !cleanEmail) return res.status(400).json({ error: 'Provide either agentId or email to approve an agent.' });
+  if (!validAgentId && !cleanEmail) return res.status(400).json({ error: 'Provide either agentId or email to approve an agent.' });
 
   try {
     await connectDB();
-    const agent = await AuthorizedAgent.findOne(agentId ? { _id: agentId } : { email: cleanEmail });
+    const agent = await AuthorizedAgent.findOne(validAgentId ? { _id: { $eq: validAgentId } } : { email: { $eq: cleanEmail } });
     if (!agent) return res.status(404).json({ error: 'Authorized agent not found.' });
     if (agent.isVerified) {
       return res.status(200).json({ message: 'Agent is already verified.', agent: { id: agent._id, name: agent.name, email: agent.email, isVerified: true } });

@@ -29,10 +29,21 @@ const MIME = {
 };
 
 const server = http.createServer((req, res) => {
-  const cleanUrl = (req.url || '/').split('?')[0];
-  let filePath = path.join(distDir, cleanUrl === '/' ? 'index.html' : cleanUrl);
+  const rawPath = (req.url || '/').split('?')[0];
+  let safeRel = 'index.html';
+  if (rawPath !== '/') {
+    try {
+      safeRel = decodeURIComponent(rawPath).replace(/^\/+/, '');
+    } catch {
+      safeRel = 'index.html';
+    }
+  }
+  const resolvedCandidate = path.resolve(distDir, safeRel);
+  const indexHtmlPath = path.join(distDir, 'index.html');
+  const insideDist = resolvedCandidate === distDir || resolvedCandidate.startsWith(`${distDir}${path.sep}`);
+  let filePath = insideDist ? resolvedCandidate : indexHtmlPath;
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-    filePath = path.join(distDir, 'index.html');
+    filePath = indexHtmlPath;
   }
   const ext = path.extname(filePath);
   res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });

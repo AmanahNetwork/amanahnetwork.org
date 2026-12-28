@@ -9,7 +9,7 @@ import { getAllowedOrigins, getSecretTransferPath, validateStartupEnv } from '..
 import { getOrgConfig } from '../config/orgConfig.js';
 import { httpsRedirect, nosqlSanitizer } from '../middleware/security.js';
 import { createCsrfProtection, issueCsrfToken } from '../middleware/csrf.js';
-import { apiLimiter } from '../middleware/rateLimiters.js';
+import { apiLimiter, healthLimiter } from '../middleware/rateLimiters.js';
 import authRoutes from '../routes/auth.js';
 import paymentRoutes from '../routes/payments.js';
 import contactRoutes from '../routes/contact.js';
@@ -144,7 +144,7 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-app.get('/api/ready', async (req, res) => {
+app.get('/api/ready', healthLimiter, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const dbReady = mongoose.connection.readyState === 1;
   const redisConfigured = Boolean(
