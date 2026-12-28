@@ -19,9 +19,12 @@ export async function createLedgerEntry(actionType, target, amount, transactionI
     return await entry.save(session ? { session } : undefined);
   } catch (err) {
     if (err?.code === 11000) {
-      const query = Ledger.findOne({ actionType, transactionId: normalizedTxId });
-      if (session) query.session(session);
-      return await query;
+      // Inside an active MongoDB transaction, duplicate-key errors abort the server txn —
+      // rethrow immediately so callers roll back reserve updates instead of throwing code 251.
+      if (session && session.inTransaction()) {
+        throw err;
+      }
+      return await Ledger.findOne({ actionType, transactionId: normalizedTxId });
     }
     throw err;
   }

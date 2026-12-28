@@ -82,11 +82,7 @@ test('Property & Chaos: 60 randomized credits, spends, and duplicates preserve e
       if (session.inTransaction()) {
         await session.abortTransaction().catch(() => {});
       }
-      // KNOWN BUG REPORTED IN STEP 2 (to fix in Step 3):
-      // services/ledgerService.js catches 11000 and calls findOne() inside an already-aborted Mongo transaction,
-      // which MongoDB rejects with code 251 (NoSuchTransaction / TransactionAborted).
-      // Reserve still rolls back safely here — invariants remain intact.
-      assert.ok([11000, 251].includes(err.code), `Unexpected non-duplicate error: ${err.code} ${err.message}`);
+      assert.equal(err.code, 11000, `Expected duplicate-key 11000, got: ${err.code} ${err.message}`);
     } finally {
       await session.endSession();
     }

@@ -92,7 +92,7 @@ app.use(
       err.status = 403;
       return callback(err);
     },
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     exposedHeaders: ['X-CSRF-Token'],
     credentials: true
   })
@@ -131,6 +131,7 @@ app.use(privacyRoutes);
 app.use(createTransferRouter(secretTransferPath));
 
 app.get('/api/health', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const dbState = mongoose.connection.readyState;
   const statusMap = { 0: 'disconnected', 1: 'connected', 2: 'connecting', 3: 'disconnecting' };
   res.status(200).json({
@@ -144,6 +145,7 @@ app.get('/api/health', (req, res) => {
 });
 
 app.get('/api/ready', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const dbReady = mongoose.connection.readyState === 1;
   const redisConfigured = Boolean(
     (process.env.UPSTASH_REDIS_REST_URL || '').trim() &&
@@ -184,7 +186,7 @@ app.use((err, req, res, _next) => {
 const PORT = process.env.PORT || 5000;
 if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
   app.listen(PORT, () => {
-    logger.info({ port: PORT }, 'Amanah Backend Server running');
+    logger.info({ port: PORT }, `${orgConfig.name} Backend Server running`);
   });
 }
 
