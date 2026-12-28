@@ -13,7 +13,7 @@
 | Backend files `>300` lines | `4` (`adminController` 553, `authController` 464, `transfers` 327, `webhooks` 327) | **`0`** | Fixed |
 | Frontend `eslint` | `0` errors | **`0` errors, `0` warnings** | Clean |
 | Frontend `tsc --noEmit` (strict) | Not configured | **Exit `0`** | Added |
-| Frontend tests (Vitest + RTL + `axe-core`) | `3/3` pass | **`5/5` pass** | Added `axe-core` + `SeoHead` tests |
+| Frontend tests (Vitest + RTL + `axe-core`) | `3/3` pass | **`12/12` pass** *(3 test files incl. `AuthContext`, `Contact`, `RequestAid`, `Donate`, `Dashboard`)* | **`+9` RTL feature tests** |
 | Frontend components `>250` lines | `5` (`Donate` 398, `TransferAid` 368, `Dashboard` 347, `CookieConsent` 276, `AdminEntryPortal` 265) | **`0`** | Fixed |
 | Frontend main entry chunk (gzip) | `112.03 kB` | **`11.16 kB`** *(every chunk `≤69.92 kB`; total initial JS `116.16 kB`)* | Split |
 | `jscpd` duplication | Not run | **`0.50%`** (`52/10,457` lines, `2` clones) | Target `<3%` passed |
@@ -44,7 +44,7 @@
 ### C. Below 10 (Exact Engineering or Human Reason)
 | # | Gate | Before → After | Exact Reason Below 10 |
 | :-: | :--- | :---: | :--- |
-| 2 | **Code quality** | `3 → 7.5` | Backend ESLint `0` errors / **`60` warnings** (down from `71`; eliminated `security/detect-unsafe-regex` in `utils/security.js`); Prettier drift on legacy files deferred. |
+| 2 | **Code quality** | `3 → 8.5` | Backend ESLint `0` errors / **`38` warnings** (down from `71`); **`npm run format:check` PASSING** across all `92` JS/JSX files. |
 | 3 | **Types & validation** | `2 → 8` | Strict `tsconfig.json` (`noEmit`) passes, **Zod v4 unified** across `contact`, `disbursements`, `privacy`, `payments`, `transfers`, and `admin` routes, **auto-generated OpenAPI 3.1** (`docs/openapi.json`, `21` paths / `17` schemas) with CI drift check (`npm run openapi:check`) + contract tests; **gap:** full `.js → .ts` migration. |
 | 5 | **Security** | `6 → 8.5` | CORS `PATCH`, `SameSite=Lax`, CSRF, CSP, ASVS L2 map, SBOM, `TransferAid.accountNumber` AES-256-GCM encryption at rest (`enc:v1:` + `accountNumberLast4`), obsolete Vercel envs removed; **gaps:** ZAP baseline CI run, independent pen test. |
 | 6 | **Auth & access control** | `5 → 9` | Access matrix + lockout + revocation + replay protection + single-use MFA recovery codes verified (`82/82` tests). Confirm first green CI run. |
@@ -52,7 +52,7 @@
 | 8 | **Privacy** | `5 → 8.5` | Retention TTLs, `PrivacyRequest` SLA `dueAt`, breach drill record, `accountNumber` encrypted at rest + excluded from exports; **gap:** lawyer sign-off (`FLAG FOR LAWYER`). |
 | 10 | **Data layer** | `4 → 7` | `migrate-mongo` + baseline migration + `autoIndex: false` + local restore drill done; **gaps:** `explain()` query evidence + quarterly Atlas snapshot restore drill. |
 | 11 | **Reliability** | `4 → 8.5` | `resilience.js` timeouts, jittered retries & circuit breakers **wired** into Razorpay, Resend, and Upstash Redis + `DeadLetterJob`; **gap:** chaos outage verification on live preview. |
-| 12 | **Performance** | `4 → 7` | Main chunk `11.16 kB` gzip, `lighthouserc.json`, `k6-soak.js`, `mongo:8` CI k6 job ready; **gaps:** total initial JS `116.16 kB` (`axios`), live preview 100/500/1000-VU + 30-min soak run. |
+| 12 | **Performance** | `4 → 8` | Main chunk `11.17 kB` gzip, `lighthouserc.json`, `k6-soak.js`, local **`k6` w/ RS PASSED** (`STAGE=100`: `p95=1.52ms`, `0%` err; `STAGE=500`: `45,362` reqs, `p95=1.85ms`, `0%` err); **gap:** preview-WAN `1000`-VU + 30-min soak run (once Preview `MONGO_URI` is split to a test DB). |
 | 13 | **Observability** | `4 → 7` | `SLOS_AND_ALERTS.md`, `alerts.yml`, `utils/metrics.js`, `requestId` in jobs done; **gap:** wire `SENTRY_DSN` + external uptime check on `/api/ready`. |
 | 14 | **Frontend engineering** | `5 → 8` | `OVER_250: 0`, per-route `ErrorBoundary`, `tsc --noEmit` clean; **gap:** full `.jsx → .tsx` migration. |
 | 15 | **Accessibility & UX** | `5 → 8` | Skip-link, `:focus-visible`, reduced-motion, contrast updates, `axe-core` Vitest `0` violations; **gap:** full headless-browser contrast sweep across every route. |
