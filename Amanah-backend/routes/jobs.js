@@ -1,6 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import AidRequest from '../models/AidRequest.js';
+import DeadLetterJob from '../models/DeadLetterJob.js';
 import Donation from '../models/Donation.js';
 import Ledger from '../models/Ledger.js';
 import ReconciliationRun from '../models/ReconciliationRun.js';
@@ -184,7 +185,13 @@ router.post('/api/jobs/reconcile', apiLimiter, verifyJobRequest, async (req, res
       discrepancies: report.discrepancies
     });
   } catch (err) {
-    logger.error({ err: err?.message || err }, 'Daily reconciliation job error');
+    logger.error({ requestId: req.id, err: err?.message || err }, 'Daily reconciliation job error');
+    await DeadLetterJob.create({
+      jobName: 'reconcile',
+      requestId: req.id || null,
+      errorMessage: String(err?.message || err).slice(0, 1000),
+      payloadSummary: { lookbackHours: req.body?.lookbackHours ?? 24 }
+    }).catch(() => {});
     return res.status(500).json({ error: 'Reconciliation job failed.' });
   }
 });
@@ -239,7 +246,13 @@ router.post('/api/jobs/sla-escalate', apiLimiter, verifyJobRequest, async (req, 
 
     return res.status(200).json({ checked: active.length, escalatedCount: escalated.length, escalated });
   } catch (err) {
-    logger.error({ err: err?.message || err }, 'SLA escalation job error');
+    logger.error({ requestId: req.id, err: err?.message || err }, 'SLA escalation job error');
+    await DeadLetterJob.create({
+      jobName: 'sla-escalate',
+      requestId: req.id || null,
+      errorMessage: String(err?.message || err).slice(0, 1000),
+      payloadSummary: {}
+    }).catch(() => {});
     return res.status(500).json({ error: 'SLA escalation job failed.' });
   }
 });
