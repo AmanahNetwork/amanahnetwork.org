@@ -80,7 +80,7 @@ const applyAtomicTransition = async ({ id, current, toStatus, actorRole, note, i
     at: now
   };
   return AidRequest.findOneAndUpdate(
-    { _id: id, status: current.status },
+    { _id: { $eq: String(id) }, status: { $eq: String(current.status) } },
     {
       $set: buildTransitionFields({ current, toStatus, note, user, linkedTransferId, now }),
       $push: { history: event }
@@ -155,7 +155,7 @@ const extractTransitionKey = (req) =>
 
 const executeTransitionRequest = async ({ req, id, toStatus, note, linkedTransferId, idempotencyKey }) => {
   await connectDB();
-  const current = await AidRequest.findById(id).lean();
+  const current = await AidRequest.findOne({ _id: { $eq: String(id) } }).lean();
   if (!current) return { status: 404, body: { error: 'Aid request not found.' } };
 
   const replayed = findReplayEvent(current, idempotencyKey);

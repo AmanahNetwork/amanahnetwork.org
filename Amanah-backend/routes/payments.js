@@ -115,7 +115,9 @@ router.post('/api/payment/create-order', paymentLimiter, botProtection, validate
 });
 
 const parseVerifyPayload = (body = {}) => {
-  const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = body;
+  const orderId = typeof body.razorpay_order_id === 'string' ? body.razorpay_order_id.trim() : '';
+  const paymentId = typeof body.razorpay_payment_id === 'string' ? body.razorpay_payment_id.trim() : '';
+  const signature = typeof body.razorpay_signature === 'string' ? body.razorpay_signature.trim() : '';
   if (!orderId || !paymentId || !signature) return { ok: false, error: 'Missing required payment verification parameters.' };
   if (!verifyPaymentSignature({ orderId, paymentId, signature })) {
     logger.warn({ paymentId }, 'HMAC signature mismatch for payment');
@@ -141,7 +143,7 @@ router.post('/api/payment/verify', paymentLimiter, async (req, res) => {
     if (!donorEmailCheck.valid) return res.status(400).json({ error: donorEmailCheck.error });
 
     await connectDB();
-    if (await Donation.findOne({ paymentId })) {
+    if (await Donation.findOne({ paymentId: { $eq: paymentId } })) {
       return res.status(200).json({ status: 'success', message: 'Payment already verified and recorded.' });
     }
 
