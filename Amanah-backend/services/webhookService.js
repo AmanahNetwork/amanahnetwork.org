@@ -36,6 +36,64 @@ export function buildTransferLookup(referenceId, providerPayoutId) {
   return clauses.length === 1 ? clauses[0] : { $or: clauses };
 }
 
+const nonEmptyStr = (value, fallback = '') =>
+  typeof value === 'string' && value.trim() ? value.trim() : fallback;
+
+const handleCapturedPaymentEvent = async (event, session) => {
+  const p = event.payload?.payment?.entity;
+  const amountInr = Number(p?.amount) / 100;
+  const paymentId = nonEmptyStr(p?.id);
+  if (!paymentId || !Number.isFinite(amountInr) || amountInr <= 0) return;
+
+  const donorName = nonEmptyStr(p.notes?.donorName, 'Razorpay Donor');
+  await Donation.findOneAndUpdate(
+    { paymentId: { $eq: paymentId } },
+    {
+      $setOnInsert: {
+        donorEmail: nonEmptyStr(p.email, 'webhook@razorpay.invalid'),
+        donorName,
+        mobileNumber: nonEmptyStr(p.contact, '0000000000'),
+        projectTitle: nonEmptyStr(p.notes?.projectTitle, 'General Donation'),
+        orderId: nonEmptyStr(p.order_id),
+        paymentId,
+        currency: nonEmptyStr(p.currency, getOrgConfig().currency)
+      },
+      $set: { status: 'CAPTURED', amount: amountInr, amountMinor: toMinorUnits(amountInr) }
+    },
+    { upsert: true, session }
+  );
+  await TreasuryReserve.findOneAndUpdate(
+    { _id: getOrgConfig().reserveId },
+    { $inc: { balance: amountInr, balanceMinor: toMinorUnits(amountInr) } },
+    { upsert: true, session }
+  );
+  await createLedgerEntry('RECEIVED', nonEmptyStr(p.notes?.donorName, paymentId), amountInr, paymentId, session);
+};
+
+const handleRefundProcessedEvent = async (event, session) => {
+  const r = event.payload?.refund?.entity;
+  const refundInr = Number(r?.amount) / 100;
+  const refundId = nonEmptyStr(r?.id);
+  const refundPaymentId = nonEmptyStr(r?.payment_id);
+  if (!refundId || !refundPaymentId || !Number.isFinite(refundInr) || refundInr <= 0) return;
+
+  const existingRefund = await Ledger.findOne({ actionType: 'SPENT', transactionId: { $eq: refundId } }).session(session);
+  if (existingRefund) return;
+
+  await Donation.updateOne({ paymentId: { $eq: refundPaymentId } }, { $set: { status: 'REFUNDED' } }, { session });
+  const debited = await TreasuryReserve.findOneAndUpdate(
+    { _id: getOrgConfig().reserveId, balance: { $gte: refundInr } },
+    { $inc: { balance: -refundInr, balanceMinor: -toMinorUnits(refundInr) } },
+    { returnDocument: 'after', session }
+  );
+  if (!debited) {
+    const err = new Error('Insufficient treasury reserve for refund.');
+    err.status = 409;
+    throw err;
+  }
+  await createLedgerEntry('SPENT', `REFUND:${refundPaymentId}`, refundInr, refundId, session);
+};
+
 export async function processRazorpayWebhookEvent({ eventId, event }) {
   const session = await mongoose.startSession();
   try {
@@ -44,60 +102,8 @@ export async function processRazorpayWebhookEvent({ eventId, event }) {
         { eventId, provider: 'razorpay', event: event.event, createdAt: new Date() },
         { session }
       );
-
-      if (event.event === 'payment.captured') {
-        const p = event.payload?.payment?.entity;
-        const amountInr = Number(p?.amount) / 100;
-        const paymentId = typeof p?.id === 'string' ? p.id.trim() : '';
-        if (!paymentId || !Number.isFinite(amountInr) || amountInr <= 0) return;
-
-        await Donation.findOneAndUpdate(
-          { paymentId: { $eq: paymentId } },
-          {
-            $setOnInsert: {
-              donorEmail: typeof p.email === 'string' && p.email.trim() ? p.email.trim() : 'webhook@razorpay.invalid',
-              donorName: typeof p.notes?.donorName === 'string' && p.notes.donorName.trim() ? p.notes.donorName.trim() : 'Razorpay Donor',
-              mobileNumber: typeof p.contact === 'string' && p.contact.trim() ? p.contact.trim() : '0000000000',
-              projectTitle: typeof p.notes?.projectTitle === 'string' && p.notes.projectTitle.trim() ? p.notes.projectTitle.trim() : 'General Donation',
-              orderId: typeof p.order_id === 'string' ? p.order_id.trim() : '',
-              paymentId,
-              currency: typeof p.currency === 'string' && p.currency.trim() ? p.currency.trim() : getOrgConfig().currency
-            },
-            $set: { status: 'CAPTURED', amount: amountInr, amountMinor: toMinorUnits(amountInr) }
-          },
-          { upsert: true, session }
-        );
-        await TreasuryReserve.findOneAndUpdate(
-          { _id: getOrgConfig().reserveId },
-          { $inc: { balance: amountInr, balanceMinor: toMinorUnits(amountInr) } },
-          { upsert: true, session }
-        );
-        await createLedgerEntry('RECEIVED', typeof p.notes?.donorName === 'string' && p.notes.donorName.trim() ? p.notes.donorName.trim() : paymentId, amountInr, paymentId, session);
-      }
-
-      if (event.event === 'refund.processed') {
-        const r = event.payload?.refund?.entity;
-        const refundInr = Number(r?.amount) / 100;
-        const refundId = typeof r?.id === 'string' ? r.id.trim() : '';
-        const refundPaymentId = typeof r?.payment_id === 'string' ? r.payment_id.trim() : '';
-        if (!refundId || !refundPaymentId || !Number.isFinite(refundInr) || refundInr <= 0) return;
-
-        const existingRefund = await Ledger.findOne({ actionType: 'SPENT', transactionId: { $eq: refundId } }).session(session);
-        if (existingRefund) return;
-
-        await Donation.updateOne({ paymentId: { $eq: refundPaymentId } }, { $set: { status: 'REFUNDED' } }, { session });
-        const debited = await TreasuryReserve.findOneAndUpdate(
-          { _id: getOrgConfig().reserveId, balance: { $gte: refundInr } },
-          { $inc: { balance: -refundInr, balanceMinor: -toMinorUnits(refundInr) } },
-          { returnDocument: 'after', session }
-        );
-        if (!debited) {
-          const err = new Error('Insufficient treasury reserve for refund.');
-          err.status = 409;
-          throw err;
-        }
-        await createLedgerEntry('SPENT', `REFUND:${refundPaymentId}`, refundInr, refundId, session);
-      }
+      if (event.event === 'payment.captured') await handleCapturedPaymentEvent(event, session);
+      if (event.event === 'refund.processed') await handleRefundProcessedEvent(event, session);
     });
     return { status: 200, body: { received: true } };
   } catch (err) {

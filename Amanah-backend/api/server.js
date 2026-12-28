@@ -144,24 +144,27 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+const getIndexCheckStatus = (dbReady, indexCheck) => {
+  if (!dbReady) return 'skipped';
+  return indexCheck.ok ? 'ok' : 'missing';
+};
+
+const isRedisConfigured = () =>
+  Boolean((process.env.UPSTASH_REDIS_REST_URL || '').trim() && (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim());
+
 app.get('/api/ready', healthLimiter, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const dbReady = mongoose.connection.readyState === 1;
-  const redisConfigured = Boolean(
-    (process.env.UPSTASH_REDIS_REST_URL || '').trim() &&
-      (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
-  );
-  const indexCheck = dbReady
-    ? await verifyRequiredUniqueIndexes()
-    : { ok: false, missing: [] };
+  const indexCheck = dbReady ? await verifyRequiredUniqueIndexes() : { ok: false, missing: [] };
   const ok = dbReady && indexCheck.ok;
+  const missingInfo = dbReady && !indexCheck.ok ? { missingIndexes: indexCheck.missing } : {};
   return res.status(ok ? 200 : 503).json({
     ready: ok,
     checks: {
       database: dbReady ? 'ok' : 'not_connected',
-      indexes: !dbReady ? 'skipped' : indexCheck.ok ? 'ok' : 'missing',
-      ...(dbReady && !indexCheck.ok ? { missingIndexes: indexCheck.missing } : {}),
-      redis: redisConfigured ? 'configured' : 'not_configured'
+      indexes: getIndexCheckStatus(dbReady, indexCheck),
+      ...missingInfo,
+      redis: isRedisConfigured() ? 'configured' : 'not_configured'
     },
     requestId: req.id
   });

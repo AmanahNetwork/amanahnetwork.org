@@ -72,28 +72,26 @@ export function hashOtp(email, otp) {
     .digest('hex');
 }
 
+const DOMAIN_LABEL_REGEX = /^[a-z0-9-]+$/;
+
+const isValidDomainName = (domain) => {
+  if (!domain || domain.includes('..')) return false;
+  const labels = domain.split('.');
+  return labels.length >= 2 && labels.every((label) => DOMAIN_LABEL_REGEX.test(label));
+};
+
 export function validateEmailAddress(email) {
-  if (typeof email !== 'string') {
-    return { valid: false, error: 'Email address is required.' };
-  }
+  if (typeof email !== 'string') return { valid: false, error: 'Email address is required.' };
   const normalized = email.trim().toLowerCase();
-  if (!normalized || normalized.length > 254) {
-    return { valid: false, error: 'Invalid email address.' };
-  }
+  if (!normalized || normalized.length > 254) return { valid: false, error: 'Invalid email address.' };
   const parts = normalized.split('@');
-  if (parts.length !== 2) {
-    return { valid: false, error: 'Invalid email address format.' };
-  }
+  if (parts.length !== 2) return { valid: false, error: 'Invalid email address format.' };
   const [local, domain] = parts;
   if (!local || local.includes('..') || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/.test(local)) {
     return { valid: false, error: 'Invalid email local part.' };
   }
-  if (!domain || domain.includes('..') || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) {
-    return { valid: false, error: 'Invalid email domain.' };
-  }
-  if (DISPOSABLE_DOMAINS.has(domain)) {
-    return { valid: false, error: 'Disposable email addresses are not permitted.' };
-  }
+  if (!isValidDomainName(domain)) return { valid: false, error: 'Invalid email domain.' };
+  if (DISPOSABLE_DOMAINS.has(domain)) return { valid: false, error: 'Disposable email addresses are not permitted.' };
   return { valid: true, email: normalized };
 }
 
