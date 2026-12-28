@@ -4,6 +4,9 @@
   "description": "",
   "type": "module",
   "main": "api/server.js",
+  "engines": {
+    "node": ">=22 <25"
+  },
   "scripts": {
     "start": "node api/server.js",
     "dev": "nodemon api/server.js",
