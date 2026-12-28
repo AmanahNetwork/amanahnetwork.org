@@ -6,6 +6,7 @@ import mongoose from 'mongoose';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { getAllowedOrigins, getSecretTransferPath, validateStartupEnv } from '../config/env.js';
+import { connectDB } from '../config/db.js';
 import { getOrgConfig } from '../config/orgConfig.js';
 import { httpsRedirect, nosqlSanitizer } from '../middleware/security.js';
 import { createCsrfProtection, issueCsrfToken } from '../middleware/csrf.js';
@@ -155,8 +156,20 @@ const isRedisConfigured = () =>
     (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
   );
 
+const ensureDbConnectedForReady = async (requestId) => {
+  if (mongoose.connection.readyState === 1 || !(process.env.MONGO_URI || '').trim()) {
+    return;
+  }
+  try {
+    await connectDB();
+  } catch (err) {
+    logger.warn({ requestId, err: err.message }, 'Readiness DB connect attempt failed');
+  }
+};
+
 app.get('/api/ready', healthLimiter, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  await ensureDbConnectedForReady(req.id);
   const dbReady = mongoose.connection.readyState === 1;
   const indexCheck = dbReady ? await verifyRequiredUniqueIndexes() : { ok: false, missing: [] };
   const ok = dbReady && indexCheck.ok;
