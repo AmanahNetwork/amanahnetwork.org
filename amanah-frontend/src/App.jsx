@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import Navbar from './components/Navbar';
-import { GovernanceGuard } from './components/GovernanceGaurd';
+import { GovernanceGuard } from './components/GovernanceGuard';
 import AdminGuard from './components/AdminGuard';
 import CookieConsent from './components/CookieConsent';
 import ErrorBoundary from './components/ErrorBoundary';
