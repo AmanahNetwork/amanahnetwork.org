@@ -2,6 +2,43 @@ import crypto from 'crypto';
 import Razorpay from 'razorpay';
 import { getOrgConfig } from '../config/orgConfig.js';
 import { safeCompare } from '../utils/security.js';
+import { CircuitBreaker, withRetryJitter, withTimeout } from './resilience.js';
+
+const razorpayBreaker = new CircuitBreaker({ name: 'razorpay', failureThreshold: 4, cooldownMs: 30000 });
+const RAZORPAY_TIMEOUT_MS = 8000;
+
+const isTransientGatewayError = (err) => {
+  const status = err?.statusCode ?? err?.status ?? err?.error?.code;
+  if (status === 429 || (typeof status === 'number' && status >= 500)) return true;
+  return ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND'].includes(err?.code);
+};
+
+export const createRazorpayOrder = async (orderParams) => {
+  const razorpay = getRazorpayClient();
+  if (!razorpay) {
+    const err = new Error('Payment gateway is not configured.');
+    err.status = 503;
+    throw err;
+  }
+  return razorpayBreaker.exec(() =>
+    withTimeout(() => razorpay.orders.create(orderParams), RAZORPAY_TIMEOUT_MS, 'razorpay.orders.create')
+  );
+};
+
+export const listRazorpayPayments = async (queryParams) => {
+  const razorpay = getRazorpayClient();
+  if (!razorpay) {
+    const err = new Error('Payment gateway is not configured.');
+    err.status = 503;
+    throw err;
+  }
+  return razorpayBreaker.exec(() =>
+    withRetryJitter(
+      () => withTimeout(() => razorpay.payments.all(queryParams), RAZORPAY_TIMEOUT_MS, 'razorpay.payments.all'),
+      { retries: 1, baseDelayMs: 150, shouldRetry: isTransientGatewayError }
+    )
+  );
+};
 
 export const getRazorpayClient = () => {
   const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
@@ -32,10 +69,17 @@ export const reconcilePaymentWithGateway = async ({ orderId, paymentId, expected
     throw err;
   }
 
-  const [payment, order] = await Promise.all([
-    razorpay.payments.fetch(paymentId),
-    razorpay.orders.fetch(orderId)
-  ]);
+  const [payment, order] = await razorpayBreaker.exec(() =>
+    withRetryJitter(
+      () =>
+        withTimeout(
+          () => Promise.all([razorpay.payments.fetch(paymentId), razorpay.orders.fetch(orderId)]),
+          RAZORPAY_TIMEOUT_MS,
+          'razorpay.reconcile'
+        ),
+      { retries: 1, baseDelayMs: 150, shouldRetry: isTransientGatewayError }
+    )
+  );
 
   if (!payment || !order) {
     return { valid: false, reason: 'Unable to fetch payment or order from Razorpay.' };
@@ -81,11 +125,18 @@ export const verifyBankAccountWithGateway = async ({ accountNumber, ifsc, orgNam
 
   const razorpayX = new Razorpay({ key_id: keyId, key_secret: keySecret });
   if (typeof razorpayX.accounts?.validate === 'function') {
-    const response = await razorpayX.accounts.validate({
-      account_number: accountNumber,
-      ifsc,
-      name: orgName || 'Beneficiary Name'
-    });
+    const response = await razorpayBreaker.exec(() =>
+      withTimeout(
+        () =>
+          razorpayX.accounts.validate({
+            account_number: accountNumber,
+            ifsc,
+            name: orgName || 'Beneficiary Name'
+          }),
+        RAZORPAY_TIMEOUT_MS,
+        'razorpayx.accounts.validate'
+      )
+    );
     return { valid: response?.status === 'active' };
   }
 

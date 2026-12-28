@@ -39,13 +39,26 @@ export const getOtpSecret = () => {
   return secret;
 };
 
-export const getSecureCookieOptions = (customMaxAge = 3600000) => ({
-  httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-  maxAge: customMaxAge,
-  path: '/'
-});
+export const getCookieSameSite = () => {
+  const configured = (process.env.COOKIE_SAMESITE || '').trim().toLowerCase();
+  if (configured === 'strict' || configured === 'lax' || configured === 'none') {
+    return configured;
+  }
+  // Same-origin via vercel.json rewrites — Lax prevents cross-site POST CSRF while preserving top-level navigations.
+  // Rollback: set COOKIE_SAMESITE=none if deploying frontend & backend on different sites.
+  return 'lax';
+};
+
+export const getSecureCookieOptions = (customMaxAge = 3600000) => {
+  const sameSite = getCookieSameSite();
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production' || sameSite === 'none',
+    sameSite,
+    maxAge: customMaxAge,
+    path: '/'
+  };
+};
 
 export const getSystemAdminId = () =>
   (process.env.SYSTEM_ADMIN_ID || 'system_master_admin').trim();

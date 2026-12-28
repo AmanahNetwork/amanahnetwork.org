@@ -3,3 +3,6 @@
 9e4e72cde4fc83bfeaed86687ba2831cafdb8d22:Amanah-backend/tests/privacyAndOps.test.js:generic-api-key:7
 c256b8d0ae12de27638c5699e2e21003e7e9a283:Amanah-backend/tests/workflows.test.js:generic-api-key:10
 c256b8d0ae12de27638c5699e2e21003e7e9a283:Amanah-backend/tests/workflows.test.js:generic-api-key:169
+e404358394194c81dda91c6eec3741aa85c270d7:Amanah-backend/tests/accessMatrix.test.js:generic-api-key:10
+e404358394194c81dda91c6eec3741aa85c270d7:Amanah-backend/tests/authAndAdmin.db.test.js:generic-api-key:11
+e404358394194c81dda91c6eec3741aa85c270d7:Amanah-backend/tests/moneyFlows.db.test.js:generic-api-key:10

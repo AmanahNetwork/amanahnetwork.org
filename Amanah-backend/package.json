@@ -4,11 +4,17 @@
   "description": "",
   "type": "module",
   "main": "api/server.js",
+  "engines": {
+    "node": ">=22 <25"
+  },
   "scripts": {
     "start": "node api/server.js",
     "dev": "nodemon api/server.js",
-    "test": "node --test tests/*.test.js",
-    "test:coverage": "node --test --experimental-test-coverage tests/*.test.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
+    "test:coverage": "node --test --test-concurrency=1 --experimental-test-coverage tests/*.test.js",
+    "typecheck": "tsc --noEmit",
+    "migrate:status": "migrate-mongo status",
+    "migrate:up": "migrate-mongo up",
     "security-check": "npm audit"
   },
   "keywords": [],
@@ -27,6 +33,7 @@
     "express-validator": "^7.3.2",
     "helmet": "^8.2.0",
     "jsonwebtoken": "^9.0.3",
+    "migrate-mongo": "^14.0.7",
     "mongoose": "^9.6.3",
     "pino": "^10.4.0",
     "razorpay": "^2.9.6",
@@ -34,8 +41,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "^10.3.0",
     "mongodb-memory-server": "^12.1.0",
     "nodemon": "^3.1.11",
-    "supertest": "^7.3.2"
+    "supertest": "^7.3.2",
+    "typescript": "^7.1.2"
   }
 }

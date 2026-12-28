@@ -29,14 +29,36 @@ test('2. Aid request form submits cleanly with mocked backend API', async ({ pag
   await expect(page.getByText(/SUCCESS/i)).toBeVisible();
 });
 
-test('3. Direct jumps to /dashboard, /admin-login, and /transferaid redirect to /', async ({ page }) => {
-  for (const path of ['/dashboard', '/admin-login', '/transferaid']) {
+test('3. Direct jumps to protected routes redirect to / and /dashboard returns 404', async ({ page }) => {
+  for (const path of ['/admin-login', '/enrollment', '/transferaid']) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/$/);
   }
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: /404/ })).toBeVisible();
 });
 
-test('4. Admin Vault screen renders TOTP form on configured secret path', async ({ page }) => {
+test('4. Home page renders <main> landmark, skip link, and canonical/JSON-LD SEO tags', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('main#main-content')).toBeVisible();
+  await expect(page.locator('a.skip-link')).toBeAttached();
+  const jsonLd = await page.locator('#org-jsonld').textContent();
+  expect(jsonLd || '').toContain('"Organization"');
+});
+
+test('5. Contact and Privacy Policy pages render cleanly without console errors', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  await page.goto('/contact');
+  await expect(page.locator('main')).toBeVisible();
+
+  await page.goto('/privacy');
+  await expect(page.locator('main')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('6. Admin Vault screen renders TOTP form on configured secret path', async ({ page }) => {
   const secretPath = process.env.E2E_VAULT_PATH || '';
   test.skip(!secretPath, 'Set E2E_VAULT_PATH to run vault unlock screen test.');
   await page.goto(secretPath);

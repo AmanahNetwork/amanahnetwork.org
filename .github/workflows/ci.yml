@@ -21,6 +21,42 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  commitlint:
+    name: Commitlint (Conventional Commits)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npx commitlint --from "${{ github.event.pull_request.base.sha }}" --to "${{ github.event.pull_request.head.sha }}" --verbose
+
+  quality:
+    name: Code Quality, Duplication & License Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npm --prefix Amanah-backend ci
+      - run: npm --prefix amanah-frontend ci
+      - run: npx eslint Amanah-backend scripts api
+      - run: npm run jscpd
+      - run: npm run license-check
+      - run: npm run branding-check
+      - run: npm run validate-org
+      - run: npm run link-check
+
   backend:
     name: Backend Tests, Coverage & Audit
     runs-on: ubuntu-latest
@@ -40,7 +76,8 @@ jobs:
           cache: npm
           cache-dependency-path: Amanah-backend/package-lock.json
       - run: npm ci
-      - run: node --test --experimental-test-coverage --test-coverage-lines=45 tests/*.test.js
+      - run: npm run typecheck
+      - run: node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-lines=75 tests/*.test.js
       - run: npm audit --audit-level=high
 
   frontend:
@@ -58,16 +95,27 @@ jobs:
           cache-dependency-path: amanah-frontend/package-lock.json
       - run: npm ci
       - run: npx eslint .
+      - run: npm run typecheck
       - run: npm test
       - run: npm run build
       - run: npm audit --audit-level=high
 
   k6-smoke:
-    name: k6 Smoke Gate (local isolated backend)
+    name: k6 Smoke Gate (with MongoDB replica set)
     runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:8
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\").ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       NODE_ENV: test
-      MONGO_URI: ''
+      MONGO_URI: mongodb://127.0.0.1:27017/amanah_ci_k6
       UPSTASH_REDIS_REST_URL: ''
       UPSTASH_REDIS_REST_TOKEN: ''
       RESEND_API_KEY: ''
@@ -78,15 +126,94 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: '.nvmrc'
           cache: npm
           cache-dependency-path: Amanah-backend/package-lock.json
       - uses: grafana/setup-k6-action@v1
       - run: npm --prefix Amanah-backend ci
-      - name: Start isolated server and run k6 STAGE=100 smoke
+      - name: Start server with MongoDB and run k6 STAGE=100 smoke
         run: |
           node -e "import('./Amanah-backend/api/server.js').then(({default:app})=>app.listen(5050,'127.0.0.1'))" &
           SRV_PID=$!
-          sleep 3
+          sleep 4
           k6 run -e BASE_URL=http://127.0.0.1:5050 -e STAGE=100 loadtests/k6-smoke.js
           kill $SRV_PID || true
+
+  e2e:
+    name: Playwright E2E (6 critical flows)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+          cache-dependency-path: amanah-frontend/package-lock.json
+      - run: npm --prefix amanah-frontend ci
+      - run: npm --prefix amanah-frontend exec playwright install --with-deps chromium
+      - run: npm --prefix amanah-frontend run build
+      - run: npm --prefix amanah-frontend run test:e2e
+
+  sbom:
+    name: CycloneDX SBOM Generation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - run: npm --prefix Amanah-backend ci --omit=dev
+      - run: npx --yes @cyclonedx/cyclonedx-npm --omit dev --output-file sbom-backend.json
+        working-directory: Amanah-backend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-backend
+          path: Amanah-backend/sbom-backend.json
+
+  zap-baseline:
+    name: OWASP ZAP Baseline Scan (local preview)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - run: npm --prefix amanah-frontend ci
+      - run: npm --prefix amanah-frontend run build
+      - name: Run ZAP baseline against built frontend
+        run: |
+          npx --prefix amanah-frontend vite preview --host 0.0.0.0 --port 4173 &
+          SRV_PID=$!
+          sleep 3
+          docker run --rm --network host ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t http://127.0.0.1:4173 -I
+          kill $SRV_PID || true
+
+  clean-machine-setup:
+    name: Clean-Machine Setup (<30 min proof)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_ENV: test
+      JWT_SECRET: ci-setup-jwt-secret-placeholder-not-for-prod
+      OTP_SECRET: ci-setup-otp-secret-placeholder-not-for-prod
+      SECRET_TRANSFER_PATH: /api/admin/secure-aid-fund-transfer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - name: Timed clean install, lint, test, and build
+        run: |
+          START=$(date +%s)
+          npm ci
+          npm --prefix Amanah-backend ci
+          npm --prefix amanah-frontend ci
+          npm run lint
+          npm --prefix Amanah-backend test
+          npm --prefix amanah-frontend test
+          npm --prefix amanah-frontend run build
+          ELAPSED=$(( $(date +%s) - START ))
+          echo "Clean-machine setup completed in ${ELAPSED}s (target < 1800s)"
+          test "$ELAPSED" -lt 1800

@@ -24,7 +24,7 @@ export const issueCsrfToken = (req, res, { rotate = false } = {}) => {
 };
 
 export const clearCsrfToken = (res) => {
-  const { maxAge, ...clearOptions } = getCsrfCookieOptions(0);
+  const { maxAge: _maxAge, ...clearOptions } = getCsrfCookieOptions(0);
   res.clearCookie(CSRF_COOKIE_NAME, clearOptions);
 };
 

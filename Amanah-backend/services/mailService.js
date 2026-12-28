@@ -1,7 +1,17 @@
 import { Resend } from 'resend';
 import { getOrgConfig } from '../config/orgConfig.js';
 import { escapeHtml } from '../utils/security.js';
+import { CircuitBreaker, withRetryJitter, withTimeout } from './resilience.js';
 import logger from '../utils/logger.js';
+
+const resendBreaker = new CircuitBreaker({ name: 'resend', failureThreshold: 5, cooldownMs: 30000 });
+const RESEND_TIMEOUT_MS = 8000;
+
+const isTransientMailError = (err) => {
+  const status = err?.statusCode ?? err?.status;
+  if (status === 429 || (typeof status === 'number' && status >= 500)) return true;
+  return ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND'].includes(err?.code);
+};
 
 const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
 const resend = resendApiKey ? new Resend(resendApiKey) : null;
@@ -110,7 +120,12 @@ export const sendMailHelper = async ({ to, subject, html, text, replyTo, fromNam
       payload.reply_to = String(replyTo).trim();
     }
 
-    const { data, error } = await resend.emails.send(payload);
+    const { data, error } = await resendBreaker.exec(() =>
+      withRetryJitter(
+        () => withTimeout(() => resend.emails.send(payload), RESEND_TIMEOUT_MS, 'resend.emails.send'),
+        { retries: 1, baseDelayMs: 200, shouldRetry: isTransientMailError }
+      )
+    );
     if (error) {
       logger.error({ err: error.message || error }, 'Resend API delivery failed');
       return { success: false, error: error.message || 'Resend delivery failed' };

@@ -45,6 +45,8 @@ Thumbs.db
 
 # Testing & Vercel
 coverage/
+.stryker-tmp/
+reports/
 .vercel/
 
 .vercel

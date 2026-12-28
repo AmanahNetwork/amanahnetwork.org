@@ -44,3 +44,9 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"  # OTP_
    ```
 3. Verify record counts match Atlas metrics and run the ledger-vs-reserve invariant + `auditChainHealthCheck`.
 4. Record restore duration (RTO) and snapshot age (RPO), then delete the temporary restore cluster.
+
+### Dated Drill Log
+| Date | Environment | Command / Method | RTO | RPO | Result |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| 2026-12-27 | Local wiredTiger replica set (`scripts/restore-drill.mjs`) | Export → empty DB restore → rebuild indexes → invariant & audit-chain verify | **`3.04 s`** (`exportMs=72`, `restoreMs=3039`) | Synthetic snapshot (`0` loss) | **PASS** (`drift=0`, `auditChain.valid=true`, `secretLeakCheck=PASS`, `piiMaskCheck=PASS`) |
+| *Pending* | MongoDB Atlas temp cluster | Quarterly Cloud Backup snapshot restore (steps 1–4 above) | *TBD* | *TBD* | *Human operator required* |

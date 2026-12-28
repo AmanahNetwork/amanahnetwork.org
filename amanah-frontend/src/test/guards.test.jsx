@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import AdminGuard from '../components/AdminGuard';
-import { GovernanceGuard } from '../components/GovernanceGaurd';
+import { GovernanceGuard } from '../components/GovernanceGuard';
 import PaymentSuccess from '../features/public/PaymentSuccess';
 
 const mockAuthState = {

@@ -91,9 +91,9 @@ const run = async () => {
   console.log(`[3/4] TreasuryReserve "${org.reserveId}" ready (currency=${org.currency}).`);
 
   let created = false;
-  let agent = await AuthorizedAgent.findOne({ email: adminEmail });
-  if (!agent) {
-    agent = await AuthorizedAgent.create({
+  const existingAgent = await AuthorizedAgent.findOne({ email: adminEmail });
+  if (!existingAgent) {
+    await AuthorizedAgent.create({
       name: adminName,
       email: adminEmail,
       password: initialPassword,

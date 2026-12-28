@@ -9,7 +9,7 @@ import { getAllowedOrigins, getSecretTransferPath, validateStartupEnv } from '..
 import { getOrgConfig } from '../config/orgConfig.js';
 import { httpsRedirect, nosqlSanitizer } from '../middleware/security.js';
 import { createCsrfProtection, issueCsrfToken } from '../middleware/csrf.js';
-import { apiLimiter } from '../middleware/rateLimiters.js';
+import { apiLimiter, healthLimiter } from '../middleware/rateLimiters.js';
 import authRoutes from '../routes/auth.js';
 import paymentRoutes from '../routes/payments.js';
 import contactRoutes from '../routes/contact.js';
@@ -20,6 +20,7 @@ import jobRoutes from '../routes/jobs.js';
 import privacyRoutes from '../routes/privacy.js';
 import { createTransferRouter } from '../routes/transfers.js';
 import logger from '../utils/logger.js';
+import { verifyRequiredUniqueIndexes } from '../utils/indexHealth.js';
 import { captureExceptionSafe, initSentry } from '../utils/sentry.js';
 
 if (process.env.NODE_ENV !== 'test') {
@@ -91,7 +92,7 @@ app.use(
       err.status = 403;
       return callback(err);
     },
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     exposedHeaders: ['X-CSRF-Token'],
     credentials: true
   })
@@ -130,6 +131,7 @@ app.use(privacyRoutes);
 app.use(createTransferRouter(secretTransferPath));
 
 app.get('/api/health', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const dbState = mongoose.connection.readyState;
   const statusMap = { 0: 'disconnected', 1: 'connected', 2: 'connecting', 3: 'disconnecting' };
   res.status(200).json({
@@ -142,17 +144,23 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-app.get('/api/ready', async (req, res) => {
+app.get('/api/ready', healthLimiter, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const dbReady = mongoose.connection.readyState === 1;
   const redisConfigured = Boolean(
     (process.env.UPSTASH_REDIS_REST_URL || '').trim() &&
       (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
   );
-  const ok = dbReady;
+  const indexCheck = dbReady
+    ? await verifyRequiredUniqueIndexes()
+    : { ok: false, missing: [] };
+  const ok = dbReady && indexCheck.ok;
   return res.status(ok ? 200 : 503).json({
     ready: ok,
     checks: {
       database: dbReady ? 'ok' : 'not_connected',
+      indexes: !dbReady ? 'skipped' : indexCheck.ok ? 'ok' : 'missing',
+      ...(dbReady && !indexCheck.ok ? { missingIndexes: indexCheck.missing } : {}),
       redis: redisConfigured ? 'configured' : 'not_configured'
     },
     requestId: req.id
@@ -163,7 +171,7 @@ app.get('/', (req, res) => {
   res.send(`${orgConfig.name} API is running. Use /api/ for endpoints.`);
 });
 
-app.use((err, req, res, next) => {
+app.use((err, req, res, _next) => {
   const status = err.status || 500;
   logger.error({ requestId: req.id, err: err.message, status, path: req.path }, 'Global API error');
   if (status >= 500) {
@@ -178,7 +186,7 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 5000;
 if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
   app.listen(PORT, () => {
-    logger.info({ port: PORT }, 'Amanah Backend Server running');
+    logger.info({ port: PORT }, `${orgConfig.name} Backend Server running`);
   });
 }
 

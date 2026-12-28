@@ -1,78 +1,65 @@
-# Amanah Network
+# Amanah Network — White-Label Aid & Donation Platform
 
-Transparent community education and aid platform built with **React 19 + Vite** (`amanah-frontend`), **Express 5 + Mongoose 9** (`Amanah-backend`), **MongoDB Atlas**, **Upstash Redis**, **Razorpay**, and **Resend**, deployed on **Vercel**.
+Transparent community education and aid platform built with **React 19 + Vite 8** (`amanah-frontend`), **Express 5 + Mongoose 9** (`Amanah-backend`), **MongoDB Atlas**, **Upstash Redis + QStash**, **Razorpay**, **Resend**, and optional **Sentry**, deployed on **Vercel Serverless**.
+
+- **Live Production:** https://www.amanahnetwork.in
+- **Changelog:** [CHANGELOG.md](CHANGELOG.md)
+- **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## Architecture
 
-```
-SingleAmanahNetwork/
-├── api/index.js                  # Vercel serverless entrypoint -> Amanah-backend/api/server.js
-├── Amanah-backend/
-│   ├── api/server.js             # Express app wiring, CORS, Helmet CSP, Sentry, error handler
-│   ├── config/                   # DB connection pool (autoIndex off in prod) & env validation
-│   ├── controllers/              # authController.js, adminController.js
-│   ├── middleware/               # adminAuth (JWT + TOTP step-up), rateLimiters, security
-│   ├── models/                   # User, AuthorizedAgent, Donation, Ledger, TransferAid,
-│   │                             # TreasuryReserve, OtpVerification, AidRequest, AuditLog,
-│   │                             # AuditCounter, WebhookEvent, RateLimitRecord
-│   ├── routes/                   # auth, admin, payments, transfers, disbursements, contact, webhooks
-│   ├── services/                 # rateLimitStore (Upstash Redis), paymentService, ledgerService,
-│   │                             # mailService (Resend), mfaService (TOTP), totpEnrollmentService
-│   ├── scripts/                  # migrate-indexes.mjs, enroll-totp.mjs, seed-agent.mjs, seedReserve.js
-│   ├── utils/                    # logger (pino), sentry, security, auditLogger, verifyAuditChain
-│   └── tests/                    # node:test + supertest suites
-├── amanah-frontend/
-│   └── src/
-│       ├── context/AuthContext.jsx   # Cookie-backed auth source of truth
-│       ├── components/               # Navbar, guards, CookieConsent, ErrorBoundary, TransferAid
-│       ├── features/                 # public/* & admin/* (all routes React.lazy-split)
-│       └── utils/                    # validation, authLogout
-├── loadtests/k6-smoke.js         # k6 load test (local/preview only; refuses prod URLs)
-└── SECURITY_AND_ARCHITECTURE.md  # Accurate security controls & open risks
+```mermaid
+flowchart LR
+  User["Donor / Public Browser"] --> Vercel["Vercel (Same-Origin SPA + /api/*)"]
+  Admin["Admin / Agent (TOTP MFA)"] --> Vercel
+  Vercel --> FE["amanah-frontend (React 19 + Vite 8 + TanStack Query)"]
+  Vercel --> API["Amanah-backend (Express 5 + CSRF + Helmet CSP)"]
+  API --> DB[("MongoDB Atlas Replica Set")]
+  API --> Redis[("Upstash Redis (Rate Limits)")]
+  QStash["Upstash QStash (EU Region)"] -->|"Signed JWT"| API
+  API --> RZP["Razorpay (Checkout + Webhooks)"]
+  API --> Resend["Resend (Transactional Email)"]
+  API --> Sentry["Sentry (Optional Error Tracking)"]
 ```
 
-## Local Setup
+*(Screenshots: add fresh screenshots of `/`, `/donate`, and `/dashboard` under `docs/assets/` after finalizing your customer branding.)*
 
-1. **Install dependencies**
+## Documentation Index
+
+| Area | Document |
+| :--- | :--- |
+| **Module Guides** | [Amanah-backend/README.md](Amanah-backend/README.md) · [amanah-frontend/README.md](amanah-frontend/README.md) |
+| **Architecture Decisions** | [docs/adr/README.md](docs/adr/README.md) (ADR 0001–0004) |
+| **API Reference** | [docs/OPENAPI.yaml](docs/OPENAPI.yaml) |
+| **Security & Privacy** | [docs/ASVS_L2_MAP.md](docs/ASVS_L2_MAP.md) · [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) · [docs/CSRF_REVIEW.md](docs/CSRF_REVIEW.md) · [docs/DPDP_CHECKLIST.md](docs/DPDP_CHECKLIST.md) · [docs/PENTEST_SCOPE.md](docs/PENTEST_SCOPE.md) |
+| **Operations & SLOs** | [docs/RUNBOOKS.md](docs/RUNBOOKS.md) · [docs/SLOS_AND_ALERTS.md](docs/SLOS_AND_ALERTS.md) · [docs/BREACH_DRILL_2026-12-28.md](docs/BREACH_DRILL_2026-12-28.md) · [monitoring/alerts.yml](monitoring/alerts.yml) |
+| **Buyer & Onboarding Pack** | [docs/CUSTOMER_SETUP.md](docs/CUSTOMER_SETUP.md) · [docs/BUYER_SECURITY_QUESTIONNAIRE.md](docs/BUYER_SECURITY_QUESTIONNAIRE.md) · [docs/ARCHITECTURE_DIAGRAMS.md](docs/ARCHITECTURE_DIAGRAMS.md) · [docs/ADMIN_AND_USER_GUIDE.md](docs/ADMIN_AND_USER_GUIDE.md) · [docs/SLA_AND_SUPPORT.md](docs/SLA_AND_SUPPORT.md) · [docs/COST_PER_CUSTOMER.md](docs/COST_PER_CUSTOMER.md) |
+| **Legal Outlines (`FLAG FOR LAWYER`)** | [docs/LEGAL_OUTLINES_DRAFT_FOR_LAWYER.md](docs/LEGAL_OUTLINES_DRAFT_FOR_LAWYER.md) |
+
+## Quick Start (Clean Machine, <30 min)
+
+1. Install Node `22` (see `.nvmrc`) and optionally run `docker compose up -d` for a local MongoDB 8 replica set + Redis 7.
+2. Install dependencies:
    ```bash
-   cd Amanah-backend && npm install
-   cd ../amanah-frontend && npm install
+   npm ci && npm --prefix Amanah-backend ci && npm --prefix amanah-frontend ci
    ```
-2. **Configure environment variables**
-   - Copy `Amanah-backend/.env.example` to `Amanah-backend/.env` and fill in test credentials.
-   - Copy `amanah-frontend/.env.example` to `amanah-frontend/.env`.
-   - Required in production: `MONGO_URI`, `JWT_SECRET`, `OTP_SECRET`, `MFA_ENCRYPTION_KEY`, `CLIENT_URL`, `APP_URL`, `SECRET_TRANSFER_PATH`, `RESEND_FROM_EMAIL`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`.
-3. **Run index migration (staging/test DB first)**
+3. Copy `Amanah-backend/.env.example` → `Amanah-backend/.env` and `amanah-frontend/.env.example` → `amanah-frontend/.env` with **test keys only**.
+4. Run verification:
    ```bash
-   cd Amanah-backend
-   node scripts/migrate-indexes.mjs           # dry-run duplicate check
-   node scripts/migrate-indexes.mjs --apply   # create declared indexes
-   ```
-4. **Seed admin & enroll TOTP**
-   ```bash
-   node scripts/seedReserve.js
-   node scripts/seed-agent.mjs <email> <password> "Admin Name"
-   node scripts/enroll-totp.mjs <email>
-   ```
-5. **Run dev servers**
-   ```bash
-   npm run dev:backend   # Express API on :5000
-   npm run dev           # Vite dev server on :5173
+   npm run lint
+   npm run branding-check
+   npm run validate-org
+   npm run license-check
+   npm run link-check
+   npm --prefix Amanah-backend run typecheck
+   npm --prefix Amanah-backend test
+   npm --prefix amanah-frontend run typecheck
+   npm --prefix amanah-frontend test
+   npm --prefix amanah-frontend run build
    ```
 
-## Scripts & Verification
-
-- **Backend tests:** `cd Amanah-backend && npm test`
-- **Frontend lint:** `cd amanah-frontend && npx eslint .`
-- **Frontend build:** `cd amanah-frontend && npm run build`
-- **Dependency audit:** `npm run security-check`
-- **Load test (non-production only):**
-  ```bash
-  k6 run -e BASE_URL=http://localhost:5000 -e STAGE=100 loadtests/k6-smoke.js
-  k6 run -e BASE_URL=http://localhost:5000 -e STAGE=500 loadtests/k6-smoke.js
-  k6 run -e BASE_URL=http://localhost:5000 -e STAGE=1000 loadtests/k6-smoke.js
-  ```
-
-## Security Notes
-
-See [SECURITY_AND_ARCHITECTURE.md](SECURITY_AND_ARCHITECTURE.md) for the verified controls matrix, known gaps (RazorpayX live bank validation, open frontend/root `npm audit` advisories), and deployment checklist.
+## Load Testing (Non-Production Only)
+`loadtests/k6-smoke.js` and `loadtests/k6-soak.js` refuse to target production domains:
+```bash
+k6 run -e BASE_URL=http://127.0.0.1:5050 -e STAGE=100 loadtests/k6-smoke.js
+```

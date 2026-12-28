@@ -16,6 +16,8 @@ const ReconciliationRunSchema = new mongoose.Schema(
 );
 
 ReconciliationRunSchema.index({ createdAt: -1 });
+// FLAG FOR LAWYER: confirm statutory audit retention before tightening (default 365 days)
+ReconciliationRunSchema.index({ createdAt: 1 }, { expireAfterSeconds: 365 * 24 * 60 * 60 });
 
 const ReconciliationRun =
   mongoose.models.ReconciliationRun || mongoose.model('ReconciliationRun', ReconciliationRunSchema);
