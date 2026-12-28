@@ -26,21 +26,12 @@ function checkExistingTransfer(existing, maskedAcc) {
   if (existing.status === 'FAILED') {
     return {
       status: 409,
-      body: {
-        error: 'Previous transfer with this Idempotency-Key failed.',
-        status: existing.status,
-        transactionId: existing._id,
-        failureReason: existing.failureReason
-      }
+      body: { error: 'Previous transfer with this Idempotency-Key failed.', status: existing.status, transactionId: existing._id, failureReason: existing.failureReason }
     };
   }
   return {
     status: 409,
-    body: {
-      error: 'A transfer with this Idempotency-Key is already in progress.',
-      status: existing.status,
-      transactionId: existing._id
-    }
+    body: { error: 'A transfer with this Idempotency-Key is already in progress.', status: existing.status, transactionId: existing._id }
   };
 }
 
@@ -79,147 +70,125 @@ async function sendDisbursementEmail({ email, orgName, amount, maskedAcc, txId, 
   }
 }
 
+const buildTransferPayload = ({ req, email, transferData, idempotencyKey, org }) => ({
+  orgName: String(transferData.orgName).trim(),
+  address: String(transferData.address || '').trim(),
+  ciaNumber: String(transferData.ciaNumber || '').trim(),
+  email: transferData.email ? String(transferData.email).toLowerCase().trim() : '',
+  amount: Number(transferData.amount),
+  accountNumber: String(transferData.accountNumber).trim(),
+  ifscCode: String(transferData.ifscCode).trim().toUpperCase(),
+  idempotencyKey,
+  status: 'PENDING',
+  senderEmail: req.user?.email || email || org.governanceEmail || 'governance@example.invalid',
+  authorizedAt: new Date(),
+  ...(req.user?.role === 'AGENT' ? { agentId: req.user._id } : {})
+});
+
+const markTransferFailed = (id, failureReason) =>
+  TransferAid.updateOne({ _id: id }, { $set: { status: 'FAILED', failureReason } });
+
+const startTransferTx = async (transferId) => {
+  try {
+    const session = await mongoose.startSession();
+    session.startTransaction();
+    return { session };
+  } catch (txErr) {
+    logger.error({ err: txErr?.message || txErr }, 'MongoDB transaction unavailable for aid transfer');
+    await TransferAid.updateOne({ _id: transferId, status: 'PENDING' }, { $set: { status: 'FAILED', failureReason: 'TRANSACTION_UNAVAILABLE' } });
+    return { errorResponse: { status: 503, body: { error: 'Transactional aid transfers are temporarily unavailable. Please try again later.' } } };
+  }
+};
+
+const debitReserveAndLog = async ({ session, org, payload, transferDoc }) => {
+  const amountMinor = toMinorUnits(payload.amount);
+  const debitFilter = shouldUseMinorUnits()
+    ? { _id: org.reserveId, balanceMinor: { $gte: amountMinor } }
+    : { _id: org.reserveId, balance: { $gte: payload.amount } };
+  const reserved = await TreasuryReserve.findOneAndUpdate(
+    debitFilter,
+    { $inc: { balance: -payload.amount, balanceMinor: -amountMinor } },
+    { returnDocument: 'after', session }
+  );
+  if (!reserved) {
+    await session.abortTransaction();
+    await markTransferFailed(transferDoc._id, 'INSUFFICIENT_RESERVE');
+    return null;
+  }
+  await TransferAid.updateOne({ _id: transferDoc._id }, { $set: { status: 'INITIATED' } }, { session });
+  await createLedgerEntry('SPENT', payload.orgName, payload.amount, transferDoc._id, session);
+  await session.commitTransaction();
+  return reserved;
+};
+
+const handleTransferError = async ({ error, session, transferDoc, org, amount }) => {
+  if (session) await session.abortTransaction().catch(() => {});
+  if (transferDoc && error?.isDefinitiveFailure && amount > 0) {
+    await TreasuryReserve.findOneAndUpdate(
+      { _id: org.reserveId },
+      { $inc: { balance: amount, balanceMinor: toMinorUnits(amount) } }
+    );
+    await markTransferFailed(transferDoc._id, error?.message || 'PAYOUT_REJECTED');
+    return { status: 502, body: { error: 'Payout rejected by provider; reserve refunded.', status: 'FAILED', transactionId: transferDoc._id } };
+  }
+  if (transferDoc && error?.code !== 11000) {
+    const current = await TransferAid.findById(transferDoc._id).select('status').lean();
+    if (current?.status === 'INITIATED') {
+      return { status: 202, body: { ok: false, status: 'INITIATED', transactionId: transferDoc._id, message: 'Payout status is pending confirmation. Retry with the same Idempotency-Key.' } };
+    }
+    if (current?.status === 'PENDING') await markTransferFailed(transferDoc._id, error?.message || 'TRANSFER_ABORTED');
+  }
+  if (error.status === 503) return { status: 503, body: { error: error.message } };
+  logger.error({ err: error?.message || error }, 'Transfer transaction aborted');
+  return { status: 500, body: { error: process.env.NODE_ENV === 'production' ? 'Transfer failed.' : error.message } };
+};
+
+const createPendingTransfer = async (payload) => {
+  try {
+    return { doc: await TransferAid.create(payload) };
+  } catch (err) {
+    if (err?.code === 11000) {
+      return { errorResponse: { status: 409, body: { error: 'Duplicate Idempotency-Key: transfer is already being processed.' } } };
+    }
+    throw err;
+  }
+};
+
 export async function executeAidTransfer({ req, email, transferData, idempotencyKey }) {
   const org = getOrgConfig();
-  const normalizedOrgName = String(transferData.orgName).trim();
-  const normalizedAccount = String(transferData.accountNumber).trim();
-  const normalizedIfsc = String(transferData.ifscCode).trim().toUpperCase();
-  const normalizedAmount = Number(transferData.amount);
-  const maskedAcc = maskAccountNumber(normalizedAccount);
+  const payload = buildTransferPayload({ req, email, transferData, idempotencyKey, org });
+  const maskedAcc = maskAccountNumber(payload.accountNumber);
 
   const existing = await TransferAid.findOne({ idempotencyKey }).lean();
   if (existing) return checkExistingTransfer(existing, maskedAcc);
 
-  const payload = {
-    orgName: normalizedOrgName,
-    address: String(transferData.address || '').trim(),
-    ciaNumber: String(transferData.ciaNumber || '').trim(),
-    email: transferData.email ? String(transferData.email).toLowerCase().trim() : '',
-    amount: normalizedAmount,
-    accountNumber: normalizedAccount,
-    ifscCode: normalizedIfsc,
-    idempotencyKey,
-    status: 'PENDING',
-    senderEmail: req.user?.email || email || org.governanceEmail || 'governance@example.invalid',
-    authorizedAt: new Date(),
-    ...(req.user?.role === 'AGENT' ? { agentId: req.user._id } : {})
-  };
-
   let transferDoc = null;
   let session = null;
   try {
-    try {
-      transferDoc = await TransferAid.create(payload);
-    } catch (err) {
-      if (err?.code === 11000) {
-        return { status: 409, body: { error: 'Duplicate Idempotency-Key: transfer is already being processed.' } };
-      }
-      throw err;
-    }
+    const created = await createPendingTransfer(payload);
+    if (created.errorResponse) return created.errorResponse;
+    transferDoc = created.doc;
 
-    const verification = await verifyBankAccountWithGateway({
-      accountNumber: normalizedAccount,
-      ifsc: normalizedIfsc,
-      orgName: normalizedOrgName
-    });
+    const verification = await verifyBankAccountWithGateway({ accountNumber: payload.accountNumber, ifsc: payload.ifscCode, orgName: payload.orgName });
     if (!verification.valid) {
-      await TransferAid.updateOne(
-        { _id: transferDoc._id, status: 'PENDING' },
-        { $set: { status: 'FAILED', failureReason: 'BANK_VERIFICATION_FAILED' } }
-      );
+      await TransferAid.updateOne({ _id: transferDoc._id, status: 'PENDING' }, { $set: { status: 'FAILED', failureReason: 'BANK_VERIFICATION_FAILED' } });
       return { status: 400, body: { error: 'Bank account verification failed. Please check details.' } };
     }
 
-    try {
-      session = await mongoose.startSession();
-      session.startTransaction();
-    } catch (txErr) {
-      logger.error({ err: txErr?.message || txErr }, 'MongoDB transaction unavailable for aid transfer');
-      await TransferAid.updateOne(
-        { _id: transferDoc._id, status: 'PENDING' },
-        { $set: { status: 'FAILED', failureReason: 'TRANSACTION_UNAVAILABLE' } }
-      );
-      return { status: 503, body: { error: 'Transactional aid transfers are temporarily unavailable. Please try again later.' } };
-    }
+    const tx = await startTransferTx(transferDoc._id);
+    if (tx.errorResponse) return tx.errorResponse;
+    session = tx.session;
 
-    const amountMinor = toMinorUnits(normalizedAmount);
-    const debitFilter = shouldUseMinorUnits()
-      ? { _id: org.reserveId, balanceMinor: { $gte: amountMinor } }
-      : { _id: org.reserveId, balance: { $gte: normalizedAmount } };
-    const reserved = await TreasuryReserve.findOneAndUpdate(
-      debitFilter,
-      { $inc: { balance: -normalizedAmount, balanceMinor: -amountMinor } },
-      { returnDocument: 'after', session }
-    );
-    if (!reserved) {
-      await session.abortTransaction();
-      await TransferAid.updateOne(
-        { _id: transferDoc._id },
-        { $set: { status: 'FAILED', failureReason: 'INSUFFICIENT_RESERVE' } }
-      );
-      return { status: 409, body: { error: 'Insufficient available reserve for disbursement.' } };
-    }
+    const reserved = await debitReserveAndLog({ session, org, payload, transferDoc });
+    if (!reserved) return { status: 409, body: { error: 'Insufficient available reserve for disbursement.' } };
 
-    await TransferAid.updateOne({ _id: transferDoc._id }, { $set: { status: 'INITIATED' } }, { session });
-    await createLedgerEntry('SPENT', normalizedOrgName, normalizedAmount, transferDoc._id, session);
-    await session.commitTransaction();
-
-    const responsePayload = {
-      message: 'Payment Successful',
-      status: 'SETTLED',
-      transactionId: transferDoc._id,
-      accountNumber: maskedAcc,
-      remainingBalance: reserved.balance
-    };
+    const responsePayload = { message: 'Payment Successful', status: 'SETTLED', transactionId: transferDoc._id, accountNumber: maskedAcc, remainingBalance: reserved.balance };
     await TransferAid.updateOne({ _id: transferDoc._id }, { $set: { status: 'SETTLED', responsePayload } });
-
-    await recordAudit({
-      req,
-      action: 'AID_TRANSFER',
-      actorId: req.user?._id,
-      actorEmail: req.user?.email,
-      targetResource: normalizedOrgName,
-      status: 'SUCCESS',
-      details: { amount: normalizedAmount, orgName: normalizedOrgName, maskedAccount: maskedAcc, idempotencyKey }
-    });
-
-    await sendDisbursementEmail({
-      email: payload.email,
-      orgName: normalizedOrgName,
-      amount: normalizedAmount,
-      maskedAcc,
-      txId: transferDoc._id,
-      org
-    });
-
+    await recordAudit({ req, action: 'AID_TRANSFER', actorId: req.user?._id, actorEmail: req.user?.email, targetResource: payload.orgName, status: 'SUCCESS', details: { amount: payload.amount, orgName: payload.orgName, maskedAccount: maskedAcc, idempotencyKey } });
+    await sendDisbursementEmail({ email: payload.email, orgName: payload.orgName, amount: payload.amount, maskedAcc, txId: transferDoc._id, org });
     return { status: 200, body: responsePayload };
   } catch (error) {
-    if (session) {
-      await session.abortTransaction().catch(() => {});
-    }
-    if (transferDoc && error?.isDefinitiveFailure && normalizedAmount > 0) {
-      await TreasuryReserve.findOneAndUpdate(
-        { _id: org.reserveId },
-        { $inc: { balance: normalizedAmount, balanceMinor: toMinorUnits(normalizedAmount) } }
-      );
-      await TransferAid.updateOne(
-        { _id: transferDoc._id },
-        { $set: { status: 'FAILED', failureReason: error?.message || 'PAYOUT_REJECTED' } }
-      );
-      return { status: 502, body: { error: 'Payout rejected by provider; reserve refunded.', status: 'FAILED', transactionId: transferDoc._id } };
-    }
-    if (transferDoc && error?.code !== 11000) {
-      const current = await TransferAid.findById(transferDoc._id).select('status').lean();
-      if (current?.status === 'INITIATED') {
-        return { status: 202, body: { ok: false, status: 'INITIATED', transactionId: transferDoc._id, message: 'Payout status is pending confirmation. Retry with the same Idempotency-Key.' } };
-      }
-      if (current?.status === 'PENDING') {
-        await TransferAid.updateOne({ _id: transferDoc._id }, { $set: { status: 'FAILED', failureReason: error?.message || 'TRANSFER_ABORTED' } });
-      }
-    }
-    if (error.status === 503) return { status: 503, body: { error: error.message } };
-    logger.error({ err: error?.message || error }, 'Transfer transaction aborted');
-    return { status: 500, body: { error: process.env.NODE_ENV === 'production' ? 'Transfer failed.' : error.message } };
+    return handleTransferError({ error, session, transferDoc, org, amount: payload.amount });
   } finally {
     if (session) session.endSession();
   }

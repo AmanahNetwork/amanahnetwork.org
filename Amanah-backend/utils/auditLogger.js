@@ -9,22 +9,35 @@ const COUNTER_ID = 'audit_log_seq';
 function canonicalize(value) {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (value && typeof value === 'object') {
-    return Object.keys(value)
-      .sort()
-      .reduce((acc, k) => {
-        acc[k] = canonicalize(value[k]);
-        return acc;
-      }, {});
+    return Object.keys(value).sort().reduce((acc, k) => {
+      acc[k] = canonicalize(value[k]);
+      return acc;
+    }, {});
   }
   return value;
 }
 
-/**
- * Record a tamper-evident audit event with atomic MongoDB sequence allocation.
- * Note: Under high serverless concurrency, strict hash-chain linearizability
- * still requires a single-writer lock or conditional update on previousHash;
- * AuditCounter prevents duplicate/colliding seq numbers across isolates.
- */
+const extractRequestMeta = (req) => {
+  const ip = req ? req.headers['x-forwarded-for'] || req.socket?.remoteAddress || req.ip || '' : '';
+  const ua = req ? req.headers['user-agent'] || '' : '';
+  return {
+    ipAddress: String(ip).split(',')[0].trim(),
+    userAgent: String(ua).slice(0, 255)
+  };
+};
+
+const resolveActorFields = ({ req, actorId, actorEmail, actorRole }) => ({
+  actorId: actorId || req?.user?._id ? String(actorId || req.user._id) : null,
+  actorEmail: actorEmail || req?.user?.email || null,
+  actorRole: actorRole !== 'ANONYMOUS' ? actorRole : req?.user?.role || 'ANONYMOUS'
+});
+
+const fetchPreviousHash = async (seq) => {
+  if (seq <= 1) return GENESIS_HASH;
+  const prevEntry = await AuditLog.findOne({ seq: { $lt: seq } }).sort({ seq: -1 }).select('entryHash').lean();
+  return prevEntry?.entryHash || GENESIS_HASH;
+};
+
 export const recordAudit = async ({
   req,
   action,
@@ -35,16 +48,8 @@ export const recordAudit = async ({
   status = 'SUCCESS',
   details = {}
 }) => {
-  const ipAddress = req
-    ? req.headers['x-forwarded-for'] || req.socket?.remoteAddress || req.ip || ''
-    : '';
-  const userAgent = req ? req.headers['user-agent'] || '' : '';
-  const resolvedActorId = actorId || req?.user?._id || null;
-  const resolvedActorEmail = actorEmail || req?.user?.email || null;
-  const resolvedRole =
-    actorRole !== 'ANONYMOUS' ? actorRole : req?.user?.role || 'ANONYMOUS';
-  const normalizedIp = String(ipAddress).split(',')[0].trim();
-  const normalizedUa = String(userAgent).slice(0, 255);
+  const meta = extractRequestMeta(req);
+  const actor = resolveActorFields({ req, actorId, actorEmail, actorRole });
   const safeDetails = canonicalize(details);
 
   try {
@@ -54,36 +59,20 @@ export const recordAudit = async ({
       { $inc: { seq: 1 } },
       { upsert: true, returnDocument: 'after' }
     );
-
-    const seq = counter.seq;
-    const prevEntry =
-      seq > 1
-        ? await AuditLog.findOne({ seq: { $lt: seq } })
-          .sort({ seq: -1 })
-          .select('entryHash')
-          .lean()
-        : null;
-    const previousHash = prevEntry?.entryHash || GENESIS_HASH;
-    const timestamp = new Date();
-
+    const previousHash = await fetchPreviousHash(counter.seq);
     const logEntry = new AuditLog({
-      seq,
+      seq: counter.seq,
       action,
-      actorId: resolvedActorId ? String(resolvedActorId) : null,
-      actorEmail: resolvedActorEmail,
-      actorRole: resolvedRole,
+      ...actor,
+      ...meta,
       targetResource,
-      ipAddress: normalizedIp,
-      userAgent: normalizedUa,
       status,
       details: safeDetails,
       previousHash,
-      timestamp
+      timestamp: new Date()
     });
-
     await logEntry.save();
   } catch (err) {
-    // Non-blocking: audit logging failures must never bring down primary transactions
     logger.error({ err: err.message, action }, 'Failed to write audit log entry');
   }
 };
