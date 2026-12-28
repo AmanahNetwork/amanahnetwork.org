@@ -4,8 +4,21 @@ import api from '../api';
 import { logoutAndRedirect } from '../utils/authLogout';
 import VaultStepUpModal from './VaultStepUpModal';
 
-const TRANSFER_ENDPOINT = '/api/admin/secure-aid-fund-transfer';
+const TRANSFER_ENDPOINT = (
+  import.meta.env.VITE_SECRET_TRANSFER_PATH || '/api/admin/secure-aid-fund-transfer'
+).trim();
 const EMAIL_RE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+
+const emptyForm = () => ({
+  orgName: '',
+  address: '',
+  ciaNumber: '',
+  amount: '',
+  date: new Date().toISOString().split('T')[0],
+  accountNumber: '',
+  ifscCode: '',
+  email: ''
+});
 
 const createIdempotencyKey = () =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -14,16 +27,9 @@ const createIdempotencyKey = () =>
 
 export default function TransferAid({ onAuthReset }) {
   const navigate = useNavigate();
-  const [formData, setFormData] = useState({
-    orgName: '',
-    address: '',
-    ciaNumber: '',
-    amount: '',
-    date: new Date().toISOString().split('T')[0],
-    accountNumber: '',
-    ifscCode: '',
-    email: ''
-  });
+  const [formData, setFormData] = useState(emptyForm);
+  const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
+  const [bankNote, setBankNote] = useState({ type: '', text: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [stepUpOpen, setStepUpOpen] = useState(false);
@@ -72,9 +78,25 @@ export default function TransferAid({ onAuthReset }) {
     if (/^\d{9,18}$/.test(acc) && /^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
       try {
         const res = await api.post('/api/verify-bank', { accountNumber: acc, ifsc });
-        if (res.data?.valid) alert('Bank account verified successfully!');
-      } catch {
-        alert('Invalid Bank Details. Please check your input.');
+        setBankNote(
+          res.data?.valid
+            ? { type: 'success', text: 'Bank account verified successfully.' }
+            : { type: 'error', text: 'Bank account could not be verified. Check account & IFSC.' }
+        );
+      } catch (err) {
+        if (err?.response?.status === 503) {
+          setBankNote({
+            type: 'info',
+            text: 'Automated bank verification is unavailable; please double-check account & IFSC manually.'
+          });
+        } else {
+          setBankNote({
+            type: 'error',
+            text:
+              err?.response?.data?.error ||
+              'Unable to verify bank details. Please double-check your input.'
+          });
+        }
       }
     }
   };
@@ -91,9 +113,13 @@ export default function TransferAid({ onAuthReset }) {
 
   const handleTransfer = async () => {
     if (isSubmitting || isVerifyingStepUp || loggingOut) return;
+    setStatusMsg({ type: '', text: '' });
     const normalized = buildNormalized(formData);
     if (!normalized.email || !EMAIL_RE.test(normalized.email)) {
-      alert('Please enter a valid receiving organization email address.');
+      setStatusMsg({
+        type: 'error',
+        text: 'Please enter a valid receiving organization email address.'
+      });
       return;
     }
     if (
@@ -103,16 +129,29 @@ export default function TransferAid({ onAuthReset }) {
       !Number.isFinite(normalized.amount) ||
       normalized.amount <= 0
     ) {
-      alert('Please fill in all required fields with a valid amount greater than 0.');
+      setStatusMsg({
+        type: 'error',
+        text: 'Please fill in all required fields with a valid amount greater than 0.'
+      });
       return;
     }
     const idempotencyKey = activeKeyRef.current || createIdempotencyKey();
     activeKeyRef.current = idempotencyKey;
     setIsSubmitting(true);
     try {
-      await executeTransferRequest(normalized, idempotencyKey);
+      const res = await executeTransferRequest(normalized, idempotencyKey);
       activeKeyRef.current = null;
-      alert('Funds sent and confirmation email triggered!');
+      setFormData(emptyForm());
+      setBankNote({ type: '', text: '' });
+      const txId = res?.data?.transactionId ? ` (Ref: ${res.data.transactionId})` : '';
+      const modeNote =
+        res?.data?.payoutMode === 'MANUAL_BOOKKEEPING'
+          ? ' Recorded on ledger — complete bank transfer manually if automated payouts are disabled.'
+          : '';
+      setStatusMsg({
+        type: 'success',
+        text: `Disbursement recorded and confirmation email triggered${txId}.${modeNote}`
+      });
     } catch (error) {
       if (error.response?.status === 428) {
         setPendingAttempt({ transferData: normalized, idempotencyKey });
@@ -122,12 +161,16 @@ export default function TransferAid({ onAuthReset }) {
         return;
       }
       if (error.response?.status === 409) {
-        alert(error.response?.data?.error || 'Duplicate or in-flight transfer detected.');
+        setStatusMsg({
+          type: 'error',
+          text: error.response?.data?.error || 'Duplicate or in-flight transfer detected.'
+        });
         return;
       }
-      alert(
-        `Transfer failed: ${error.response?.data?.errors?.[0]?.msg || error.response?.data?.error || error.message}`
-      );
+      setStatusMsg({
+        type: 'error',
+        text: `Transfer failed: ${error.response?.data?.errors?.[0]?.msg || error.response?.data?.error || error.message}`
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -153,7 +196,7 @@ export default function TransferAid({ onAuthReset }) {
         setStepUpError('Step-up verification did not unlock the vault.');
         return;
       }
-      await executeTransferRequest(
+      const res = await executeTransferRequest(
         pendingAttempt?.transferData || buildNormalized(formData),
         pendingAttempt?.idempotencyKey || activeKeyRef.current || createIdempotencyKey()
       );
@@ -161,7 +204,13 @@ export default function TransferAid({ onAuthReset }) {
       setStepUpOpen(false);
       setPendingAttempt(null);
       setTotpCode('');
-      alert('Funds sent and confirmation email triggered!');
+      setFormData(emptyForm());
+      setBankNote({ type: '', text: '' });
+      const txId = res?.data?.transactionId ? ` (Ref: ${res.data.transactionId})` : '';
+      setStatusMsg({
+        type: 'success',
+        text: `Disbursement recorded and confirmation email triggered${txId}.`
+      });
     } catch (error) {
       setStepUpError(
         error.response?.data?.errors?.[0]?.msg ||
@@ -187,6 +236,20 @@ export default function TransferAid({ onAuthReset }) {
         </button>
       </div>
 
+      {statusMsg.text && (
+        <div
+          role={statusMsg.type === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+          className={`mb-4 border-2 p-3 text-xs font-bold ${
+            statusMsg.type === 'success'
+              ? 'border-green-700 bg-green-50 text-green-800'
+              : 'border-red-700 bg-red-50 text-red-700'
+          }`}
+        >
+          {statusMsg.text}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-4">
         <input
           aria-label="Receiving Org Name"
@@ -203,8 +266,8 @@ export default function TransferAid({ onAuthReset }) {
           className="border-2 p-2"
         />
         <input
-          aria-label="CIA Number"
-          placeholder="CIA Number"
+          aria-label="Registration, CSR, or CIN Number"
+          placeholder="Registration / CSR / CIN Number"
           value={formData.ciaNumber}
           onChange={(e) => updateField('ciaNumber', e.target.value)}
           className="border-2 p-2"
@@ -246,6 +309,20 @@ export default function TransferAid({ onAuthReset }) {
           onBlur={verifyBankDetails}
           className="border-2 p-2 uppercase"
         />
+        {bankNote.text && (
+          <p
+            role={bankNote.type === 'error' ? 'alert' : 'status'}
+            className={`text-xs font-bold ${
+              bankNote.type === 'success'
+                ? 'text-green-800'
+                : bankNote.type === 'error'
+                  ? 'text-red-700'
+                  : 'text-amber-800'
+            }`}
+          >
+            {bankNote.text}
+          </p>
+        )}
         <input
           type="email"
           aria-label="Receiving Org Email"

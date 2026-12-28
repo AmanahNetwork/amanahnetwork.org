@@ -65,10 +65,11 @@ export const verifyVaultLimiter = createRedisLimiter({
   message: { error: 'Too many vault verification attempts. Try again in 15 minutes.' }
 });
 
+// Generous per-IP cap for shared campus/mosque/CGNAT networks; per-email cap remains strict (3/10m).
 const otpIpLimiter = createRedisLimiter({
   prefix: 'otp_ip',
   windowMs: 10 * 60 * 1000,
-  max: 5,
+  max: 20,
   failurePolicy: 'local-fallback',
   message: { error: 'Too many OTP requests. Please wait 10 minutes.' }
 });
@@ -87,7 +88,7 @@ export const otpLimiter = [otpIpLimiter, otpEmailLimiter];
 export const contactLimiter = createRedisLimiter({
   prefix: 'contact_ip',
   windowMs: 60 * 60 * 1000,
-  max: 5,
+  max: 15,
   failurePolicy: 'local-fallback',
   message: { error: 'Too many contact submissions. Please try again in an hour.' }
 });

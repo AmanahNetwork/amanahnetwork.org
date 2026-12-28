@@ -78,19 +78,19 @@ export default function Donate() {
               Full Name
             </label>
             <span
-              className={`text-[10px] font-mono ${donorName.length >= 25 ? 'text-red-700 font-bold' : 'text-gray-600'}`}
+              className={`text-[10px] font-mono ${donorName.length >= 100 ? 'text-red-700 font-bold' : 'text-gray-600'}`}
             >
-              {donorName.length}/25
+              {donorName.length}/100
             </span>
           </div>
           <input
             id="donor-name"
             type="text"
             value={donorName}
-            maxLength={25}
-            onChange={(e) => setDonorName(e.target.value.slice(0, 25))}
+            maxLength={100}
+            onChange={(e) => setDonorName(e.target.value.slice(0, 100))}
             required
-            placeholder="Your Full Name (Max 25 characters)"
+            placeholder="Your Full Name"
             className="w-full p-4 border-2 border-black focus:border-[#C5A059] outline-none"
           />
         </div>

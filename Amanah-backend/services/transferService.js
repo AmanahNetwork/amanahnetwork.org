@@ -54,9 +54,9 @@ async function sendDisbursementEmail({ email, orgName, amount, maskedAcc, txId, 
       title: 'Aid Disbursement Confirmation',
       preheader: `Aid disbursement of ${org.currencySymbol}${safeAmt} processed for ${safeOrgName}.`,
       contentHtml: `
-        <h2 style="color: ${escapeHtml(org.primaryColor)}; margin-top: 0; font-size: 20px;">Aid Disbursement Approved &amp; Processed</h2>
+        <h2 style="color: ${escapeHtml(org.primaryColor)}; margin-top: 0; font-size: 20px;">Aid Disbursement Recorded</h2>
         <p>Hello <strong>${safeOrgName}</strong>,</p>
-        <p>Your approved humanitarian aid disbursement has been recorded by ${escapeHtml(org.name)}.</p>
+        <p>Your approved humanitarian aid disbursement has been recorded on the ${escapeHtml(org.name)} Governance Ledger (manual bank settlement applies unless automated payout rails are enabled).</p>
         <div style="background-color: #f8fafc; padding: 20px; border-left: 4px solid ${escapeHtml(org.primaryColor)}; border-radius: 6px; margin: 22px 0;">
           <p style="margin: 0 0 8px;"><strong>Organization / Beneficiary:</strong> ${safeOrgName}</p>
           <p style="margin: 0 0 8px;"><strong>Disbursed Amount:</strong> ${safeSymbol}${safeAmt}</p>
@@ -244,7 +244,8 @@ export async function executeAidTransfer({ req, email, transferData, idempotency
       return { status: 409, body: { error: 'Insufficient available reserve for disbursement.' } };
 
     const responsePayload = {
-      message: 'Payment Successful',
+      message: 'Disbursement recorded on ledger (manual bank settlement required).',
+      payoutMode: 'MANUAL_BOOKKEEPING',
       status: 'SETTLED',
       transactionId: transferDoc._id,
       accountNumber: maskedAcc,

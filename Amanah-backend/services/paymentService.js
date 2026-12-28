@@ -2,7 +2,11 @@ import crypto from 'crypto';
 import Razorpay from 'razorpay';
 import { getOrgConfig } from '../config/orgConfig.js';
 import { safeCompare } from '../utils/security.js';
+import { toMinorUnits } from '../utils/money.js';
 import { CircuitBreaker, withRetryJitter, withTimeout } from './resilience.js';
+
+let cachedClient = null;
+let cachedKeyFingerprint = '';
 
 const razorpayBreaker = new CircuitBreaker({
   name: 'razorpay',
@@ -56,8 +60,18 @@ export const listRazorpayPayments = async (queryParams) => {
 export const getRazorpayClient = () => {
   const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
   const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
-  if (!keyId || !keySecret) return null;
-  return new Razorpay({ key_id: keyId, key_secret: keySecret });
+  if (!keyId || !keySecret) {
+    cachedClient = null;
+    cachedKeyFingerprint = '';
+    return null;
+  }
+  const fingerprint = `${keyId}:${keySecret}`;
+  if (cachedClient && cachedKeyFingerprint === fingerprint) {
+    return cachedClient;
+  }
+  cachedClient = new Razorpay({ key_id: keyId, key_secret: keySecret });
+  cachedKeyFingerprint = fingerprint;
+  return cachedClient;
 };
 
 export const verifyPaymentSignature = ({ orderId, paymentId, signature }) => {
@@ -105,13 +119,13 @@ export const reconcilePaymentWithGateway = async ({ orderId, paymentId, expected
     return { valid: false, reason: 'Unsupported payment currency.' };
   }
 
-  const expectedPaise = Math.round(Number(expectedAmountInr) * 100);
-  if (
-    !Number.isFinite(expectedPaise) ||
-    expectedPaise <= 0 ||
-    payment.amount !== expectedPaise ||
-    order.amount !== expectedPaise
-  ) {
+  let expectedPaise;
+  try {
+    expectedPaise = toMinorUnits(expectedAmountInr);
+  } catch {
+    return { valid: false, reason: 'Payment amount mismatch.' };
+  }
+  if (expectedPaise <= 0 || payment.amount !== expectedPaise || order.amount !== expectedPaise) {
     return { valid: false, reason: 'Payment amount mismatch.' };
   }
   if (!['authorized', 'captured'].includes(payment.status)) {

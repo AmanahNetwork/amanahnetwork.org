@@ -61,7 +61,7 @@ export default function Home() {
           </h2>
           <Link
             to="/timeline"
-            className="text-[#C5A059] font-bold uppercase tracking-widest border-b-2 border-[#C5A059] pb-1 hover:text-black hover:border-black transition-all"
+            className="text-[#8a6a26] font-bold uppercase tracking-widest border-b-2 border-[#8a6a26] pb-1 hover:text-black hover:border-black transition-all"
           >
             View All Programs →
           </Link>
@@ -69,7 +69,7 @@ export default function Home() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
           {(impactAreas || []).map((item, index) => (
-            <div key={index} className="group cursor-pointer">
+            <div key={index} className="group">
               <div className="aspect-square overflow-hidden mb-4 bg-gray-100">
                 {item.img && (
                   <img

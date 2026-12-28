@@ -14,8 +14,10 @@ export default function Dashboard() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [filter, setFilter] = useState({ actionType: 'ALL' });
   const [dates, setDates] = useState({ from: '', to: '' });
+  const [page, setPage] = useState(1);
   const [liveEnabled, setLiveEnabled] = useState(true);
   const [isUnlocking, setIsUnlocking] = useState(false);
+  const [vaultError, setVaultError] = useState('');
   const [vaultForm, setVaultForm] = useState({ email: '', totpCode: '' });
   const [recipientEmail, setRecipientEmail] = useState('');
   const [emailStatus, setEmailStatus] = useState({ type: '', msg: '' });
@@ -41,13 +43,24 @@ export default function Dashboard() {
   });
 
   const ledgerQuery = useQuery({
-    queryKey: ['admin', 'ledger', dates.from, dates.to, filter.actionType],
+    queryKey: ['admin', 'ledger', dates.from, dates.to, filter.actionType, page],
     queryFn: async () => {
       const res = await api.get('/api/admin/ledger', {
-        params: { from: dates.from, to: dates.to, actionType: filter.actionType }
+        params: { from: dates.from, to: dates.to, actionType: filter.actionType, page, limit: 50 }
       });
-      if (Array.isArray(res.data?.items)) return res.data.items;
-      return Array.isArray(res.data) ? res.data : [];
+      if (Array.isArray(res.data?.items)) {
+        return {
+          items: res.data.items,
+          pagination: res.data.pagination || {
+            page,
+            limit: 50,
+            total: res.data.items.length,
+            totalPages: 1
+          }
+        };
+      }
+      const items = Array.isArray(res.data) ? res.data : [];
+      return { items, pagination: { page: 1, limit: 50, total: items.length, totalPages: 1 } };
     },
     enabled: vaultUnlocked,
     refetchInterval: shouldPoll,
@@ -56,10 +69,11 @@ export default function Dashboard() {
 
   const handleUnlock = async (e) => {
     if (e) e.preventDefault();
+    setVaultError('');
     const cleanEmail = (vaultForm.email || '').trim().toLowerCase();
     const cleanCode = (vaultForm.totpCode || '').replace(/\s+/g, '');
     if (!cleanEmail || !/^\d{6}$/.test(cleanCode)) {
-      alert('Please enter your admin email and a valid 6-digit TOTP code.');
+      setVaultError('Please enter your admin email and a valid 6-digit TOTP code.');
       return;
     }
     setIsUnlocking(true);
@@ -74,7 +88,7 @@ export default function Dashboard() {
         queryClient.invalidateQueries({ queryKey: ['admin'] });
       }
     } catch (err) {
-      alert(
+      setVaultError(
         err.response?.data?.error ||
           (err.request ? 'Cannot connect to backend server.' : `Unlock error: ${err.message}`)
       );
@@ -135,17 +149,33 @@ export default function Dashboard() {
 
   if (!vaultUnlocked) {
     return (
-      <VaultUnlockForm
-        vaultForm={vaultForm}
-        setVaultForm={setVaultForm}
-        isUnlocking={isUnlocking}
-        onSubmit={handleUnlock}
-      />
+      <div>
+        {vaultError && (
+          <div
+            role="alert"
+            className="max-w-md mx-auto mt-6 border-2 border-red-700 bg-red-50 p-3 text-xs font-mono font-bold text-red-700"
+          >
+            {vaultError}
+          </div>
+        )}
+        <VaultUnlockForm
+          vaultForm={vaultForm}
+          setVaultForm={setVaultForm}
+          isUnlocking={isUnlocking}
+          onSubmit={handleUnlock}
+        />
+      </div>
     );
   }
 
   const analytics = analyticsQuery.data || { totalDonated: 0, totalSpent: 0, balance: 0 };
-  const ledger = ledgerQuery.data || [];
+  const ledger = ledgerQuery.data?.items || [];
+  const pagination = ledgerQuery.data?.pagination || {
+    page,
+    limit: 50,
+    total: ledger.length,
+    totalPages: 1
+  };
   const dataError = analyticsQuery.error || ledgerQuery.error;
 
   return (
@@ -217,18 +247,27 @@ export default function Dashboard() {
               aria-label="From date"
               type="date"
               className="border-2 border-black p-2 text-sm"
-              onChange={(e) => setDates({ ...dates, from: e.target.value })}
+              onChange={(e) => {
+                setDates({ ...dates, from: e.target.value });
+                setPage(1);
+              }}
             />
             <input
               aria-label="To date"
               type="date"
               className="border-2 border-black p-2 text-sm"
-              onChange={(e) => setDates({ ...dates, to: e.target.value })}
+              onChange={(e) => {
+                setDates({ ...dates, to: e.target.value });
+                setPage(1);
+              }}
             />
             <select
               aria-label="Action type filter"
               className="border-2 border-black p-2 text-sm font-mono"
-              onChange={(e) => setFilter({ ...filter, actionType: e.target.value })}
+              onChange={(e) => {
+                setFilter({ ...filter, actionType: e.target.value });
+                setPage(1);
+              }}
             >
               <option value="ALL">All Actions</option>
               <option value="RECEIVED">Received</option>
@@ -318,6 +357,29 @@ export default function Dashboard() {
               )}
             </tbody>
           </table>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs font-bold uppercase">
+          <span>
+            Page {pagination.page} of {pagination.totalPages} ({pagination.total} entries)
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={pagination.page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="border-2 border-black px-3 py-1 hover:bg-black hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Prev
+            </button>
+            <button
+              type="button"
+              disabled={pagination.page >= pagination.totalPages}
+              onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
+              className="border-2 border-black px-3 py-1 hover:bg-black hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Next
+            </button>
+          </div>
         </div>
       </section>
     </div>

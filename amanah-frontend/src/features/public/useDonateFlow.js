@@ -1,8 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api';
 import orgConfig from '../../config/orgConfig';
 import { validateEmailAddress, validatePhoneNumber } from '../../utils/validation';
+
+const createIdempotencyKey = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `ord_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
 
 const loadRazorpayScript = () =>
   new Promise((resolve) => {
@@ -34,6 +39,7 @@ export function useDonateFlow() {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
+  const orderKeyRef = useRef(null);
 
   useEffect(() => {
     if (resendCooldown <= 0) return undefined;
@@ -111,13 +117,19 @@ export function useDonateFlow() {
       setIsLoading(false);
       return;
     }
-    const { data: order } = await api.post('/api/payment/create-order', {
-      amount: donationAmount,
-      donorEmail,
-      mobileNumber,
-      donorName,
-      projectTitle: 'General Donation'
-    });
+    const idempotencyKey = orderKeyRef.current || createIdempotencyKey();
+    orderKeyRef.current = idempotencyKey;
+    const { data: order } = await api.post(
+      '/api/payment/create-order',
+      {
+        amount: donationAmount,
+        donorEmail,
+        mobileNumber,
+        donorName,
+        projectTitle: 'General Donation'
+      },
+      { headers: { 'Idempotency-Key': idempotencyKey } }
+    );
     const options = {
       key: import.meta.env.VITE_RAZORPAY_KEY_ID,
       amount: order.amount,
@@ -150,16 +162,26 @@ export function useDonateFlow() {
             setAgreed(false);
             setOtpSent(false);
             setIsEmailVerified(false);
+            orderKeyRef.current = null;
             setMessage({ type: '', text: '' });
             navigate('/payment-success', { state: receiptState, replace: true });
           } else {
             setMessage({ type: 'error', text: 'Payment verification failed.' });
           }
         } catch (err) {
-          setMessage({
-            type: 'error',
-            text: `Verification error: ${err.response?.data?.error || err.message || 'Verification error.'}`
-          });
+          const status = err.response?.status;
+          const isRecoverable = !err.response || status >= 500 || err.code === 'ECONNABORTED';
+          if (isRecoverable && response.razorpay_payment_id) {
+            setMessage({
+              type: 'success',
+              text: `Payment received (${response.razorpay_payment_id}) — confirmation is pending. Please do NOT pay again; our webhook will reconcile and email your receipt shortly.`
+            });
+          } else {
+            setMessage({
+              type: 'error',
+              text: `Verification error: ${err.response?.data?.error || err.message || 'Verification error.'}`
+            });
+          }
         } finally {
           setIsLoading(false);
         }
@@ -187,8 +209,8 @@ export function useDonateFlow() {
       setMessage({ type: 'error', text: 'Please enter your full name.' });
       return;
     }
-    if (donorName.trim().length > 25) {
-      setMessage({ type: 'error', text: 'Full Name cannot exceed 25 characters.' });
+    if (donorName.trim().length > 100) {
+      setMessage({ type: 'error', text: 'Full Name cannot exceed 100 characters.' });
       return;
     }
     const emailCheck = validateEmailAddress(donorEmail);
@@ -216,9 +238,12 @@ export function useDonateFlow() {
     setMessage({ type: '', text: '' });
     try {
       await handlePayment(Number(amount));
-    } catch {
+    } catch (err) {
       setIsLoading(false);
-      setMessage({ type: 'error', text: 'Payment network error.' });
+      setMessage({
+        type: 'error',
+        text: err?.response?.data?.error || err?.message || 'Payment network error.'
+      });
     }
   };
 
