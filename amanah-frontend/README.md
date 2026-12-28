@@ -1,16 +1,25 @@
-# React + Vite
+# Frontend (`amanah-frontend`)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19 + Vite 8 + Tailwind CSS v4 SPA with TanStack Query, route-level lazy loading, `orgConfig` white-label theming/copy, and double-submit `X-CSRF-Token` integration.
 
-Currently, two official plugins are available:
+## Structure
+- `src/config/` — white-label configuration (`org.profile.json`, `org.profile.example.json`, `orgConfig.js`).
+- `src/context/AuthContext.jsx` — cookie-backed session state + in-memory secret-gate tracking.
+- `src/components/` — shared layout, guards (`GovernanceGuard.jsx`, `AdminGuard.jsx`), error boundary, cookie consent, transfer UI.
+- `src/features/public/` — public marketing, donate, aid request, contact, legal draft pages.
+- `src/features/admin/` — agent login, enrollment, and governance dashboard (adaptive 5s polling).
+- `src/utils/` — CSRF token helper (`csrf.js`), logout helper (`authLogout.js`), validation.
+- `src/test/` — Vitest + React Testing Library unit/guard tests.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Common Commands
+```bash
+npm run dev         # local Vite dev server (http://localhost:5173)
+npm run lint        # ESLint (flat config + eslint-plugin-security)
+npm test            # Vitest unit tests
+npm run build       # production bundle to dist/
+npm run test:e2e    # Playwright specs (../e2e/critical-flows.spec.js)
+```
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Notes
+- Never store JWTs or governance keys in `localStorage`; HttpOnly cookies remain the source of truth.
+- `src/api.js` automatically attaches `X-CSRF-Token` on all mutating requests.
