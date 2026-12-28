@@ -163,7 +163,7 @@ app.get('/', (req, res) => {
   res.send(`${orgConfig.name} API is running. Use /api/ for endpoints.`);
 });
 
-app.use((err, req, res, next) => {
+app.use((err, req, res, _next) => {
   const status = err.status || 500;
   logger.error({ requestId: req.id, err: err.message, status, path: req.path }, 'Global API error');
   if (status >= 500) {

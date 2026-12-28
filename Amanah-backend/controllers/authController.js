@@ -162,7 +162,7 @@ export async function login(req, res) {
 }
 
 export async function logout(req, res) {
-  const { maxAge, ...clearOptions } = getSecureCookieOptions(0);
+  const { maxAge: _maxAge, ...clearOptions } = getSecureCookieOptions(0);
   const rawToken = req.cookies?.token;
 
   if (rawToken && process.env.JWT_SECRET) {
@@ -441,7 +441,7 @@ export async function resetPassword(req, res) {
 
     await OtpVerification.deleteOne({ _id: matchedRecord._id });
 
-    const { maxAge, ...clearOptions } = getSecureCookieOptions(0);
+    const { maxAge: _maxAge, ...clearOptions } = getSecureCookieOptions(0);
     res.clearCookie('token', clearOptions);
     res.clearCookie('stepUpToken', clearOptions);
     clearCsrfToken(res);

@@ -1,0 +1,37 @@
+{
+  "ignore": [
+    "loadtests/**",
+    "e2e/**",
+    "playwright.config.js"
+  ],
+  "workspaces": {
+    ".": {
+      "ignoreDependencies": [
+        "@commitlint/cli",
+        "license-checker",
+        "@sentry/node",
+        "@upstash/redis",
+        "axios",
+        "bcryptjs",
+        "cookie-parser",
+        "cors",
+        "dotenv",
+        "express",
+        "express-rate-limit",
+        "express-validator",
+        "helmet",
+        "jsonwebtoken",
+        "mongoose",
+        "pino",
+        "razorpay",
+        "resend"
+      ]
+    },
+    "Amanah-backend": {
+      "entry": ["scripts/*.{js,mjs}", "tests/*.test.js"]
+    },
+    "amanah-frontend": {
+      "entry": ["src/main.jsx", "src/test/*.{js,jsx}"]
+    }
+  }
+}

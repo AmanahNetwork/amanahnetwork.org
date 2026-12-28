@@ -55,7 +55,6 @@ export const adminAuth = async (req, res, next) => {
     }
 
     const decoded = jwt.verify(token, jwtSecret);
-    const nowSec = Math.floor(Date.now() / 1000);
     await connectDB();
 
     if (decoded.vaultUnlocked && decoded.role === 'ADMIN' && decoded.id) {

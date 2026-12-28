@@ -3,12 +3,20 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22 <25"
+  },
   "scripts": {
     "dev": "cd amanah-frontend && npm run dev",
     "dev:backend": "cd Amanah-backend && npm start",
     "build": "cd amanah-frontend && npm install && npm run build",
     "start": "cd Amanah-backend && npm start",
     "test": "cd Amanah-backend && npm test",
+    "lint": "eslint Amanah-backend && npm --prefix amanah-frontend run lint",
+    "format:check": "prettier --check \"Amanah-backend/{api,config,controllers,middleware,models,routes,services,utils,tests}/**/*.js\" \"amanah-frontend/src/**/*.{js,jsx}\"",
+    "knip": "knip",
+    "jscpd": "jscpd Amanah-backend amanah-frontend/src",
+    "license-check": "node scripts/check-licenses.mjs",
     "security-check": "npm audit && cd Amanah-backend && npm audit && cd ../amanah-frontend && npm audit"
   },
   "dependencies": {
@@ -28,5 +36,17 @@
     "pino": "^10.4.0",
     "razorpay": "^2.9.6",
     "resend": "^6.12.4"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-security": "^4.2.1",
+    "globals": "^17.15.1",
+    "jscpd": "^5.4.4",
+    "knip": "^6.59.0",
+    "license-checker": "^25.0.1",
+    "prettier": "^3.10.3"
   }
 }
