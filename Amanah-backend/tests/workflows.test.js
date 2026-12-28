@@ -6,6 +6,8 @@ import request from 'supertest';
 process.env.NODE_ENV = 'test';
 process.env.MONGO_URI = '';
 process.env.RESEND_API_KEY = '';
+process.env.UPSTASH_REDIS_REST_URL = '';
+process.env.UPSTASH_REDIS_REST_TOKEN = '';
 process.env.JWT_SECRET = 'test_jwt_secret_workflows';
 process.env.CRON_JOB_SECRET = 'test_cron_secret_12345';
 

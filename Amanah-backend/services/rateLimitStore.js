@@ -1,5 +1,9 @@
 import { Redis } from '@upstash/redis';
+import { CircuitBreaker, withTimeout } from './resilience.js';
 import logger from '../utils/logger.js';
+
+const redisBreaker = new CircuitBreaker({ name: 'upstash-redis', failureThreshold: 3, cooldownMs: 15000 });
+const REDIS_TIMEOUT_MS = 1500;
 
 // Atomic fixed-window counter: increments key, sets expiry on first hit, returns [hits, pttlMs]
 const INCR_WITH_EXPIRE_LUA = `
@@ -108,7 +112,13 @@ export const createRedisRateLimitStore = (windowMs, { prefix = 'rl', failurePoli
       }
 
       try {
-        const result = await redis.eval(INCR_WITH_EXPIRE_LUA, [namespacedKey], [String(windowMs)]);
+        const result = await redisBreaker.exec(() =>
+          withTimeout(
+            () => redis.eval(INCR_WITH_EXPIRE_LUA, [namespacedKey], [String(windowMs)]),
+            REDIS_TIMEOUT_MS,
+            'upstash.redis.eval'
+          )
+        );
         const hits = Number(Array.isArray(result) ? result[0] : 1);
         const ttlMs = Number(Array.isArray(result) ? result[1] : windowMs);
         return {
@@ -134,9 +144,13 @@ export const createRedisRateLimitStore = (windowMs, { prefix = 'rl', failurePoli
         return;
       }
       try {
-        const val = await redis.decr(namespacedKey);
+        const val = await redisBreaker.exec(() =>
+          withTimeout(() => redis.decr(namespacedKey), REDIS_TIMEOUT_MS, 'upstash.redis.decr')
+        );
         if (typeof val === 'number' && val < 0) {
-          await redis.del(namespacedKey);
+          await redisBreaker.exec(() =>
+            withTimeout(() => redis.del(namespacedKey), REDIS_TIMEOUT_MS, 'upstash.redis.del')
+          );
         }
       } catch (err) {
         logger.error({ err: err?.message || err, prefix }, 'Upstash Redis rate-limit decrement failed');
@@ -151,7 +165,9 @@ export const createRedisRateLimitStore = (windowMs, { prefix = 'rl', failurePoli
         return;
       }
       try {
-        await redis.del(namespacedKey);
+        await redisBreaker.exec(() =>
+          withTimeout(() => redis.del(namespacedKey), REDIS_TIMEOUT_MS, 'upstash.redis.del')
+        );
       } catch (err) {
         logger.error({ err: err?.message || err, prefix }, 'Upstash Redis rate-limit reset failed');
         localFallback.resetKey(namespacedKey);

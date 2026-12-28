@@ -8,7 +8,7 @@ import ReconciliationRun from '../models/ReconciliationRun.js';
 import TreasuryReserve from '../models/TreasuryReserve.js';
 import { connectDB } from '../config/db.js';
 import { getOrgConfig } from '../config/orgConfig.js';
-import { getRazorpayClient } from '../services/paymentService.js';
+import { getRazorpayClient, listRazorpayPayments } from '../services/paymentService.js';
 import { computeReconciliationReport } from '../services/reconciliationService.js';
 import { AID_REQUEST_WORKFLOW, findSlaBreaches } from '../services/stateMachine.js';
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
@@ -118,7 +118,7 @@ router.post('/api/jobs/reconcile', apiLimiter, verifyJobRequest, async (req, res
     const razorpay = getRazorpayClient();
     if (razorpay) {
       try {
-        const resp = await razorpay.payments.all({
+        const resp = await listRazorpayPayments({
           from: Math.floor(windowStart.getTime() / 1000),
           to: Math.floor(windowEnd.getTime() / 1000),
           count: 100

@@ -10,6 +10,7 @@ import { validateEmailAddress, validatePhoneNumber } from '../utils/security.js'
 import { botProtection } from '../middleware/security.js';
 import { apiLimiter, paymentLimiter } from '../middleware/rateLimiters.js';
 import {
+  createRazorpayOrder,
   getRazorpayClient,
   reconcilePaymentWithGateway,
   verifyBankAccountWithGateway,
@@ -63,7 +64,7 @@ router.post('/api/payment/create-order', paymentLimiter, botProtection, async (r
       .trim()
       .slice(0, MAX_PROJECT_TITLE_LENGTH);
 
-    const order = await razorpay.orders.create({
+    const order = await createRazorpayOrder({
       amount: Math.round(numericAmount * 100),
       currency: org.currency,
       receipt: `receipt_${Date.now()}`,
