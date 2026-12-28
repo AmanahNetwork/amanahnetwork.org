@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'; // Use ES Module import
+import { toMinorUnits } from '../utils/money.js';
 
 // Define the schema using the variable name 'ledgerSchema'
 const ledgerSchema = new mongoose.Schema({
@@ -10,7 +11,21 @@ const ledgerSchema = new mongoose.Schema({
   },
   target: { type: String, required: true },
   amount: { type: Number, required: true },
+  amountMinor: {
+    type: Number,
+    default: null,
+    validate: {
+      validator: (v) => v === null || v === undefined || (Number.isSafeInteger(v) && v >= 0),
+      message: 'amountMinor must be a non-negative safe integer'
+    }
+  },
   transactionId: { type: String, required: true, index: true }
+});
+
+ledgerSchema.pre('save', function () {
+  if (Number.isFinite(this.amount)) {
+    this.amountMinor = toMinorUnits(this.amount);
+  }
 });
 
 ledgerSchema.index({ timestamp: -1 });

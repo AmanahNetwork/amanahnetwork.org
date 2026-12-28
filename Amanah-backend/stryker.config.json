@@ -2,7 +2,7 @@
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   "testRunner": "command",
   "commandRunner": {
-    "command": "node --test tests/workflows.test.js tests/webhooksAndLedger.test.js"
+    "command": "node --test tests/workflows.test.js tests/webhooksAndLedger.test.js tests/mutationCore.test.js"
   },
   "mutate": [
     "services/ledgerService.js",

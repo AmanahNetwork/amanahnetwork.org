@@ -124,6 +124,7 @@ test('1. Razorpay payment.captured webhook credits once and deduplicates retries
 
   const reserve = await TreasuryReserve.findById('MAIN_INR').lean();
   assert.equal(reserve.balance, 2500);
+  assert.equal(reserve.balanceMinor, 250000);
   assert.equal(await Ledger.countDocuments({ actionType: 'RECEIVED', transactionId: 'pay_wh_001' }), 1);
   assert.equal(await Donation.countDocuments({ paymentId: 'pay_wh_001' }), 1);
 });

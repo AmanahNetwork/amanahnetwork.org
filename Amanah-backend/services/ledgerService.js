@@ -1,4 +1,5 @@
 import Ledger from '../models/Ledger.js';
+import { toMinorUnits } from '../utils/money.js';
 
 export async function createLedgerEntry(actionType, target, amount, transactionId, session = null) {
   const numericAmount = Number(amount);
@@ -13,6 +14,7 @@ export async function createLedgerEntry(actionType, target, amount, transactionI
       actionType,
       target,
       amount: numericAmount,
+      amountMinor: toMinorUnits(numericAmount),
       transactionId: normalizedTxId,
       timestamp: new Date()
     });

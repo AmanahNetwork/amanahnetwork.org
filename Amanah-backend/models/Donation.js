@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { toMinorUnits } from '../utils/money.js';
 
 const DonationSchema = new mongoose.Schema(
   {
@@ -11,6 +12,14 @@ const DonationSchema = new mongoose.Schema(
     },
     mobileNumber: { type: String, required: true, trim: true, maxlength: 20 },
     amount: { type: Number, required: true, min: [1, 'Donation must be at least 1'] },
+    amountMinor: {
+      type: Number,
+      default: null,
+      validate: {
+        validator: (v) => v === null || v === undefined || (Number.isSafeInteger(v) && v >= 0),
+        message: 'amountMinor must be a non-negative safe integer'
+      }
+    },
     projectTitle: { type: String, required: true, trim: true, maxlength: 120 },
     orderId: { type: String, required: true },
     paymentId: { type: String, required: true, unique: true, index: true },
@@ -19,6 +28,12 @@ const DonationSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+DonationSchema.pre('save', function () {
+  if (Number.isFinite(this.amount)) {
+    this.amountMinor = toMinorUnits(this.amount);
+  }
+});
 
 DonationSchema.index({ createdAt: -1 });
 DonationSchema.index({ donorEmail: 1, createdAt: -1 });

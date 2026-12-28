@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { toMinorUnits } from '../utils/money.js';
 
 const AidRequestSchema = new mongoose.Schema(
   {
@@ -19,6 +20,14 @@ const AidRequestSchema = new mongoose.Schema(
       required: true,
       min: [1, 'Requested amount must be at least 1'],
       max: [10000000, 'Requested amount exceeds maximum limit']
+    },
+    amountRequestedMinor: {
+      type: Number,
+      default: null,
+      validate: {
+        validator: (v) => v === null || v === undefined || (Number.isSafeInteger(v) && v >= 0),
+        message: 'amountRequestedMinor must be a non-negative safe integer'
+      }
     },
     justificationQuery: {
       type: String,
@@ -74,6 +83,12 @@ const AidRequestSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+AidRequestSchema.pre('save', function () {
+  if (Number.isFinite(this.amountRequested)) {
+    this.amountRequestedMinor = toMinorUnits(this.amountRequested);
+  }
+});
 
 AidRequestSchema.index({ status: 1, createdAt: -1 });
 AidRequestSchema.index({ status: 1, statusChangedAt: 1 });
