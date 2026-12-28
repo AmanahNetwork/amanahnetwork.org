@@ -1,0 +1,35 @@
+# Alert rules as code (compatible with Prometheus/Alertmanager or BetterStack rule mapping)
+groups:
+  - name: aid_platform_slos
+    rules:
+      - alert: ApiReadinessDown
+        expr: probe_success{job="api_ready"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "GET /api/ready returned non-200 (DB or unique index failure)"
+
+      - alert: ReconciliationDriftDetected
+        expr: reconciliation_drift_amount != 0 or reconciliation_discrepancy_count > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Daily ledger-vs-reserve or gateway reconciliation mismatch detected"
+
+      - alert: PaymentVerifyErrorRateHigh
+        expr: (rate(http_requests_total{route="/api/payment/verify",status=~"5.."}[5m]) / rate(http_requests_total{route="/api/payment/verify"}[5m])) > 0.01
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Payment verification 5xx error rate exceeded 1%"
+
+      - alert: BackgroundJobDeadLettered
+        expr: increase(job_dead_lettered_total[15m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "QStash background job failed and was persisted to DeadLetterJob"

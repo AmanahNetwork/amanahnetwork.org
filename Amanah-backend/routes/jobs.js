@@ -15,6 +15,7 @@ import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService
 import { apiLimiter } from '../middleware/rateLimiters.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { escapeHtml, safeCompare } from '../utils/security.js';
+import { recordMetric } from '../utils/metrics.js';
 import logger from '../utils/logger.js';
 
 const router = express.Router();
@@ -176,6 +177,13 @@ router.post('/api/jobs/reconcile', apiLimiter, verifyJobRequest, async (req, res
       details: { discrepancyCount: report.discrepancies.length, gatewayError, alertSent }
     });
 
+    recordMetric(
+      'reconciliation_run_completed',
+      saved.ok ? 1 : 0,
+      { discrepancyCount: report.discrepancies.length, drift: report.invariant?.drift ?? 0 },
+      req.id
+    );
+
     return res.status(200).json({
       runId: saved._id,
       ok: saved.ok,
@@ -186,6 +194,7 @@ router.post('/api/jobs/reconcile', apiLimiter, verifyJobRequest, async (req, res
     });
   } catch (err) {
     logger.error({ requestId: req.id, err: err?.message || err }, 'Daily reconciliation job error');
+    recordMetric('job_dead_lettered', 1, { jobName: 'reconcile' }, req.id);
     await DeadLetterJob.create({
       jobName: 'reconcile',
       requestId: req.id || null,
@@ -244,9 +253,11 @@ router.post('/api/jobs/sla-escalate', apiLimiter, verifyJobRequest, async (req, 
       });
     }
 
+    recordMetric('sla_escalated_count', escalated.length, { checked: active.length }, req.id);
     return res.status(200).json({ checked: active.length, escalatedCount: escalated.length, escalated });
   } catch (err) {
     logger.error({ requestId: req.id, err: err?.message || err }, 'SLA escalation job error');
+    recordMetric('job_dead_lettered', 1, { jobName: 'sla-escalate' }, req.id);
     await DeadLetterJob.create({
       jobName: 'sla-escalate',
       requestId: req.id || null,
