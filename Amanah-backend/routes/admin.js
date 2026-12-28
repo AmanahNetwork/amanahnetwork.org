@@ -1,6 +1,7 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import { body } from 'express-validator';
+import { approveAgentSchema, enrollAgentSchema, sendLedgerEmailSchema } from '../config/schemas.js';
+import { validateBody } from '../middleware/validate.js';
 import adminAuth, {
   enforceAdminIpAllowlist,
   requireRole,
@@ -56,10 +57,7 @@ router.post(
   adminAuth,
   requireRole('ADMIN'),
   requireVaultStepUp,
-  [
-    body('email').trim().isEmail().withMessage('Valid email is required.'),
-    body('name').trim().isLength({ min: 1, max: 100 }).withMessage('Full Name must be between 1 and 100 characters.')
-  ],
+  validateBody(enrollAgentSchema),
   enrollAgent
 );
 
@@ -70,10 +68,7 @@ router.post(
   adminAuth,
   requireRole('ADMIN'),
   requireVaultStepUp,
-  [
-    body('email').optional().trim().isEmail().withMessage('Valid email is required.'),
-    body('agentId').optional().isMongoId().withMessage('Invalid agentId format.')
-  ],
+  validateBody(approveAgentSchema),
   approveAgent
 );
 
@@ -124,6 +119,7 @@ router.post(
   adminAuth,
   requireRole('ADMIN'),
   requireVaultStepUp,
+  validateBody(sendLedgerEmailSchema),
   sendLedgerEmail
 );
 

@@ -1,10 +1,16 @@
 import express from 'express';
-import { body, validationResult } from 'express-validator';
 import adminAuth, { requirePermission } from '../middleware/adminAuth.js';
 import { apiLimiter, transferIpLimiter, transferUserLimiter } from '../middleware/rateLimiters.js';
+import { transferRequestSchema } from '../config/schemas.js';
+import { validateBody } from '../middleware/validate.js';
 import { connectDB } from '../config/db.js';
 import { validateEmailAddress } from '../utils/security.js';
 import { executeAidTransfer } from '../services/transferService.js';
+
+const resolveIdempotencyKey = (req) =>
+  String(req.headers['idempotency-key'] || req.validatedBody?.idempotencyKey || '').trim();
+
+const isValidIdempotencyKey = (key) => key.length >= 8 && key.length <= 128;
 
 export function createTransferRouter(secretTransferPath) {
   if (!secretTransferPath || typeof secretTransferPath !== 'string' || !secretTransferPath.startsWith('/')) {
@@ -23,39 +29,19 @@ export function createTransferRouter(secretTransferPath) {
     adminAuth,
     requirePermission('TRANSFER'),
     transferUserLimiter,
-    [
-      body('email').optional().isEmail().normalizeEmail(),
-      body('transferData.email').optional().isEmail().normalizeEmail(),
-      body('transferData.accountNumber').isLength({ min: 9, max: 18 }).isNumeric(),
-      body('transferData.ifscCode').matches(/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/).withMessage('Invalid IFSC code format.'),
-      body('transferData.address').optional().trim().isLength({ max: 300 }),
-      body('transferData.ciaNumber').optional().trim().isLength({ max: 64 }),
-      body('transferData.orgName').trim().notEmpty().isLength({ max: 150 }).escape(),
-      body('transferData.amount').isFloat({ gt: 0 }).toFloat()
-    ],
+    validateBody(transferRequestSchema),
     async (req, res) => {
-      const errors = validationResult(req);
-      if (!errors.isEmpty()) {
-        return res.status(400).json({ errors: errors.array() });
-      }
-
-      const rawKey = req.headers['idempotency-key'] || req.body?.idempotencyKey || '';
-      const idempotencyKey = String(rawKey).trim();
-      if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
+      const idempotencyKey = resolveIdempotencyKey(req);
+      if (!isValidIdempotencyKey(idempotencyKey)) {
         return res.status(400).json({
           error: 'A valid Idempotency-Key header (8-128 characters) is required.'
         });
       }
 
-      const { email, transferData } = req.body || {};
-      if (!transferData || typeof transferData !== 'object') {
-        return res.status(400).json({ error: 'transferData payload is required.' });
-      }
+      const { email, transferData } = req.validatedBody;
       if (transferData.email) {
         const recipientCheck = validateEmailAddress(transferData.email);
-        if (!recipientCheck.valid) {
-          return res.status(400).json({ error: recipientCheck.error });
-        }
+        if (!recipientCheck.valid) return res.status(400).json({ error: recipientCheck.error });
       }
 
       await connectDB();
