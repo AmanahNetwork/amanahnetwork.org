@@ -9,6 +9,7 @@ import { getOrgConfig } from '../config/orgConfig.js';
 import { createLedgerEntry } from './ledgerService.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { safeCompare } from '../utils/security.js';
+import { toMinorUnits } from '../utils/money.js';
 import logger from '../utils/logger.js';
 
 export function verifyHmacHex(rawBody, signatureHeader, secret) {
@@ -62,13 +63,13 @@ export async function processRazorpayWebhookEvent({ eventId, event }) {
               paymentId,
               currency: typeof p.currency === 'string' && p.currency.trim() ? p.currency.trim() : getOrgConfig().currency
             },
-            $set: { status: 'CAPTURED', amount: amountInr }
+            $set: { status: 'CAPTURED', amount: amountInr, amountMinor: toMinorUnits(amountInr) }
           },
           { upsert: true, session }
         );
         await TreasuryReserve.findOneAndUpdate(
           { _id: getOrgConfig().reserveId },
-          { $inc: { balance: amountInr } },
+          { $inc: { balance: amountInr, balanceMinor: toMinorUnits(amountInr) } },
           { upsert: true, session }
         );
         await createLedgerEntry('RECEIVED', typeof p.notes?.donorName === 'string' && p.notes.donorName.trim() ? p.notes.donorName.trim() : paymentId, amountInr, paymentId, session);
@@ -87,7 +88,7 @@ export async function processRazorpayWebhookEvent({ eventId, event }) {
         await Donation.updateOne({ paymentId: { $eq: refundPaymentId } }, { $set: { status: 'REFUNDED' } }, { session });
         const debited = await TreasuryReserve.findOneAndUpdate(
           { _id: getOrgConfig().reserveId, balance: { $gte: refundInr } },
-          { $inc: { balance: -refundInr } },
+          { $inc: { balance: -refundInr, balanceMinor: -toMinorUnits(refundInr) } },
           { returnDocument: 'after', session }
         );
         if (!debited) {
@@ -171,7 +172,11 @@ export async function processPayoutWebhookEvent({ req, eventId, event, lookup, p
         outcome = { ok: true, idempotent: true, transactionId: transfer._id };
         return;
       }
-      await TreasuryReserve.findOneAndUpdate({ _id: getOrgConfig().reserveId }, { $inc: { balance: transfer.amount } }, { session });
+      await TreasuryReserve.findOneAndUpdate(
+        { _id: getOrgConfig().reserveId },
+        { $inc: { balance: transfer.amount, balanceMinor: toMinorUnits(transfer.amount) } },
+        { session }
+      );
       outcome = { ok: true, status: 'FAILED', refunded: true, transactionId: transfer._id };
     });
 

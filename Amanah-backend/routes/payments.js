@@ -18,6 +18,7 @@ import {
 } from '../services/paymentService.js';
 import { createLedgerEntry } from '../services/ledgerService.js';
 import { sendDonationEmail } from '../services/mailService.js';
+import { toMinorUnits } from '../utils/money.js';
 import logger from '../utils/logger.js';
 
 const router = express.Router();
@@ -155,7 +156,12 @@ router.post('/api/payment/verify', paymentLimiter, async (req, res) => {
       await newDonation.save({ session });
       await TreasuryReserve.findOneAndUpdate(
         { _id: getOrgConfig().reserveId },
-        { $inc: { balance: reconciliation.verifiedAmountInr } },
+        {
+          $inc: {
+            balance: reconciliation.verifiedAmountInr,
+            balanceMinor: toMinorUnits(reconciliation.verifiedAmountInr)
+          }
+        },
         { upsert: true, session }
       );
       await createLedgerEntry(

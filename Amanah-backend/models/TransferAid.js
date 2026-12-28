@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { toMinorUnits } from '../utils/money.js';
 import {
   decryptField,
   encryptField,
@@ -13,6 +14,14 @@ const TransferAidSchema = new mongoose.Schema({
   email: { type: String, required: true, lowercase: true, trim: true },
 
   amount: { type: Number, required: true, min: [0.01, 'Transfer amount must be positive'] },
+  amountMinor: {
+    type: Number,
+    default: null,
+    validate: {
+      validator: (v) => v === null || v === undefined || (Number.isSafeInteger(v) && v >= 0),
+      message: 'amountMinor must be a non-negative safe integer'
+    }
+  },
   accountNumber: { type: String, required: true, trim: true },
   accountNumberLast4: { type: String, default: '', trim: true },
   ifscCode: { type: String, required: true, uppercase: true, trim: true },
@@ -41,6 +50,9 @@ const TransferAidSchema = new mongoose.Schema({
 });
 
 TransferAidSchema.pre('save', function () {
+  if (Number.isFinite(this.amount)) {
+    this.amountMinor = toMinorUnits(this.amount);
+  }
   if (this.accountNumber) {
     if (!isEncryptedField(this.accountNumber)) {
       if (!this.accountNumberLast4) {

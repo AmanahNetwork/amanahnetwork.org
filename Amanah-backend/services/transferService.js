@@ -7,6 +7,7 @@ import { escapeHtml, maskAccountNumber } from '../utils/security.js';
 import { verifyBankAccountWithGateway } from './paymentService.js';
 import { createLedgerEntry } from './ledgerService.js';
 import { renderOfficialEmailHtml, sendMailHelper } from './mailService.js';
+import { shouldUseMinorUnits, toMinorUnits } from '../utils/money.js';
 import logger from '../utils/logger.js';
 
 function checkExistingTransfer(existing, maskedAcc) {
@@ -141,9 +142,13 @@ export async function executeAidTransfer({ req, email, transferData, idempotency
       return { status: 503, body: { error: 'Transactional aid transfers are temporarily unavailable. Please try again later.' } };
     }
 
+    const amountMinor = toMinorUnits(normalizedAmount);
+    const debitFilter = shouldUseMinorUnits()
+      ? { _id: org.reserveId, balanceMinor: { $gte: amountMinor } }
+      : { _id: org.reserveId, balance: { $gte: normalizedAmount } };
     const reserved = await TreasuryReserve.findOneAndUpdate(
-      { _id: org.reserveId, balance: { $gte: normalizedAmount } },
-      { $inc: { balance: -normalizedAmount } },
+      debitFilter,
+      { $inc: { balance: -normalizedAmount, balanceMinor: -amountMinor } },
       { returnDocument: 'after', session }
     );
     if (!reserved) {
@@ -193,7 +198,10 @@ export async function executeAidTransfer({ req, email, transferData, idempotency
       await session.abortTransaction().catch(() => {});
     }
     if (transferDoc && error?.isDefinitiveFailure && normalizedAmount > 0) {
-      await TreasuryReserve.findOneAndUpdate({ _id: org.reserveId }, { $inc: { balance: normalizedAmount } });
+      await TreasuryReserve.findOneAndUpdate(
+        { _id: org.reserveId },
+        { $inc: { balance: normalizedAmount, balanceMinor: toMinorUnits(normalizedAmount) } }
+      );
       await TransferAid.updateOne(
         { _id: transferDoc._id },
         { $set: { status: 'FAILED', failureReason: error?.message || 'PAYOUT_REJECTED' } }
