@@ -94,32 +94,32 @@ export const renderOfficialEmailHtml = ({ title, preheader, contentHtml, footerN
   `.trim();
 };
 
+const buildResendPayload = ({ cleanTo, subject, html, text, replyTo, fromName }) => {
+  const fromEmail = (process.env.RESEND_FROM_EMAIL || '').trim() || `${fromName} <onboarding@resend.dev>`;
+  const payload = {
+    from: fromEmail,
+    to: [cleanTo],
+    subject,
+    html: html || `<p>${escapeHtml(text || '')}</p>`,
+    text: text || ''
+  };
+  if (replyTo && String(replyTo).includes('@')) payload.reply_to = String(replyTo).trim();
+  return payload;
+};
+
 export const sendMailHelper = async ({ to, subject, html, text, replyTo, fromName }) => {
-  const resolvedFromName = fromName || getOrgConfig().name;
   const cleanTo = String(to).toLowerCase().trim();
   if (!cleanTo || !cleanTo.includes('@')) {
     logger.error('Invalid recipient email provided to sendMailHelper');
     return { success: false, error: 'Invalid recipient email' };
   }
-
   if (!resend) {
     logger.warn('Email sending skipped: RESEND_API_KEY not configured');
     return { success: false, error: 'Resend API key is not configured' };
   }
 
   try {
-    const fromEmail = (process.env.RESEND_FROM_EMAIL || '').trim() || `${resolvedFromName} <onboarding@resend.dev>`;
-    const payload = {
-      from: fromEmail,
-      to: [cleanTo],
-      subject,
-      html: html || `<p>${escapeHtml(text || '')}</p>`,
-      text: text || ''
-    };
-    if (replyTo && String(replyTo).includes('@')) {
-      payload.reply_to = String(replyTo).trim();
-    }
-
+    const payload = buildResendPayload({ cleanTo, subject, html, text, replyTo, fromName: fromName || getOrgConfig().name });
     const { data, error } = await resendBreaker.exec(() =>
       withRetryJitter(
         () => withTimeout(() => resend.emails.send(payload), RESEND_TIMEOUT_MS, 'resend.emails.send'),
@@ -130,7 +130,6 @@ export const sendMailHelper = async ({ to, subject, html, text, replyTo, fromNam
       logger.error({ err: error.message || error }, 'Resend API delivery failed');
       return { success: false, error: error.message || 'Resend delivery failed' };
     }
-
     logger.info({ emailId: data?.id || 'delivered' }, 'Email delivered via Resend API');
     return { success: true, provider: 'resend', id: data?.id };
   } catch (resendErr) {

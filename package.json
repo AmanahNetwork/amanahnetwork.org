@@ -20,6 +20,8 @@
     "branding-check": "node scripts/check-hardcoded-branding.mjs",
     "validate-org": "node scripts/validate-org-profile.mjs",
     "link-check": "node scripts/check-doc-links.mjs",
+    "openapi:generate": "node scripts/generate-openapi.mjs",
+    "openapi:check": "node scripts/generate-openapi.mjs --check",
     "security-check": "npm audit && cd Amanah-backend && npm audit && cd ../amanah-frontend && npm audit"
   },
   "dependencies": {

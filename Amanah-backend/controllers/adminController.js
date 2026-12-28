@@ -1,5 +1,4 @@
 import jwt from 'jsonwebtoken';
-import { validationResult } from 'express-validator';
 import AuthorizedAgent from '../models/AuthorizedAgent.js';
 import OtpVerification from '../models/OtpVerification.js';
 import Ledger from '../models/Ledger.js';
@@ -57,10 +56,7 @@ const mintVaultCookies = (res, adminId, method, tokenVersion = 0) => {
 };
 
 export async function enrollAgent(req, res) {
-  const errors = validationResult(req);
-  if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0]?.msg || 'Validation error' });
-
-  const { name, email, password, kyc } = req.body || {};
+  const { name, email, password, kyc } = req.validatedBody || req.body || {};
   const emailCheck = validateEmailAddress(email);
   if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
   const cleanEmail = normalizeEmail(emailCheck.email);
@@ -87,63 +83,75 @@ export async function enrollAgent(req, res) {
   }
 }
 
-export async function approveAgent(req, res) {
-  const errors = validationResult(req);
-  if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0]?.msg || 'Validation error' });
-
-  const { agentId, email } = req.body || {};
+const resolveApproveTarget = ({ agentId, email }) => {
   const validAgentId = typeof agentId === 'string' && /^[0-9a-fA-F]{24}$/.test(agentId.trim()) ? agentId.trim() : '';
-  let cleanEmail = '';
-  if (email) {
-    const emailCheck = validateEmailAddress(email);
-    if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
-    cleanEmail = normalizeEmail(emailCheck.email);
-  }
-  if (!validAgentId && !cleanEmail) return res.status(400).json({ error: 'Provide either agentId or email to approve an agent.' });
+  if (validAgentId) return { ok: true, filter: { _id: { $eq: validAgentId } } };
+  if (!email) return { ok: false, error: 'Provide either agentId or email to approve an agent.' };
+  const emailCheck = validateEmailAddress(email);
+  if (!emailCheck.valid) return { ok: false, error: emailCheck.error };
+  return { ok: true, filter: { email: { $eq: normalizeEmail(emailCheck.email) } } };
+};
+
+export async function approveAgent(req, res) {
+  const target = resolveApproveTarget(req.validatedBody || req.body || {});
+  if (!target.ok) return res.status(400).json({ error: target.error });
 
   try {
     await connectDB();
-    const agent = await AuthorizedAgent.findOne(validAgentId ? { _id: { $eq: validAgentId } } : { email: { $eq: cleanEmail } });
+    const agent = await AuthorizedAgent.findOne(target.filter);
     if (!agent) return res.status(404).json({ error: 'Authorized agent not found.' });
-    if (agent.isVerified) {
-      return res.status(200).json({ message: 'Agent is already verified.', agent: { id: agent._id, name: agent.name, email: agent.email, isVerified: true } });
-    }
+    const summary = { id: agent._id, name: agent.name, email: agent.email, isVerified: true };
+    if (agent.isVerified) return res.status(200).json({ message: 'Agent is already verified.', agent: summary });
     agent.isVerified = true;
     agent.failedLoginAttempts = 0;
     agent.lockUntil = null;
     await agent.save();
     await recordAudit({ req, action: 'APPROVE_AGENT', actorId: req.user?._id, actorEmail: req.user?.email, targetResource: agent.email, status: 'SUCCESS', details: { agentId: String(agent._id) } });
-    return res.status(200).json({ message: 'Agent account verified and approved for login.', agent: { id: agent._id, name: agent.name, email: agent.email, isVerified: true } });
+    return res.status(200).json({ message: 'Agent account verified and approved for login.', agent: summary });
   } catch (error) {
     logger.error({ err: error?.message || error }, 'Approve agent error');
     return res.status(500).json({ error: 'Failed to approve agent account.' });
   }
 }
 
-export async function verifyVault(req, res) {
-  const { totpCode, recoveryCode, email } = req.body || {};
-  const normalizedTotp = typeof totpCode === 'string' ? totpCode.replace(/\s+/g, '') : '';
-  const normalizedRecovery = typeof recoveryCode === 'string' ? recoveryCode.trim() : '';
-  if (!normalizedTotp && !normalizedRecovery) {
-    return res.status(400).json({ error: 'A valid 6-digit TOTP code or recovery code is required.' });
+const verifyVaultFactor = async ({ identity, totpCode, recoveryCode }) => {
+  if (recoveryCode) {
+    const res = await consumeRecoveryCode({ ...identity, recoveryCode });
+    return { ...res, failureMsg: 'Invalid or used recovery code.' };
   }
+  const res = await verifyAdminStepUp({ ...identity, totpCode });
+  return { ...res, failureMsg: 'Invalid or expired TOTP code.' };
+};
+
+const parseVaultFactors = (body = {}) => {
+  const totpCode = typeof body.totpCode === 'string' ? body.totpCode.replace(/\s+/g, '') : '';
+  const recoveryCode = typeof body.recoveryCode === 'string' ? body.recoveryCode.trim() : '';
+  return { totpCode, recoveryCode, hasFactor: Boolean(totpCode || recoveryCode) };
+};
+
+const finalizeVaultUnlock = async (req, res, verified) => {
+  const method = verified.method || 'totp';
+  const agentRecord = await AuthorizedAgent.findById(verified.adminId).select('tokenVersion').lean();
+  const minted = mintVaultCookies(res, verified.adminId, method, agentRecord?.tokenVersion ?? 0);
+  if (!minted.ok) return res.status(minted.status).json({ error: minted.error });
+  const csrfToken = issueCsrfToken(req, res, { rotate: true });
+  const extra = method === 'recovery_code' ? { remainingCodes: verified.remainingCodes } : {};
+  await recordAudit({ req, action: 'VAULT_UNLOCKED', actorId: verified.adminId, status: 'SUCCESS', details: { method, ...extra } });
+  return res.status(200).json({ unlocked: true, method, stepUpExp: minted.stepUpExp, csrfToken, ...extra });
+};
+
+export async function verifyVault(req, res) {
+  const { totpCode, recoveryCode, hasFactor } = parseVaultFactors(req.body);
+  if (!hasFactor) return res.status(400).json({ error: 'A valid 6-digit TOTP code or recovery code is required.' });
   try {
     await connectDB();
-    const identity = { adminId: req.user?._id || req.admin?.id, email: email || req.user?.email };
-    const verified = normalizedRecovery
-      ? await consumeRecoveryCode({ ...identity, recoveryCode: normalizedRecovery })
-      : await verifyAdminStepUp({ ...identity, totpCode: normalizedTotp });
+    const identity = { adminId: req.user?._id || req.admin?.id, email: req.body?.email || req.user?.email };
+    const verified = await verifyVaultFactor({ identity, totpCode, recoveryCode });
     if (!verified?.ok || !verified?.adminId) {
       await recordAudit({ req, action: 'VAULT_UNLOCKED', status: 'FAILED', details: { reason: verified?.reason || 'Step-up failed' } });
-      return res.status(401).json({ error: normalizedRecovery ? 'Invalid or used recovery code.' : 'Invalid or expired TOTP code.' });
+      return res.status(401).json({ error: verified.failureMsg });
     }
-    const method = verified.method || 'totp';
-    const agentRecord = await AuthorizedAgent.findById(verified.adminId).select('tokenVersion').lean();
-    const minted = mintVaultCookies(res, verified.adminId, method, agentRecord?.tokenVersion ?? 0);
-    if (!minted.ok) return res.status(minted.status).json({ error: minted.error });
-    const csrfToken = issueCsrfToken(req, res, { rotate: true });
-    await recordAudit({ req, action: 'VAULT_UNLOCKED', actorId: verified.adminId, status: 'SUCCESS', details: { method, ...(method === 'recovery_code' ? { remainingCodes: verified.remainingCodes } : {}) } });
-    return res.status(200).json({ unlocked: true, method, stepUpExp: minted.stepUpExp, csrfToken, ...(method === 'recovery_code' ? { remainingCodes: verified.remainingCodes } : {}) });
+    return finalizeVaultUnlock(req, res, verified);
   } catch (error) {
     logger.error({ err: error?.message || error }, 'Verify vault error');
     return res.status(500).json({ error: 'Failed to verify vault step-up.' });
