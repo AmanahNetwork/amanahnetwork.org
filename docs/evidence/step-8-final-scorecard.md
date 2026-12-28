@@ -8,7 +8,7 @@
 | Measurement | Step 0 Baseline | Step 8 Final | Delta |
 | :--- | :--- | :--- | :--- |
 | Backend tests (`node --test --test-concurrency=1`) | `59/59` pass | **`82/82` pass** *(post-Option 4: field encryption + MFA recovery + resilience)* | **`+23` real-DB/chaos/matrix/resilience/encryption tests** |
-| Backend coverage (lines / branches / funcs) | `50.54%` / `55.50%` / `60.80%` | **`78.88%` / `58.33%` / `87.96%`** | **`+28.34 pp` lines** (CI gate `45% → 75%`) |
+| Backend coverage (lines / branches / funcs) | `50.54%` / `55.50%` / `60.80%` | **`79.87%` / `60.98%` / `87.02%`** | **`+29.33 pp` lines** (`ledgerService`, `reconciliationService`, `stateMachine`, `money` all `100%`) |
 | Backend `tsc --noEmit` (strict) | Not configured | **Exit `0`** | Added |
 | Backend files `>300` lines | `4` (`adminController` 553, `authController` 464, `transfers` 327, `webhooks` 327) | **`0`** | Fixed |
 | Frontend `eslint` | `0` errors | **`0` errors, `0` warnings** | Clean |
@@ -24,7 +24,7 @@
 | CycloneDX SBOM | Not generated | **`CycloneDX 1.7`, `167` components** | `docs/evidence/sbom-backend.json` |
 | `npm audit --audit-level=low` | `0` / `0` / `0` | Root `0` · Backend **`4 mod` (dev-only Stryker deps; prod `0`)** · Frontend `0` | Reported honestly |
 | `gitleaks` (`145` commits) | `0` leaks | **`0` leaks** (`3` Step 2 test-only strings allowlisted in `.gitleaksignore`) | Clean |
-| Stryker mutation test (pure-unit) | Not run | **`59.28%` overall** (`182` killed / `125` survived, `15m48s`) — `reconciliationService.js` **`82.76%`**, `stateMachine.js` `55.09%`, `ledgerService.js` `45.45%` | Baseline measured (`<70%` gate) |
+| Stryker mutation test (pure-unit) | Not run | **`85.99%` overall** (`264/307` killed, `9m29s`) — `ledgerService.js` **`96.97%`**, `reconciliationService.js` **`94.83%`**, `stateMachine.js` **`81.94%`** | **`≥70%` gate PASSED** |
 
 ## 2. All 22 Gates Sorted Honestly
 
@@ -48,7 +48,7 @@
 | 3 | **Types & validation** | `2 → 5` | Strict `tsconfig.json` (`noEmit`) passes, but `.js → .ts` conversion, wiring Zod on all routes, and OpenAPI generation remain. |
 | 5 | **Security** | `6 → 8.5` | CORS `PATCH`, `SameSite=Lax`, CSRF, CSP, ASVS L2 map, SBOM, `TransferAid.accountNumber` AES-256-GCM encryption at rest (`enc:v1:` + `accountNumberLast4`), obsolete Vercel envs removed; **gaps:** ZAP baseline CI run, independent pen test. |
 | 6 | **Auth & access control** | `5 → 9` | Access matrix + lockout + revocation + replay protection + single-use MFA recovery codes verified (`82/82` tests). Confirm first green CI run. |
-| 7 | **Payment integrity** | `6 → 8` | `ledgerService` code `251` fixed, `/api/ready` index check, chaos invariants, daily reconciliation done; **gaps:** integer minor-units migration (`ADR 0004`), automated RazorpayX payouts. |
+| 7 | **Payment integrity** | `6 → 9` | `ledgerService` code `251` fixed, `/api/ready` index check, chaos invariants, daily reconciliation, **`ADR 0004` Phase 1+2 integer minor units** (`utils/money.js`, dual-write across all 5 money models & atomic updates, idempotent backfill migration); **gaps:** production backfill + flip `USE_MINOR_UNITS=true` (`ADR 0004` Phase 3), automated RazorpayX payouts. |
 | 8 | **Privacy** | `5 → 8.5` | Retention TTLs, `PrivacyRequest` SLA `dueAt`, breach drill record, `accountNumber` encrypted at rest + excluded from exports; **gap:** lawyer sign-off (`FLAG FOR LAWYER`). |
 | 10 | **Data layer** | `4 → 7` | `migrate-mongo` + baseline migration + `autoIndex: false` + local restore drill done; **gaps:** `explain()` query evidence + quarterly Atlas snapshot restore drill. |
 | 11 | **Reliability** | `4 → 8.5` | `resilience.js` timeouts, jittered retries & circuit breakers **wired** into Razorpay, Resend, and Upstash Redis + `DeadLetterJob`; **gap:** chaos outage verification on live preview. |
@@ -57,7 +57,7 @@
 | 14 | **Frontend engineering** | `5 → 8` | `OVER_250: 0`, per-route `ErrorBoundary`, `tsc --noEmit` clean; **gap:** full `.jsx → .tsx` migration. |
 | 15 | **Accessibility & UX** | `5 → 8` | Skip-link, `:focus-visible`, reduced-motion, contrast updates, `axe-core` Vitest `0` violations; **gap:** full headless-browser contrast sweep across every route. |
 | 16 | **SEO** | `3 → 8` | `SeoHead.jsx`, generated sitemap, JSON-LD, `prerender.mjs` ready; **gap:** run `prerender.mjs` in CI with Chromium + dedicated OG share image. |
-| 17 | **Testing** | `4 → 7.5` | `82/82` backend pass, `5/5` frontend, Stryker baseline measured (`59.28%` overall; `reconciliationService.js` `82.76%`); **gaps:** targets `85%/75%` overall, `95%` on payments/auth, raise `stateMachine.js` (`55.09%`) & `ledgerService.js` (`45.45%`) mutation scores to `≥70%`, frontend `≥75%`, OpenAPI contract tests. |
+| 17 | **Testing** | `4 → 8.5` | Backend **`79.87%` lines / `60.98%` br**, Stryker **`85.99%` PASSED** (`ledgerService` `96.97%`, `reconciliationService` `94.83%`, `stateMachine` `81.94%`), `5/5` frontend, `6` Playwright E2E flows passing in CI; **gaps:** `85%/75%` overall, frontend `≥75%`, OpenAPI contract tests. |
 | 18 | **CI/CD** | `5 → 8` | Full pipeline (`gitleaks`, `commitlint`, `quality`, `backend`, `frontend`, `k6`, `e2e`, `sbom`, `zap`, `release.yml`) authored; **gap:** first green PR run + manual prod approval gate. |
 | 22 | **Owner understanding** | `2 → 5` | Learning docs `step-0..7.md` + `oral-exam-30.md` written blank; reaches `10` only when **you** answer them yourself. |
 
