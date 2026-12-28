@@ -6,9 +6,9 @@ import { GovernanceGuard } from './components/GovernanceGuard';
 import AdminGuard from './components/AdminGuard';
 import CookieConsent from './components/CookieConsent';
 import ErrorBoundary from './components/ErrorBoundary';
+import SeoHead from './components/SeoHead';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
-// Route-level code splitting for every page
 const Home = lazy(() => import('./features/public/Home'));
 const PrivacyPolicy = lazy(() => import('./features/public/PrivacyPolicy'));
 const Donate = lazy(() => import('./features/public/Donate'));
@@ -28,121 +28,77 @@ const TransferAid = lazy(() => import('./components/TransferAid'));
 const Dashboard = lazy(() => import('./features/admin/Dashboard'));
 
 const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30 * 1000,
-      retry: 1,
-      refetchOnWindowFocus: false
-    }
-  }
+  defaultOptions: { queries: { staleTime: 30 * 1000, retry: 1, refetchOnWindowFocus: false } }
 });
+
+const withBoundary = (element) => <ErrorBoundary>{element}</ErrorBoundary>;
 
 function PageLoader() {
   return (
-    <div className="flex items-center justify-center min-h-[60vh] font-mono text-xs uppercase tracking-widest text-gray-500">
+    <div className="flex items-center justify-center min-h-[60vh] font-mono text-xs uppercase tracking-widest text-gray-700">
       Loading...
     </div>
   );
 }
 
 const PROTECTED_ROUTE_PATHS = new Set(
-  [
-    import.meta.env.VITE_SECRET_TRANSFER_PATH,
-    import.meta.env.VITE_VISION_PATH,
-    '/admin-login',
-    '/enrollment',
-    '/transferaid'
-  ].filter(Boolean)
+  [import.meta.env.VITE_SECRET_TRANSFER_PATH, import.meta.env.VITE_VISION_PATH, '/admin-login', '/enrollment', '/transferaid'].filter(Boolean)
 );
 
-// Immediately revoke server session cookies & clear cached data whenever a session is present on a public route
 function SecurityManager() {
   const location = useLocation();
-  const queryClient = useQueryClient();
+  const qc = useQueryClient();
   const { endSession, isAuthenticated, vaultUnlocked, gatePassed } = useAuth();
 
   useEffect(() => {
-    const hasClientSession = isAuthenticated || vaultUnlocked || gatePassed;
-    if (!PROTECTED_ROUTE_PATHS.has(location.pathname) && hasClientSession) {
-      queryClient.clear();
+    if (!PROTECTED_ROUTE_PATHS.has(location.pathname) && (isAuthenticated || vaultUnlocked || gatePassed)) {
+      qc.clear();
       endSession();
     }
-  }, [location.pathname, endSession, queryClient, isAuthenticated, vaultUnlocked, gatePassed]);
+  }, [location.pathname, endSession, qc, isAuthenticated, vaultUnlocked, gatePassed]);
 
   return null;
 }
 
 function AppShell() {
   const { resetAuth } = useAuth();
-
   return (
     <>
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+      <SeoHead />
       <SecurityManager />
       <Navbar />
-      <main>
-        <ErrorBoundary>
-          <Suspense fallback={<PageLoader />}>
-            <Routes>
-            <Route path="/" element={<Home />} />
-
-            {/* Secret Gate Route for Aid Transfer & Agent Flow */}
-            <Route path={import.meta.env.VITE_SECRET_TRANSFER_PATH} element={<AccessPortal />} />
-
-            {/* Protected Agent Routes */}
-            <Route
-              path="/admin-login"
-              element={
-                <GovernanceGuard>
-                  <AdminEntryPortal />
-                </GovernanceGuard>
-              }
-            />
-
-            <Route
-              path="/enrollment"
-              element={
-                <GovernanceGuard>
-                  <EnrollAgent />
-                </GovernanceGuard>
-              }
-            />
-
-            <Route
-              path="/transferaid"
-              element={
-                <AdminGuard>
-                  <TransferAid onAuthReset={resetAuth} />
-                </AdminGuard>
-              }
-            />
-
-            {/* Public Routes */}
-            <Route path="/privacy" element={<PrivacyPolicy />} />
-            <Route path="/donate" element={<Donate />} />
-            <Route path="/payment-success" element={<PaymentSuccess />} />
-            <Route path="/request-aid" element={<RequestAid />} />
-            <Route path="/timeline" element={<Timeline />} />
-            <Route path="/council" element={<Council />} />
-            <Route path="/associates" element={<Associates />} />
-            <Route path="/terms" element={<Terms />} />
-            <Route path="/contact" element={<Contact />} />
-            <Route path="/vision" element={<Vision />} />
-
-            {/* Governance Dashboard (secret route only) */}
-            <Route path={import.meta.env.VITE_VISION_PATH} element={<Dashboard />} />
-
-            {/* Custom Formal 404 Page */}
-            <Route path="*" element={<NotFound />} />
-            </Routes>
-          </Suspense>
-        </ErrorBoundary>
+      <main id="main-content" tabIndex={-1}>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route path="/" element={withBoundary(<Home />)} />
+            <Route path={import.meta.env.VITE_SECRET_TRANSFER_PATH} element={withBoundary(<AccessPortal />)} />
+            <Route path="/admin-login" element={withBoundary(<GovernanceGuard><AdminEntryPortal /></GovernanceGuard>)} />
+            <Route path="/enrollment" element={withBoundary(<GovernanceGuard><EnrollAgent /></GovernanceGuard>)} />
+            <Route path="/transferaid" element={withBoundary(<AdminGuard><TransferAid onAuthReset={resetAuth} /></AdminGuard>)} />
+            <Route path="/privacy" element={withBoundary(<PrivacyPolicy />)} />
+            <Route path="/donate" element={withBoundary(<Donate />)} />
+            <Route path="/payment-success" element={withBoundary(<PaymentSuccess />)} />
+            <Route path="/request-aid" element={withBoundary(<RequestAid />)} />
+            <Route path="/timeline" element={withBoundary(<Timeline />)} />
+            <Route path="/council" element={withBoundary(<Council />)} />
+            <Route path="/associates" element={withBoundary(<Associates />)} />
+            <Route path="/terms" element={withBoundary(<Terms />)} />
+            <Route path="/contact" element={withBoundary(<Contact />)} />
+            <Route path="/vision" element={withBoundary(<Vision />)} />
+            <Route path={import.meta.env.VITE_VISION_PATH} element={withBoundary(<Dashboard />)} />
+            <Route path="*" element={withBoundary(<NotFound />)} />
+          </Routes>
+        </Suspense>
       </main>
       <CookieConsent />
     </>
   );
 }
 
-function App() {
+export default function App() {
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
@@ -155,5 +111,3 @@ function App() {
     </ErrorBoundary>
   );
 }
-
-export default App;
