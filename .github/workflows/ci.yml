@@ -73,7 +73,7 @@ jobs:
           cache: npm
           cache-dependency-path: Amanah-backend/package-lock.json
       - run: npm ci
-      - run: node --test --experimental-test-coverage --test-coverage-lines=45 tests/*.test.js
+      - run: node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-lines=75 tests/*.test.js
       - run: npm audit --audit-level=high
 
   frontend:
