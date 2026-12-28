@@ -1,7 +1,10 @@
 export default function VaultUnlockForm({ vaultForm, setVaultForm, isUnlocking, onSubmit }) {
   return (
     <div className="flex flex-col items-center justify-center h-screen font-mono p-4">
-      <form onSubmit={onSubmit} className="flex flex-col items-center gap-3 w-72 border-2 border-black p-6">
+      <form
+        onSubmit={onSubmit}
+        className="flex flex-col items-center gap-3 w-72 border-2 border-black p-6"
+      >
         <h1 className="text-2xl mb-1 font-bold">DASHBOARD VAULT</h1>
         <p className="text-xs text-gray-700 text-center">
           Enter your enrolled admin email and 6-digit authenticator code.

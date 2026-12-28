@@ -48,9 +48,9 @@ const previewOriginPattern = orgConfig.buildPreviewOriginPattern();
 const isAllowedOrigin = (origin) =>
   Boolean(
     origin &&
-      (allowedOrigins.has(origin) ||
-        (allowedDomainPattern && allowedDomainPattern.test(origin)) ||
-        (previewOriginPattern && previewOriginPattern.test(origin)))
+    (allowedOrigins.has(origin) ||
+      (allowedDomainPattern && allowedDomainPattern.test(origin)) ||
+      (previewOriginPattern && previewOriginPattern.test(origin)))
   );
 
 // Move Helmet ahead of CORS so even 403 CORS rejections carry security headers and hide X-Powered-By
@@ -150,7 +150,10 @@ const getIndexCheckStatus = (dbReady, indexCheck) => {
 };
 
 const isRedisConfigured = () =>
-  Boolean((process.env.UPSTASH_REDIS_REST_URL || '').trim() && (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim());
+  Boolean(
+    (process.env.UPSTASH_REDIS_REST_URL || '').trim() &&
+    (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
+  );
 
 app.get('/api/ready', healthLimiter, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -182,12 +185,17 @@ app.use((err, req, res, _next) => {
   }
   const isProd = process.env.NODE_ENV === 'production';
   res.status(status).json({
-    error: isProd && status >= 500 ? 'Internal Server Error' : err.message || 'Internal Server Error'
+    error:
+      isProd && status >= 500 ? 'Internal Server Error' : err.message || 'Internal Server Error'
   });
 });
 
 const PORT = process.env.PORT || 5000;
-if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
+if (
+  process.env.NODE_ENV !== 'production' &&
+  process.env.NODE_ENV !== 'test' &&
+  !process.env.VERCEL
+) {
   app.listen(PORT, () => {
     logger.info({ port: PORT }, `${orgConfig.name} Backend Server running`);
   });

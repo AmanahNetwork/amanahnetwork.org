@@ -50,8 +50,16 @@ test('3. CircuitBreaker transitions CLOSED -> OPEN -> HALF_OPEN -> CLOSED', asyn
     now: () => clock
   });
 
-  await assert.rejects(() => breaker.exec(async () => { throw new Error('down1'); }));
-  await assert.rejects(() => breaker.exec(async () => { throw new Error('down2'); }));
+  await assert.rejects(() =>
+    breaker.exec(async () => {
+      throw new Error('down1');
+    })
+  );
+  await assert.rejects(() =>
+    breaker.exec(async () => {
+      throw new Error('down2');
+    })
+  );
   assert.equal(breaker.state, 'OPEN');
 
   await assert.rejects(

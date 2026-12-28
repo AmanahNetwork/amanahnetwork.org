@@ -84,7 +84,10 @@ export function useDonateFlow() {
     setIsVerifyingOtp(true);
     setMessage({ type: '', text: '' });
     try {
-      const res = await api.post('/api/auth/verify-otp', { email: donorEmail.trim(), otp: otp.trim() });
+      const res = await api.post('/api/auth/verify-otp', {
+        email: donorEmail.trim(),
+        otp: otp.trim()
+      });
       if (res.data.verified) {
         setIsEmailVerified(true);
         setMessage({ type: 'success', text: 'Email successfully verified!' });
@@ -92,7 +95,10 @@ export function useDonateFlow() {
         setMessage({ type: 'error', text: 'Invalid or expired OTP code.' });
       }
     } catch (err) {
-      setMessage({ type: 'error', text: err.response?.data?.error || 'Invalid OTP verification code.' });
+      setMessage({
+        type: 'error',
+        text: err.response?.data?.error || 'Invalid OTP verification code.'
+      });
     } finally {
       setIsVerifyingOtp(false);
     }
@@ -191,7 +197,10 @@ export function useDonateFlow() {
       return;
     }
     if (!isEmailVerified) {
-      setMessage({ type: 'error', text: 'Please verify your email address via OTP before proceeding.' });
+      setMessage({
+        type: 'error',
+        text: 'Please verify your email address via OTP before proceeding.'
+      });
       return;
     }
     const phoneCheck = validatePhoneNumber(mobileNumber);
@@ -214,10 +223,30 @@ export function useDonateFlow() {
   };
 
   return {
-    donorName, setDonorName, mobileNumber, setMobileNumber, donorEmail, setDonorEmail,
-    otp, setOtp, amount, setAmount, agreed, setAgreed, otpSent, setOtpSent,
-    isEmailVerified, setIsEmailVerified, isSendingOtp, isVerifyingOtp,
-    resendCooldown, setResendCooldown, isLoading, message,
-    handleSendOtp, handleVerifyOtp, handleDonation
+    donorName,
+    setDonorName,
+    mobileNumber,
+    setMobileNumber,
+    donorEmail,
+    setDonorEmail,
+    otp,
+    setOtp,
+    amount,
+    setAmount,
+    agreed,
+    setAgreed,
+    otpSent,
+    setOtpSent,
+    isEmailVerified,
+    setIsEmailVerified,
+    isSendingOtp,
+    isVerifyingOtp,
+    resendCooldown,
+    setResendCooldown,
+    isLoading,
+    message,
+    handleSendOtp,
+    handleVerifyOtp,
+    handleDonation
   };
 }

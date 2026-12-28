@@ -17,18 +17,18 @@ export default function Contact() {
     setError(null);
 
     if (formData.name.trim().length > 25) {
-      setError("Full Name cannot exceed 25 characters.");
+      setError('Full Name cannot exceed 25 characters.');
       return;
     }
 
     if (formData.message.trim().length > 500) {
-      setError("Why do you want to join section cannot exceed 500 characters.");
+      setError('Why do you want to join section cannot exceed 500 characters.');
       return;
     }
 
     const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
     if (!formData.email || !emailRegex.test(formData.email.trim())) {
-      setError("Please enter a valid email address.");
+      setError('Please enter a valid email address.');
       return;
     }
 
@@ -37,8 +37,8 @@ export default function Contact() {
       await api.post('/api/contact', formData);
       setIsSubmitted(true);
     } catch (err) {
-      console.error("Contact Form Error:", err);
-      setError(err.response?.data?.error || "Failed to send message. Please try again.");
+      console.error('Contact Form Error:', err);
+      setError(err.response?.data?.error || 'Failed to send message. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -47,12 +47,18 @@ export default function Contact() {
   if (isSubmitted) {
     return (
       <div className="py-24 px-6 md:px-12 lg:px-24 font-mono">
-        <h2 className="text-4xl font-black uppercase tracking-tighter text-[#284D3D]">Application Received</h2>
+        <h2 className="text-4xl font-black uppercase tracking-tighter text-[#284D3D]">
+          Application Received
+        </h2>
         <p className="text-gray-600 mt-4 max-w-xl">
-          Thank you for your interest. All your details have been submitted and sent to our team. We will review your submission and be in touch soon.
+          Thank you for your interest. All your details have been submitted and sent to our team. We
+          will review your submission and be in touch soon.
         </p>
-        <button 
-          onClick={() => { setIsSubmitted(false); setFormData({ name: '', mobile: '', email: '', message: '' }); }}
+        <button
+          onClick={() => {
+            setIsSubmitted(false);
+            setFormData({ name: '', mobile: '', email: '', message: '' });
+          }}
           className="mt-8 px-6 py-3 bg-black text-white font-bold uppercase tracking-widest text-xs hover:bg-[#284D3D] transition-colors"
         >
           Submit Another Application
@@ -68,11 +74,11 @@ export default function Contact() {
           Let's <span className="text-[#C5A059]">Talk.</span>
         </h2>
         <p className="text-lg text-gray-600 leading-relaxed max-w-2xl">
-          We are currently expanding our reach and seeking dedicated individuals to join our mission as associates. 
-          If you share our vision, please provide your details below.
+          We are currently expanding our reach and seeking dedicated individuals to join our mission
+          as associates. If you share our vision, please provide your details below.
         </p>
       </header>
-      
+
       {error && (
         <div className="mb-6 p-4 border-2 border-red-500 bg-red-50 text-red-700 text-sm font-mono max-w-xl">
           {error}
@@ -83,73 +89,83 @@ export default function Contact() {
         <div>
           <div className="flex justify-between items-center mb-2">
             <label className="block text-xs font-bold uppercase tracking-widest">Full Name</label>
-            <span className={`text-[10px] font-mono ${formData.name.length >= 25 ? 'text-red-500 font-bold' : 'text-gray-500'}`}>
+            <span
+              className={`text-[10px] font-mono ${formData.name.length >= 25 ? 'text-red-500 font-bold' : 'text-gray-500'}`}
+            >
               {formData.name.length}/25
             </span>
           </div>
-          <input 
-            type="text" 
-            name="name" 
+          <input
+            type="text"
+            name="name"
             maxLength={25}
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value.slice(0, 25) })}
-            required 
+            required
             placeholder="Your Full Name (Max 25 characters)"
-            className="w-full p-4 border-2 border-black focus:border-[#284D3D] outline-none transition-colors" 
+            className="w-full p-4 border-2 border-black focus:border-[#284D3D] outline-none transition-colors"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-bold uppercase tracking-widest mb-2">Mobile Number</label>
-          <input 
-            type="tel" 
-            name="mobile" 
+          <label className="block text-xs font-bold uppercase tracking-widest mb-2">
+            Mobile Number
+          </label>
+          <input
+            type="tel"
+            name="mobile"
             value={formData.mobile}
             onChange={(e) => setFormData({ ...formData, mobile: e.target.value })}
-            required 
+            required
             placeholder="Mobile Number"
-            className="w-full p-4 border-2 border-black focus:border-[#284D3D] outline-none transition-colors" 
+            className="w-full p-4 border-2 border-black focus:border-[#284D3D] outline-none transition-colors"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-bold uppercase tracking-widest mb-2">Email Address</label>
-          <input 
-            type="email" 
-            name="email" 
+          <label className="block text-xs font-bold uppercase tracking-widest mb-2">
+            Email Address
+          </label>
+          <input
+            type="email"
+            name="email"
             value={formData.email}
             onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-            required 
+            required
             placeholder="you@domain.com"
-            className="w-full p-4 border-2 border-black focus:border-[#284D3D] outline-none transition-colors" 
+            className="w-full p-4 border-2 border-black focus:border-[#284D3D] outline-none transition-colors"
           />
         </div>
 
         <div>
           <div className="flex justify-between items-center mb-2">
-            <label className="block text-xs font-bold uppercase tracking-widest">Why do you want to join?</label>
-            <span className={`text-[10px] font-mono ${formData.message.length >= 500 ? 'text-red-500 font-bold' : 'text-gray-500'}`}>
+            <label className="block text-xs font-bold uppercase tracking-widest">
+              Why do you want to join?
+            </label>
+            <span
+              className={`text-[10px] font-mono ${formData.message.length >= 500 ? 'text-red-500 font-bold' : 'text-gray-500'}`}
+            >
               {formData.message.length}/500
             </span>
           </div>
-          <textarea 
-            name="message" 
+          <textarea
+            name="message"
             maxLength={500}
             value={formData.message}
             onChange={(e) => setFormData({ ...formData, message: e.target.value.slice(0, 500) })}
-            required 
-            rows="4" 
+            required
+            rows="4"
             placeholder="Tell us about your background and motivation (Max 500 characters)..."
-            className="w-full p-4 border-2 border-black focus:border-[#284D3D] outline-none transition-colors" 
+            className="w-full p-4 border-2 border-black focus:border-[#284D3D] outline-none transition-colors"
           />
         </div>
 
-        <button 
-          type="submit" 
+        <button
+          type="submit"
           disabled={isSubmitting}
           className="px-10 py-4 bg-[#C5A059] text-white font-bold uppercase tracking-widest border-2 border-black hover:bg-black transition-all duration-300 disabled:opacity-50"
         >
-          {isSubmitting ? "Submitting..." : "Submit Application"}
+          {isSubmitting ? 'Submitting...' : 'Submit Application'}
         </button>
       </form>
     </div>

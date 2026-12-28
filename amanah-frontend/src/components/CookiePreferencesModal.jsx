@@ -35,15 +35,19 @@ export default function CookiePreferencesModal({
         </div>
 
         <p className="text-sm text-gray-700 mb-6 leading-relaxed">
-          Manage your cookie preferences. Essential cookies are required for fundamental governance, security, and administrative features and cannot be deactivated.
+          Manage your cookie preferences. Essential cookies are required for fundamental governance,
+          security, and administrative features and cannot be deactivated.
         </p>
 
         <div className="space-y-4 divide-y divide-gray-100">
           <div className="pt-3 first:pt-0 flex items-center justify-between gap-4">
             <div>
-              <h4 className="text-sm font-bold text-gray-900 uppercase tracking-tight">1. Strictly Necessary Cookies</h4>
+              <h4 className="text-sm font-bold text-gray-900 uppercase tracking-tight">
+                1. Strictly Necessary Cookies
+              </h4>
               <p className="text-xs text-gray-600 mt-1">
-                Required for session verification, CSRF defense, and secure cryptographic ledger access.
+                Required for session verification, CSRF defense, and secure cryptographic ledger
+                access.
               </p>
             </div>
             <span className="text-xs font-mono font-bold bg-[#284D3D]/10 text-[#284D3D] px-3 py-1 rounded-full shrink-0">
@@ -53,9 +57,12 @@ export default function CookiePreferencesModal({
 
           <div className="pt-4 flex items-center justify-between gap-4">
             <div>
-              <h4 className="text-sm font-bold text-gray-900 uppercase tracking-tight">2. Analytics &amp; Performance</h4>
+              <h4 className="text-sm font-bold text-gray-900 uppercase tracking-tight">
+                2. Analytics &amp; Performance
+              </h4>
               <p className="text-xs text-gray-600 mt-1">
-                Helps us understand platform usage to optimize aid verification and donor experiences.
+                Helps us understand platform usage to optimize aid verification and donor
+                experiences.
               </p>
             </div>
             <label className="relative inline-flex items-center cursor-pointer shrink-0">
@@ -63,7 +70,9 @@ export default function CookiePreferencesModal({
                 type="checkbox"
                 aria-label="Analytics and Performance cookies"
                 checked={preferences.analytics}
-                onChange={(e) => setPreferences((prev) => ({ ...prev, analytics: e.target.checked }))}
+                onChange={(e) =>
+                  setPreferences((prev) => ({ ...prev, analytics: e.target.checked }))
+                }
                 className="sr-only peer"
               />
               <div className="w-11 h-6 bg-gray-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#284D3D]" />
@@ -72,7 +81,9 @@ export default function CookiePreferencesModal({
 
           <div className="pt-4 flex items-center justify-between gap-4">
             <div>
-              <h4 className="text-sm font-bold text-gray-900 uppercase tracking-tight">3. Functional &amp; UI Preferences</h4>
+              <h4 className="text-sm font-bold text-gray-900 uppercase tracking-tight">
+                3. Functional &amp; UI Preferences
+              </h4>
               <p className="text-xs text-gray-600 mt-1">
                 Retains accessibility choices and UI state across platform interactions.
               </p>
@@ -82,7 +93,9 @@ export default function CookiePreferencesModal({
                 type="checkbox"
                 aria-label="Functional and UI Preference cookies"
                 checked={preferences.functional}
-                onChange={(e) => setPreferences((prev) => ({ ...prev, functional: e.target.checked }))}
+                onChange={(e) =>
+                  setPreferences((prev) => ({ ...prev, functional: e.target.checked }))
+                }
                 className="sr-only peer"
               />
               <div className="w-11 h-6 bg-gray-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#284D3D]" />

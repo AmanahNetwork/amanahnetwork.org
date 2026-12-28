@@ -119,7 +119,9 @@ test('2. Full login -> TOTP vault unlock -> replay blocked -> logout revokes ses
   });
 
   // Wrong password fails
-  const badLogin = await request(app).post('/api/auth/login').send({ email, password: 'WrongPassword!1' });
+  const badLogin = await request(app)
+    .post('/api/auth/login')
+    .send({ email, password: 'WrongPassword!1' });
   assert.equal(badLogin.status, 401);
 
   // Valid login issues HttpOnly token + rotated csrf_token
@@ -224,8 +226,16 @@ test('5. Admin reserve, ledger, donations, analytics, export, and audit-chain he
     isVerified: true,
     permissions: ['TRANSFER']
   });
-  const token = jwt.sign({ id: admin._id, role: 'ADMIN', vaultUnlocked: true, authMethod: 'totp', tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
-  const stepUp = jwt.sign({ sub: String(admin._id), purpose: 'vault_step_up', authMethod: 'totp' }, JWT_SECRET, { expiresIn: '10m' });
+  const token = jwt.sign(
+    { id: admin._id, role: 'ADMIN', vaultUnlocked: true, authMethod: 'totp', tv: 0 },
+    JWT_SECRET,
+    { expiresIn: '1h' }
+  );
+  const stepUp = jwt.sign(
+    { sub: String(admin._id), purpose: 'vault_step_up', authMethod: 'totp' },
+    JWT_SECRET,
+    { expiresIn: '10m' }
+  );
   const cookies = cookieStr({ token, stepUpToken: stepUp });
 
   await TreasuryReserve.create({ _id: 'MAIN_INR', balance: 4000 });
@@ -279,7 +289,9 @@ test('5. Admin reserve, ledger, donations, analytics, export, and audit-chain he
   assert.ok(!JSON.stringify(exported.body).includes('987654321098'));
   assert.ok(!JSON.stringify(exported.body).includes('totpSecretEncrypted'));
 
-  const chainHealth = await request(app).get('/api/admin/audit-chain/health').set('Cookie', cookies);
+  const chainHealth = await request(app)
+    .get('/api/admin/audit-chain/health')
+    .set('Cookie', cookies);
   assert.equal(chainHealth.status, 200);
   assert.equal(chainHealth.body.ok, true);
 
@@ -317,8 +329,16 @@ test('6. MFA recovery codes rotate, unlock vault once, block replay, and stay hi
     isVerified: true,
     permissions: ['TRANSFER']
   });
-  const token = jwt.sign({ id: admin._id, role: 'ADMIN', vaultUnlocked: true, authMethod: 'totp', tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
-  const stepUp = jwt.sign({ sub: String(admin._id), purpose: 'vault_step_up', authMethod: 'totp' }, JWT_SECRET, { expiresIn: '10m' });
+  const token = jwt.sign(
+    { id: admin._id, role: 'ADMIN', vaultUnlocked: true, authMethod: 'totp', tv: 0 },
+    JWT_SECRET,
+    { expiresIn: '1h' }
+  );
+  const stepUp = jwt.sign(
+    { sub: String(admin._id), purpose: 'vault_step_up', authMethod: 'totp' },
+    JWT_SECRET,
+    { expiresIn: '10m' }
+  );
   const cookies = cookieStr({ token, stepUpToken: stepUp });
 
   const rotated = await request(app)

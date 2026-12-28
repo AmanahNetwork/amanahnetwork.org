@@ -67,7 +67,13 @@ const handleCapturedPaymentEvent = async (event, session) => {
     { $inc: { balance: amountInr, balanceMinor: toMinorUnits(amountInr) } },
     { upsert: true, session }
   );
-  await createLedgerEntry('RECEIVED', nonEmptyStr(p.notes?.donorName, paymentId), amountInr, paymentId, session);
+  await createLedgerEntry(
+    'RECEIVED',
+    nonEmptyStr(p.notes?.donorName, paymentId),
+    amountInr,
+    paymentId,
+    session
+  );
 };
 
 const handleRefundProcessedEvent = async (event, session) => {
@@ -77,10 +83,17 @@ const handleRefundProcessedEvent = async (event, session) => {
   const refundPaymentId = nonEmptyStr(r?.payment_id);
   if (!refundId || !refundPaymentId || !Number.isFinite(refundInr) || refundInr <= 0) return;
 
-  const existingRefund = await Ledger.findOne({ actionType: 'SPENT', transactionId: { $eq: refundId } }).session(session);
+  const existingRefund = await Ledger.findOne({
+    actionType: 'SPENT',
+    transactionId: { $eq: refundId }
+  }).session(session);
   if (existingRefund) return;
 
-  await Donation.updateOne({ paymentId: { $eq: refundPaymentId } }, { $set: { status: 'REFUNDED' } }, { session });
+  await Donation.updateOne(
+    { paymentId: { $eq: refundPaymentId } },
+    { $set: { status: 'REFUNDED' } },
+    { session }
+  );
   const debited = await TreasuryReserve.findOneAndUpdate(
     { _id: getOrgConfig().reserveId, balance: { $gte: refundInr } },
     { $inc: { balance: -refundInr, balanceMinor: -toMinorUnits(refundInr) } },
@@ -98,10 +111,12 @@ export async function processRazorpayWebhookEvent({ eventId, event }) {
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      await mongoose.connection.collection('webhookevents').insertOne(
-        { eventId, provider: 'razorpay', event: event.event, createdAt: new Date() },
-        { session }
-      );
+      await mongoose.connection
+        .collection('webhookevents')
+        .insertOne(
+          { eventId, provider: 'razorpay', event: event.event, createdAt: new Date() },
+          { session }
+        );
       if (event.event === 'payment.captured') await handleCapturedPaymentEvent(event, session);
       if (event.event === 'refund.processed') await handleRefundProcessedEvent(event, session);
     });
@@ -115,15 +130,22 @@ export async function processRazorpayWebhookEvent({ eventId, event }) {
   }
 }
 
-export async function processPayoutWebhookEvent({ req, eventId, event, lookup, providerPayoutId, failureReason, isSettled }) {
+export async function processPayoutWebhookEvent({
+  req,
+  eventId,
+  event,
+  lookup,
+  providerPayoutId,
+  failureReason,
+  isSettled
+}) {
   const session = await mongoose.startSession();
   try {
     let outcome = { ok: true, idempotent: true };
     await session.withTransaction(async () => {
-      await mongoose.connection.collection('webhookevents').insertOne(
-        { eventId, provider: 'payout', event, createdAt: new Date() },
-        { session }
-      );
+      await mongoose.connection
+        .collection('webhookevents')
+        .insertOne({ eventId, provider: 'payout', event, createdAt: new Date() }, { session });
 
       const transfer = await TransferAid.findOne(lookup).session(session).lean();
       if (!transfer) {
@@ -133,7 +155,12 @@ export async function processPayoutWebhookEvent({ req, eventId, event, lookup, p
       }
 
       if (transfer.status === 'SETTLED' || transfer.status === 'FAILED') {
-        outcome = { ok: true, idempotent: true, status: transfer.status, transactionId: transfer._id };
+        outcome = {
+          ok: true,
+          idempotent: true,
+          status: transfer.status,
+          transactionId: transfer._id
+        };
         return;
       }
 
@@ -187,13 +214,26 @@ export async function processPayoutWebhookEvent({ req, eventId, event, lookup, p
     });
 
     if (outcome.status === 'SETTLED') {
-      await recordAudit({ req, action: 'PAYOUT_SETTLED', targetResource: String(outcome.transactionId), status: 'SUCCESS', details: { providerPayoutId, eventId } });
+      await recordAudit({
+        req,
+        action: 'PAYOUT_SETTLED',
+        targetResource: String(outcome.transactionId),
+        status: 'SUCCESS',
+        details: { providerPayoutId, eventId }
+      });
     } else if (outcome.status === 'FAILED') {
-      await recordAudit({ req, action: 'PAYOUT_FAILED_REFUNDED', targetResource: String(outcome.transactionId), status: 'FAILED', details: { providerPayoutId, failureReason, eventId } });
+      await recordAudit({
+        req,
+        action: 'PAYOUT_FAILED_REFUNDED',
+        targetResource: String(outcome.transactionId),
+        status: 'FAILED',
+        details: { providerPayoutId, failureReason, eventId }
+      });
     }
     return { status: 200, body: outcome };
   } catch (err) {
-    if (err?.code === 11000) return { status: 200, body: { ok: true, idempotent: true, duplicate: true } };
+    if (err?.code === 11000)
+      return { status: 200, body: { ok: true, idempotent: true, duplicate: true } };
     if (err?.status === 404) return { status: 404, body: { error: err.message } };
     logger.error({ err: err?.message || err }, 'Payout webhook reconciliation error');
     return { status: 500, body: { error: 'Payout reconciliation failed.' } };

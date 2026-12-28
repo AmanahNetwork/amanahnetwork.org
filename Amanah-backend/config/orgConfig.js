@@ -27,16 +27,11 @@ export const getOrgConfig = () => {
     'Transparent Community Aid Platform'
   ).trim();
   const currency = (process.env.ORG_CURRENCY || fileCfg.currency || 'INR').trim().toUpperCase();
-  const currencySymbol = (
+  const currencySymbol =
     process.env.ORG_CURRENCY_SYMBOL ||
     fileCfg.currencySymbol ||
-    (currency === 'INR' ? '₹' : `${currency} `)
-  );
-  const reserveId = (
-    process.env.ORG_RESERVE_ID ||
-    fileCfg.reserveId ||
-    `MAIN_${currency}`
-  ).trim();
+    (currency === 'INR' ? '₹' : `${currency} `);
+  const reserveId = (process.env.ORG_RESERVE_ID || fileCfg.reserveId || `MAIN_${currency}`).trim();
   const locale = (process.env.ORG_LOCALE || fileCfg.locale || 'en-IN').trim();
   const timeZone = (process.env.ORG_TIMEZONE || fileCfg.timeZone || 'Asia/Kolkata').trim();
   const primaryColor = (process.env.ORG_PRIMARY_COLOR || fileCfg.primaryColor || '#284D3D').trim();
@@ -53,11 +48,7 @@ export const getOrgConfig = () => {
     fileCfg.governanceEmail ||
     contactEmail
   ).trim();
-  const totpIssuer = (
-    process.env.TOTP_ISSUER ||
-    fileCfg.totpIssuer ||
-    `${orgName} Vault`
-  ).trim();
+  const totpIssuer = (process.env.TOTP_ISSUER || fileCfg.totpIssuer || `${orgName} Vault`).trim();
   const serviceName = (
     process.env.SERVICE_NAME ||
     fileCfg.serviceName ||
@@ -65,7 +56,9 @@ export const getOrgConfig = () => {
   ).trim();
   const allowedDomains = [
     ...parseCsv(process.env.ALLOWED_ORIGIN_DOMAINS),
-    ...(Array.isArray(fileCfg.allowedDomains) ? fileCfg.allowedDomains.map((d) => String(d).toLowerCase().trim()).filter(Boolean) : [])
+    ...(Array.isArray(fileCfg.allowedDomains)
+      ? fileCfg.allowedDomains.map((d) => String(d).toLowerCase().trim()).filter(Boolean)
+      : [])
   ];
   const vercelPreviewPrefix = (
     process.env.VERCEL_PREVIEW_PREFIX ||
@@ -99,7 +92,10 @@ export const getOrgConfig = () => {
     buildPreviewOriginPattern() {
       if (process.env.ALLOW_VERCEL_PREVIEWS !== 'true') return null;
       if (this.vercelPreviewPrefix) {
-        return new RegExp(`^https://${escapeRegExp(this.vercelPreviewPrefix)}-[a-z0-9-]+\\.vercel\\.app$`, 'i');
+        return new RegExp(
+          `^https://${escapeRegExp(this.vercelPreviewPrefix)}-[a-z0-9-]+\\.vercel\\.app$`,
+          'i'
+        );
       }
       return /^https:\/\/[a-z0-9-]+\.vercel\.app$/i;
     },

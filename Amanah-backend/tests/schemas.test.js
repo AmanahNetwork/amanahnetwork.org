@@ -10,7 +10,10 @@ import {
 } from '../config/schemas.js';
 
 test('1. Zod envSchema applies safe defaults and rejects bad NODE_ENV/URL', () => {
-  const ok = validateWithZod(envSchema, { NODE_ENV: 'production', CLIENT_URL: 'https://example.org' });
+  const ok = validateWithZod(envSchema, {
+    NODE_ENV: 'production',
+    CLIENT_URL: 'https://example.org'
+  });
   assert.equal(ok.ok, true);
   assert.equal(ok.data.MONGO_MAX_POOL_SIZE, 5);
   assert.equal(ok.data.ORG_CURRENCY, 'INR');
@@ -52,6 +55,12 @@ test('3. Zod aidRequestSchema, aidTransitionSchema, and contactSchema enforce li
     true
   );
   assert.equal(validateWithZod(aidTransitionSchema, { toStatus: 'UNKNOWN' }).ok, false);
-  assert.equal(validateWithZod(aidTransitionSchema, { toStatus: 'APPROVED', note: 'Verified docs' }).ok, true);
-  assert.equal(validateWithZod(contactSchema, { name: 'A'.repeat(26), email: 'a@b.org', message: 'Hi' }).ok, false);
+  assert.equal(
+    validateWithZod(aidTransitionSchema, { toStatus: 'APPROVED', note: 'Verified docs' }).ok,
+    true
+  );
+  assert.equal(
+    validateWithZod(contactSchema, { name: 'A'.repeat(26), email: 'a@b.org', message: 'Hi' }).ok,
+    false
+  );
 });

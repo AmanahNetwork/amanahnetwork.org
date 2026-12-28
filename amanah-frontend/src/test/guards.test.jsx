@@ -70,7 +70,12 @@ describe('Protected route guards', () => {
         initialEntries={[
           {
             pathname: '/payment-success',
-            state: { donorName: 'Amina', amount: 500, paymentId: 'pay_test_1', orderId: 'order_test_1' }
+            state: {
+              donorName: 'Amina',
+              amount: 500,
+              paymentId: 'pay_test_1',
+              orderId: 'order_test_1'
+            }
           }
         ]}
       >

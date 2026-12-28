@@ -42,7 +42,13 @@ function PageLoader() {
 }
 
 const PROTECTED_ROUTE_PATHS = new Set(
-  [import.meta.env.VITE_SECRET_TRANSFER_PATH, import.meta.env.VITE_VISION_PATH, '/admin-login', '/enrollment', '/transferaid'].filter(Boolean)
+  [
+    import.meta.env.VITE_SECRET_TRANSFER_PATH,
+    import.meta.env.VITE_VISION_PATH,
+    '/admin-login',
+    '/enrollment',
+    '/transferaid'
+  ].filter(Boolean)
 );
 
 function SecurityManager() {
@@ -51,7 +57,10 @@ function SecurityManager() {
   const { endSession, isAuthenticated, vaultUnlocked, gatePassed } = useAuth();
 
   useEffect(() => {
-    if (!PROTECTED_ROUTE_PATHS.has(location.pathname) && (isAuthenticated || vaultUnlocked || gatePassed)) {
+    if (
+      !PROTECTED_ROUTE_PATHS.has(location.pathname) &&
+      (isAuthenticated || vaultUnlocked || gatePassed)
+    ) {
       qc.clear();
       endSession();
     }
@@ -74,10 +83,34 @@ function AppShell() {
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/" element={withBoundary(<Home />)} />
-            <Route path={import.meta.env.VITE_SECRET_TRANSFER_PATH} element={withBoundary(<AccessPortal />)} />
-            <Route path="/admin-login" element={withBoundary(<GovernanceGuard><AdminEntryPortal /></GovernanceGuard>)} />
-            <Route path="/enrollment" element={withBoundary(<GovernanceGuard><EnrollAgent /></GovernanceGuard>)} />
-            <Route path="/transferaid" element={withBoundary(<AdminGuard><TransferAid onAuthReset={resetAuth} /></AdminGuard>)} />
+            <Route
+              path={import.meta.env.VITE_SECRET_TRANSFER_PATH}
+              element={withBoundary(<AccessPortal />)}
+            />
+            <Route
+              path="/admin-login"
+              element={withBoundary(
+                <GovernanceGuard>
+                  <AdminEntryPortal />
+                </GovernanceGuard>
+              )}
+            />
+            <Route
+              path="/enrollment"
+              element={withBoundary(
+                <GovernanceGuard>
+                  <EnrollAgent />
+                </GovernanceGuard>
+              )}
+            />
+            <Route
+              path="/transferaid"
+              element={withBoundary(
+                <AdminGuard>
+                  <TransferAid onAuthReset={resetAuth} />
+                </AdminGuard>
+              )}
+            />
             <Route path="/privacy" element={withBoundary(<PrivacyPolicy />)} />
             <Route path="/donate" element={withBoundary(<Donate />)} />
             <Route path="/payment-success" element={withBoundary(<PaymentSuccess />)} />

@@ -4,7 +4,11 @@
 
 const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
 
-export function checkLedgerReserveInvariant({ totalReceived = 0, totalSpent = 0, reserveBalance = 0 }) {
+export function checkLedgerReserveInvariant({
+  totalReceived = 0,
+  totalSpent = 0,
+  reserveBalance = 0
+}) {
   const ledgerNet = round2(Number(totalReceived) - Number(totalSpent));
   const reserve = round2(Number(reserveBalance));
   const drift = round2(reserve - ledgerNet);

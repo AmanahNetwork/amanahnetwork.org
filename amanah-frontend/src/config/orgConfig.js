@@ -22,7 +22,10 @@ export const orgConfig = {
   primaryColor: pick(env.VITE_ORG_PRIMARY_COLOR, profile.primaryColor || '#284D3D'),
   accentColor: pick(env.VITE_ORG_ACCENT_COLOR, profile.accentColor || '#C5A059'),
   contactEmail: pick(env.VITE_ORG_CONTACT_EMAIL, profile.contactEmail || ''),
-  grievanceEmail: pick(env.VITE_ORG_GRIEVANCE_EMAIL, profile.grievanceEmail || profile.contactEmail || ''),
+  grievanceEmail: pick(
+    env.VITE_ORG_GRIEVANCE_EMAIL,
+    profile.grievanceEmail || profile.contactEmail || ''
+  ),
   phone: pick(env.VITE_ORG_PHONE, profile.phone || ''),
   storagePrefix: pick(env.VITE_ORG_STORAGE_PREFIX, profile.storagePrefix || 'org_portal'),
   logoPath: pick(env.VITE_ORG_LOGO_PATH, profile.logoPath || '')

@@ -11,7 +11,11 @@ const loadInitialPreferences = () => {
     if (!stored) return { essential: true, analytics: false, functional: false };
     const parsed = JSON.parse(stored);
     if (parsed && typeof parsed.analytics === 'boolean') {
-      return { essential: true, analytics: parsed.analytics, functional: parsed.functional ?? false };
+      return {
+        essential: true,
+        analytics: parsed.analytics,
+        functional: parsed.functional ?? false
+      };
     }
   } catch {
     // Fall back to safe defaults if stored JSON is malformed
@@ -55,7 +59,9 @@ export default function CookieConsent() {
     setPreferences(prefs);
     setShowBanner(false);
     setShowModal(false);
-    window.dispatchEvent(new CustomEvent(`${orgConfig.storagePrefix}-consent-updated`, { detail: data }));
+    window.dispatchEvent(
+      new CustomEvent(`${orgConfig.storagePrefix}-consent-updated`, { detail: data })
+    );
   };
 
   if (!showBanner && !showModal) return null;
@@ -78,10 +84,14 @@ export default function CookieConsent() {
                   </h3>
                 </div>
                 <p className="text-sm text-gray-100 leading-relaxed">
-                  We use strictly necessary cookies for secure authentication, session resilience, and fraud prevention. With your consent, we also use optional analytics cookies.
+                  We use strictly necessary cookies for secure authentication, session resilience,
+                  and fraud prevention. With your consent, we also use optional analytics cookies.
                 </p>
                 <div className="pt-1">
-                  <Link to="/privacy" className="text-xs font-semibold text-[#e6c782] hover:underline underline-offset-4 tracking-wide">
+                  <Link
+                    to="/privacy"
+                    className="text-xs font-semibold text-[#e6c782] hover:underline underline-offset-4 tracking-wide"
+                  >
                     Read our full Privacy Policy →
                   </Link>
                 </div>
@@ -89,14 +99,18 @@ export default function CookieConsent() {
               <div className="flex flex-col sm:flex-row md:flex-col lg:flex-row gap-2.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => saveConsent({ essential: true, analytics: true, functional: true })}
+                  onClick={() =>
+                    saveConsent({ essential: true, analytics: true, functional: true })
+                  }
                   className="px-5 py-2.5 text-xs font-bold uppercase tracking-wider bg-[#C5A059] hover:bg-[#b08e4d] text-black rounded-lg"
                 >
                   Accept All
                 </button>
                 <button
                   type="button"
-                  onClick={() => saveConsent({ essential: true, analytics: false, functional: false })}
+                  onClick={() =>
+                    saveConsent({ essential: true, analytics: false, functional: false })
+                  }
                   className="px-5 py-2.5 text-xs font-bold uppercase tracking-wider bg-black/40 hover:bg-black/60 text-white rounded-lg border border-gray-400"
                 >
                   Reject Non-Essential

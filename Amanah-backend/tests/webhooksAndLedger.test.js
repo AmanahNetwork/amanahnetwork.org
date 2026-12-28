@@ -13,7 +13,8 @@ process.env.RAZORPAY_WEBHOOK_SECRET = 'test_rzp_wh_secret';
 process.env.PAYOUT_WEBHOOK_SECRET = 'test_payout_wh_secret';
 
 const { default: app } = await import('../api/server.js');
-const { verifyAuditChain, computeAuditEntryHash, GENESIS_HASH } = await import('../utils/verifyAuditChain.js');
+const { verifyAuditChain, computeAuditEntryHash, GENESIS_HASH } =
+  await import('../utils/verifyAuditChain.js');
 const { createLedgerEntry } = await import('../services/ledgerService.js');
 
 test('1. Razorpay webhook rejects missing or invalid HMAC signature', async () => {
@@ -38,7 +39,10 @@ test('2. Payout webhook rejects missing or invalid HMAC signature', async () => 
     .send(JSON.stringify({ event: 'payout.processed' }));
   assert.equal(missing.status, 400);
 
-  const body = JSON.stringify({ event: 'payout.processed', payload: { payout: { entity: { id: 'pout_1' } } } });
+  const body = JSON.stringify({
+    event: 'payout.processed',
+    payload: { payout: { entity: { id: 'pout_1' } } }
+  });
   const badSig = await request(app)
     .post('/api/webhooks/payout')
     .set('Content-Type', 'application/json')
@@ -64,8 +68,14 @@ test('3. Payout webhook ignores unrelated events when signature is valid', async
 });
 
 test('4. createLedgerEntry rejects missing or non-positive amounts', async () => {
-  await assert.rejects(() => createLedgerEntry('RECEIVED', 'Donor', 0, 'tx_1'), /Missing or invalid/);
-  await assert.rejects(() => createLedgerEntry('RECEIVED', 'Donor', -50, 'tx_2'), /Missing or invalid/);
+  await assert.rejects(
+    () => createLedgerEntry('RECEIVED', 'Donor', 0, 'tx_1'),
+    /Missing or invalid/
+  );
+  await assert.rejects(
+    () => createLedgerEntry('RECEIVED', 'Donor', -50, 'tx_2'),
+    /Missing or invalid/
+  );
   await assert.rejects(() => createLedgerEntry('', 'Donor', 50, 'tx_3'), /Missing or invalid/);
 });
 
@@ -117,13 +127,11 @@ test('6. Reset password rejects malformed token and short password before DB loo
 });
 
 test('7. Removed POST /api/register returns 404', async () => {
-  const res = await request(app)
-    .post('/api/register')
-    .send({
-      firstName: 'Test',
-      lastName: 'Donor',
-      email: 'donor@example.com',
-      password: 'weak'
-    });
+  const res = await request(app).post('/api/register').send({
+    firstName: 'Test',
+    lastName: 'Donor',
+    email: 'donor@example.com',
+    password: 'weak'
+  });
   assert.equal(res.status, 404);
 });

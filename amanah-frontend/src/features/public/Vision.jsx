@@ -42,7 +42,10 @@ export default function Vision() {
         </section>
 
         <footer className="mt-24 pt-12 border-t border-gray-100">
-          <Link to="/" className="text-[#C5A059] font-bold uppercase tracking-[0.2em] hover:text-[#284D3D] transition-colors">
+          <Link
+            to="/"
+            className="text-[#C5A059] font-bold uppercase tracking-[0.2em] hover:text-[#284D3D] transition-colors"
+          >
             Back to Home
           </Link>
         </footer>

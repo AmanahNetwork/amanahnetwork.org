@@ -48,13 +48,17 @@ test('ADR 0004 backfill migration is idempotent, preserves ledger==reserve invar
   const db = mongoose.connection.db;
 
   // Insert legacy float-only records directly (simulating pre-ADR-0004 documents)
-  await db.collection('donations').insertOne({ paymentId: 'pay_m1', amount: 19.99, status: 'SUCCESS' });
+  await db
+    .collection('donations')
+    .insertOne({ paymentId: 'pay_m1', amount: 19.99, status: 'SUCCESS' });
   await db.collection('ledgers').insertMany([
     { actionType: 'RECEIVED', target: 'Alice', amount: 19.99, transactionId: 'pay_m1' },
     { actionType: 'SPENT', target: 'Clinic', amount: 5.5, transactionId: 'trf_m1' }
   ]);
   await db.collection('treasuryreserves').insertOne({ _id: 'MAIN_INR', balance: 14.49 });
-  await db.collection('transferaids').insertOne({ idempotencyKey: 'idem_m1', amount: 5.5, status: 'SETTLED' });
+  await db
+    .collection('transferaids')
+    .insertOne({ idempotencyKey: 'idem_m1', amount: 5.5, status: 'SETTLED' });
   await db.collection('aidrequests').insertOne({ projectTitle: 'Books', amountRequested: 500 });
 
   await up(db);
@@ -69,7 +73,11 @@ test('ADR 0004 backfill migration is idempotent, preserves ledger==reserve invar
   );
   const reserve = await db.collection('treasuryreserves').findOne({ _id: 'MAIN_INR' });
   assert.equal(reserve.balanceMinor, 1449);
-  assert.equal(netMinor, reserve.balanceMinor, 'sum(Ledger.amountMinor) must equal TreasuryReserve.balanceMinor');
+  assert.equal(
+    netMinor,
+    reserve.balanceMinor,
+    'sum(Ledger.amountMinor) must equal TreasuryReserve.balanceMinor'
+  );
 
   const transfer = await db.collection('transferaids').findOne({ idempotencyKey: 'idem_m1' });
   assert.equal(transfer.amountMinor, 550);

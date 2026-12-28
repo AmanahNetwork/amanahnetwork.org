@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-const objectIdSchema = z.string().trim().regex(/^[0-9a-fA-F]{24}$/, 'Invalid ID format.');
+const objectIdSchema = z
+  .string()
+  .trim()
+  .regex(/^[0-9a-fA-F]{24}$/, 'Invalid ID format.');
 
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -36,8 +39,14 @@ export const verifyPaymentSchema = z.object({
 });
 
 export const verifyBankSchema = z.object({
-  accountNumber: z.string().trim().regex(/^\d{9,18}$/, 'Account number must be 9-18 digits.'),
-  ifsc: z.string().trim().regex(/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/, 'Invalid IFSC code format.'),
+  accountNumber: z
+    .string()
+    .trim()
+    .regex(/^\d{9,18}$/, 'Account number must be 9-18 digits.'),
+  ifsc: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/, 'Invalid IFSC code format.'),
   orgName: z.string().trim().max(150).optional()
 });
 
@@ -49,8 +58,14 @@ export const transferRequestSchema = z.object({
     address: z.string().trim().max(300).optional().default(''),
     ciaNumber: z.string().trim().max(64).optional().default(''),
     email: z.string().trim().email().max(254).optional(),
-    accountNumber: z.string().trim().regex(/^\d{9,18}$/, 'Account number must be 9-18 digits.'),
-    ifscCode: z.string().trim().regex(/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/, 'Invalid IFSC code format.'),
+    accountNumber: z
+      .string()
+      .trim()
+      .regex(/^\d{9,18}$/, 'Account number must be 9-18 digits.'),
+    ifscCode: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/, 'Invalid IFSC code format.'),
     amount: z.coerce.number().finite().positive()
   })
 });
@@ -63,17 +78,29 @@ export const aidRequestSchema = z.object({
 });
 
 export const aidTransitionSchema = z.object({
-  toStatus: z.string().trim().transform((s) => s.toUpperCase()).pipe(z.enum(['PENDING', 'UNDER_REVIEW', 'APPROVED', 'DISBURSED', 'REJECTED'])),
+  toStatus: z
+    .string()
+    .trim()
+    .transform((s) => s.toUpperCase())
+    .pipe(z.enum(['PENDING', 'UNDER_REVIEW', 'APPROVED', 'DISBURSED', 'REJECTED'])),
   note: z.string().trim().max(1000).optional().default(''),
   idempotencyKey: z.string().trim().max(128).optional(),
   linkedTransferId: objectIdSchema.optional()
 });
 
 export const contactSchema = z.object({
-  name: z.string().trim().min(1, 'Full Name must be between 1 and 25 characters.').max(25, 'Full Name must be between 1 and 25 characters.'),
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Full Name must be between 1 and 25 characters.')
+    .max(25, 'Full Name must be between 1 and 25 characters.'),
   email: z.string().trim().email().max(254),
   mobile: z.string().trim().max(20).optional().default(''),
-  message: z.string().trim().min(1, 'Message is required.').max(500, 'Why do you want to join section cannot exceed 500 characters.')
+  message: z
+    .string()
+    .trim()
+    .min(1, 'Message is required.')
+    .max(500, 'Why do you want to join section cannot exceed 500 characters.')
 });
 
 export const loginSchema = z.object({

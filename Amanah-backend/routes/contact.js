@@ -35,48 +35,56 @@ const normalizeOptionalMobile = (mobile) => {
   return validatePhoneNumber(mobile);
 };
 
-router.post('/api/contact', contactLimiter, botProtection, validateBody(contactSchema), async (req, res) => {
-  const { name, mobile, email, message } = req.validatedBody;
-  const emailCheck = validateEmailAddress(email);
-  if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
+router.post(
+  '/api/contact',
+  contactLimiter,
+  botProtection,
+  validateBody(contactSchema),
+  async (req, res) => {
+    const { name, mobile, email, message } = req.validatedBody;
+    const emailCheck = validateEmailAddress(email);
+    if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
 
-  const phoneCheck = normalizeOptionalMobile(mobile);
-  if (!phoneCheck.valid) return res.status(400).json({ error: phoneCheck.error });
+    const phoneCheck = normalizeOptionalMobile(mobile);
+    if (!phoneCheck.valid) return res.status(400).json({ error: phoneCheck.error });
 
-  const org = getOrgConfig();
-  if (!org.contactEmail) {
-    logger.error('CONTACT_RECEIVER_EMAIL is not configured');
-    return res.status(503).json({ error: 'Contact inbox is not configured.' });
-  }
-
-  const safeName = escapeHtml(name);
-  const contactHtml = buildContactEmailHtml({
-    org,
-    safeName,
-    safeEmail: escapeHtml(emailCheck.email),
-    safeMobile: escapeHtml(phoneCheck.phone),
-    safeMessage: escapeHtml(message)
-  });
-
-  try {
-    const mailResult = await sendMailHelper({
-      to: org.contactEmail,
-      replyTo: emailCheck.email,
-      subject: `New Contact Submission: ${safeName}`,
-      fromName: `${org.shortName} Contact Portal`,
-      html: contactHtml,
-      text: `New Contact Submission:\nFull Name: ${name}\nEmail: ${emailCheck.email}\nMobile: ${phoneCheck.phone}\nMessage:\n${message}`
-    });
-    if (!mailResult.success) {
-      logger.error({ err: mailResult.error }, 'Contact mail delivery failed');
-      return res.status(502).json({ error: 'Unable to deliver contact application right now. Please try again later.' });
+    const org = getOrgConfig();
+    if (!org.contactEmail) {
+      logger.error('CONTACT_RECEIVER_EMAIL is not configured');
+      return res.status(503).json({ error: 'Contact inbox is not configured.' });
     }
-    logger.info('Contact application delivered via Resend');
-    return res.status(200).json({ message: 'Application submitted successfully.' });
-  } catch (err) {
-    logger.error({ err: err.message }, 'Unexpected contact mailer error');
-    return res.status(500).json({ error: 'Failed to process contact submission.' });
+
+    const safeName = escapeHtml(name);
+    const contactHtml = buildContactEmailHtml({
+      org,
+      safeName,
+      safeEmail: escapeHtml(emailCheck.email),
+      safeMobile: escapeHtml(phoneCheck.phone),
+      safeMessage: escapeHtml(message)
+    });
+
+    try {
+      const mailResult = await sendMailHelper({
+        to: org.contactEmail,
+        replyTo: emailCheck.email,
+        subject: `New Contact Submission: ${safeName}`,
+        fromName: `${org.shortName} Contact Portal`,
+        html: contactHtml,
+        text: `New Contact Submission:\nFull Name: ${name}\nEmail: ${emailCheck.email}\nMobile: ${phoneCheck.phone}\nMessage:\n${message}`
+      });
+      if (!mailResult.success) {
+        logger.error({ err: mailResult.error }, 'Contact mail delivery failed');
+        return res.status(502).json({
+          error: 'Unable to deliver contact application right now. Please try again later.'
+        });
+      }
+      logger.info('Contact application delivered via Resend');
+      return res.status(200).json({ message: 'Application submitted successfully.' });
+    } catch (err) {
+      logger.error({ err: err.message }, 'Unexpected contact mailer error');
+      return res.status(500).json({ error: 'Failed to process contact submission.' });
+    }
   }
-});
+);
 
 export default router;

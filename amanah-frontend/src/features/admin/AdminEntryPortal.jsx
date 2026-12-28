@@ -41,7 +41,9 @@ export default function AdminEntryPortal() {
           <ForgotPasswordPanel onBackToLogin={() => setShowForgotPassword(false)} />
         ) : (
           <>
-            <h1 className="text-2xl font-black mb-6 uppercase text-center text-[#284D3D]">Agent Login</h1>
+            <h1 className="text-2xl font-black mb-6 uppercase text-center text-[#284D3D]">
+              Agent Login
+            </h1>
             <div className="flex flex-col gap-4">
               <input
                 type="email"

@@ -20,7 +20,12 @@ const AuditLogSchema = new mongoose.Schema(
     targetResource: { type: String, default: null },
     ipAddress: { type: String, default: null },
     userAgent: { type: String, default: null },
-    status: { type: String, enum: ['SUCCESS', 'FAILED', 'BLOCKED'], default: 'SUCCESS', index: true },
+    status: {
+      type: String,
+      enum: ['SUCCESS', 'FAILED', 'BLOCKED'],
+      default: 'SUCCESS',
+      index: true
+    },
     details: { type: mongoose.Schema.Types.Mixed, default: {} },
     previousHash: { type: String, default: GENESIS_HASH },
     entryHash: { type: String, default: null },

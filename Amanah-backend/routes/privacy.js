@@ -26,61 +26,76 @@ const normalizeAction = (action) => {
   return ALLOWED_ACTIONS.has(upper) ? upper : 'GRANTED';
 };
 
-router.post('/api/privacy/consent', apiLimiter, botProtection, validateBody(consentSchema), async (req, res) => {
-  try {
-    const { subjectId, policyVersion, analytics, functional, action } = req.validatedBody;
-    const subjectHash = crypto.createHash('sha256').update(subjectId || req.ip || 'anonymous').digest('hex');
+router.post(
+  '/api/privacy/consent',
+  apiLimiter,
+  botProtection,
+  validateBody(consentSchema),
+  async (req, res) => {
+    try {
+      const { subjectId, policyVersion, analytics, functional, action } = req.validatedBody;
+      const subjectHash = crypto
+        .createHash('sha256')
+        .update(subjectId || req.ip || 'anonymous')
+        .digest('hex');
 
-    await connectDB();
-    const record = await ConsentRecord.create({
-      subjectHash,
-      policyVersion,
-      essential: true,
-      analytics,
-      functional,
-      action: normalizeAction(action),
-      ipAddress: String(req.ip || '').slice(0, 64),
-      userAgent: String(req.headers['user-agent'] || '').slice(0, 255)
-    });
-    return res.status(201).json({ consentId: record._id, action: record.action });
-  } catch (err) {
-    logger.error({ err: err?.message || err }, 'Failed to save consent record');
-    return res.status(500).json({ error: 'Unable to record consent preference.' });
+      await connectDB();
+      const record = await ConsentRecord.create({
+        subjectHash,
+        policyVersion,
+        essential: true,
+        analytics,
+        functional,
+        action: normalizeAction(action),
+        ipAddress: String(req.ip || '').slice(0, 64),
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 255)
+      });
+      return res.status(201).json({ consentId: record._id, action: record.action });
+    } catch (err) {
+      logger.error({ err: err?.message || err }, 'Failed to save consent record');
+      return res.status(500).json({ error: 'Unable to record consent preference.' });
+    }
   }
-});
+);
 
-router.post('/api/privacy/request', contactLimiter, botProtection, validateBody(privacyRequestSchema), async (req, res) => {
-  const { email, requestType, details } = req.validatedBody;
-  const emailCheck = validateEmailAddress(email);
-  if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
+router.post(
+  '/api/privacy/request',
+  contactLimiter,
+  botProtection,
+  validateBody(privacyRequestSchema),
+  async (req, res) => {
+    const { email, requestType, details } = req.validatedBody;
+    const emailCheck = validateEmailAddress(email);
+    if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
 
-  try {
-    await connectDB();
-    const doc = await PrivacyRequest.create({
-      requesterEmail: emailCheck.email,
-      requestType,
-      details,
-      status: 'OPEN'
-    });
-    await recordAudit({
-      req,
-      action: 'PRIVACY_REQUEST_CREATED',
-      actorEmail: emailCheck.email,
-      targetResource: String(doc._id),
-      status: 'SUCCESS',
-      details: { requestType }
-    });
-    return res.status(201).json({
-      requestId: doc._id,
-      status: doc.status,
-      dueAt: doc.dueAt,
-      message: 'Your privacy request has been logged for review.'
-    });
-  } catch (err) {
-    logger.error({ err: err?.message || err }, 'Privacy request creation failed');
-    return res.status(500).json({ error: 'Failed to submit privacy request.' });
+    try {
+      await connectDB();
+      const doc = await PrivacyRequest.create({
+        requesterEmail: emailCheck.email,
+        requestType,
+        details,
+        status: 'OPEN'
+      });
+      await recordAudit({
+        req,
+        action: 'PRIVACY_REQUEST_CREATED',
+        actorEmail: emailCheck.email,
+        targetResource: String(doc._id),
+        status: 'SUCCESS',
+        details: { requestType }
+      });
+      return res.status(201).json({
+        requestId: doc._id,
+        status: doc.status,
+        dueAt: doc.dueAt,
+        message: 'Your privacy request has been logged for review.'
+      });
+    } catch (err) {
+      logger.error({ err: err?.message || err }, 'Privacy request creation failed');
+      return res.status(500).json({ error: 'Failed to submit privacy request.' });
+    }
   }
-});
+);
 
 const parsePrivacyPagination = (query) => {
   const page = Math.max(1, Number.parseInt(query?.page, 10) || 1);
@@ -101,9 +116,17 @@ router.get(
       await connectDB();
       const { page, limit, filter } = parsePrivacyPagination(req.query);
       const [items, total, overdueCount] = await Promise.all([
-        PrivacyRequest.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).select('-__v').lean(),
+        PrivacyRequest.find(filter)
+          .sort({ createdAt: -1 })
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .select('-__v')
+          .lean(),
         PrivacyRequest.countDocuments(filter),
-        PrivacyRequest.countDocuments({ status: { $in: ['OPEN', 'IN_PROGRESS'] }, dueAt: { $lt: new Date() } })
+        PrivacyRequest.countDocuments({
+          status: { $in: ['OPEN', 'IN_PROGRESS'] },
+          dueAt: { $lt: new Date() }
+        })
       ]);
       return res.status(200).json({
         items,
@@ -136,7 +159,8 @@ router.patch(
   validateBody(privacyUpdateSchema),
   async (req, res) => {
     const id = String(req.params.id || '').trim();
-    if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ error: 'Invalid privacy request ID.' });
+    if (!mongoose.Types.ObjectId.isValid(id))
+      return res.status(400).json({ error: 'Invalid privacy request ID.' });
 
     const { status, resolutionNote } = req.validatedBody;
     try {

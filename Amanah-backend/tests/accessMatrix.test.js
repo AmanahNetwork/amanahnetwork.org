@@ -92,8 +92,12 @@ after(async () => {
 });
 
 test('Access Matrix: protected routes enforce exact status codes per role', async () => {
-  const tokenNoPerm = jwt.sign({ id: agentNoPerm._id, role: 'AGENT', tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
-  const tokenTransfer = jwt.sign({ id: agentWithTransfer._id, role: 'AGENT', tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
+  const tokenNoPerm = jwt.sign({ id: agentNoPerm._id, role: 'AGENT', tv: 0 }, JWT_SECRET, {
+    expiresIn: '1h'
+  });
+  const tokenTransfer = jwt.sign({ id: agentWithTransfer._id, role: 'AGENT', tv: 0 }, JWT_SECRET, {
+    expiresIn: '1h'
+  });
   const tokenAdminNoStep = jwt.sign(
     { id: agentWithTransfer._id, role: 'ADMIN', vaultUnlocked: true, authMethod: 'totp', tv: 0 },
     JWT_SECRET,
@@ -115,39 +119,125 @@ test('Access Matrix: protected routes enforce exact status codes per role', asyn
 
   // [method, path, body, expected status map]
   const matrix = [
-    ['get', '/api/admin/check-access', null, { ANON: 401, AGENT_NO_TRANSFER: 200, ADMIN_STEPUP: 200 }],
-    ['get', '/api/admin/analytics', null, { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 200, ADMIN_STEPUP: 200 }],
-    ['get', '/api/admin/reserve', null, { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }],
-    ['get', '/api/admin/ledger', null, { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }],
-    ['get', '/api/donations', null, { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }],
-    ['get', '/api/admin/audit-chain/health', null, { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }],
-    ['get', '/api/admin/export', null, { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }],
-    ['get', '/api/admin/disbursements/requests', null, { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }],
-    ['get', '/api/admin/privacy/requests', null, { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }],
-    ['post', '/api/admin/enroll-agent', { email: 'new@example.org', name: 'New' }, { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428 }],
-    ['post', '/api/admin/approve-agent', { email: 'viewer@example.org' }, { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }],
-    ['post', '/api/admin/send-ledger-email', { recipientEmail: 'bad' }, { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 400 }],
-    ['patch', '/api/admin/privacy/requests/507f1f77bcf86cd799439011', { status: 'OPEN' }, { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 404 }],
-    ['get', TRANSFER_PATH, null, { ANON: 401, AGENT_NO_TRANSFER: 403, AGENT_TRANSFER: 200, ADMIN_STEPUP: 200 }]
+    [
+      'get',
+      '/api/admin/check-access',
+      null,
+      { ANON: 401, AGENT_NO_TRANSFER: 200, ADMIN_STEPUP: 200 }
+    ],
+    [
+      'get',
+      '/api/admin/analytics',
+      null,
+      { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 200, ADMIN_STEPUP: 200 }
+    ],
+    [
+      'get',
+      '/api/admin/reserve',
+      null,
+      { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }
+    ],
+    [
+      'get',
+      '/api/admin/ledger',
+      null,
+      { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }
+    ],
+    [
+      'get',
+      '/api/donations',
+      null,
+      { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }
+    ],
+    [
+      'get',
+      '/api/admin/audit-chain/health',
+      null,
+      { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }
+    ],
+    [
+      'get',
+      '/api/admin/export',
+      null,
+      { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }
+    ],
+    [
+      'get',
+      '/api/admin/disbursements/requests',
+      null,
+      { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }
+    ],
+    [
+      'get',
+      '/api/admin/privacy/requests',
+      null,
+      { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }
+    ],
+    [
+      'post',
+      '/api/admin/enroll-agent',
+      { email: 'new@example.org', name: 'New' },
+      { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428 }
+    ],
+    [
+      'post',
+      '/api/admin/approve-agent',
+      { email: 'viewer@example.org' },
+      { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 200 }
+    ],
+    [
+      'post',
+      '/api/admin/send-ledger-email',
+      { recipientEmail: 'bad' },
+      { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 400 }
+    ],
+    [
+      'patch',
+      '/api/admin/privacy/requests/507f1f77bcf86cd799439011',
+      { status: 'OPEN' },
+      { ANON: 401, AGENT_NO_TRANSFER: 403, ADMIN_NO_STEPUP: 428, ADMIN_STEPUP: 404 }
+    ],
+    [
+      'get',
+      TRANSFER_PATH,
+      null,
+      { ANON: 401, AGENT_NO_TRANSFER: 403, AGENT_TRANSFER: 200, ADMIN_STEPUP: 200 }
+    ]
   ];
 
   for (const [method, path, body, expectedMap] of matrix) {
     for (const [role, expectedStatus] of Object.entries(expectedMap)) {
       const res = await sendReq(method, path, cookies[role], body || {});
-      assert.equal(res.status, expectedStatus, `${role} ${method.toUpperCase()} ${path} expected ${expectedStatus}, got ${res.status}`);
+      assert.equal(
+        res.status,
+        expectedStatus,
+        `${role} ${method.toUpperCase()} ${path} expected ${expectedStatus}, got ${res.status}`
+      );
     }
   }
 });
 
 test('Session revocation, account lockout, expired step-up, and IP allowlist are enforced', async () => {
   // Revoked tokenVersion (token has tv:0, DB has tokenVersion:2)
-  const staleToken = jwt.sign({ id: revokedAgent._id, role: 'AGENT', tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
-  const revokedRes = await sendReq('get', '/api/admin/check-access', makeCookies({ token: staleToken }));
+  const staleToken = jwt.sign({ id: revokedAgent._id, role: 'AGENT', tv: 0 }, JWT_SECRET, {
+    expiresIn: '1h'
+  });
+  const revokedRes = await sendReq(
+    'get',
+    '/api/admin/check-access',
+    makeCookies({ token: staleToken })
+  );
   assert.equal(revokedRes.status, 401);
 
   // Locked agent
-  const lockedToken = jwt.sign({ id: lockedAgent._id, role: 'AGENT', tv: 0 }, JWT_SECRET, { expiresIn: '1h' });
-  const lockedRes = await sendReq('get', '/api/admin/check-access', makeCookies({ token: lockedToken }));
+  const lockedToken = jwt.sign({ id: lockedAgent._id, role: 'AGENT', tv: 0 }, JWT_SECRET, {
+    expiresIn: '1h'
+  });
+  const lockedRes = await sendReq(
+    'get',
+    '/api/admin/check-access',
+    makeCookies({ token: lockedToken })
+  );
   assert.equal(lockedRes.status, 423);
 
   // Wrong-subject step-up cookie cannot unlock another admin's vault
@@ -161,13 +251,21 @@ test('Session revocation, account lockout, expired step-up, and IP allowlist are
     JWT_SECRET,
     { expiresIn: '10m' }
   );
-  const crossSubRes = await sendReq('get', '/api/admin/reserve', makeCookies({ token: adminToken, stepUpToken: wrongSubStepUp }));
+  const crossSubRes = await sendReq(
+    'get',
+    '/api/admin/reserve',
+    makeCookies({ token: adminToken, stepUpToken: wrongSubStepUp })
+  );
   assert.equal(crossSubRes.status, 428);
 
   // IP allowlist blocks non-matching IP
   process.env.ADMIN_ALLOWED_IPS = '203.0.113.99';
   try {
-    const blockedIp = await sendReq('get', '/api/admin/check-access', makeCookies({ token: staleToken }));
+    const blockedIp = await sendReq(
+      'get',
+      '/api/admin/check-access',
+      makeCookies({ token: staleToken })
+    );
     assert.equal(blockedIp.status, 403);
   } finally {
     delete process.env.ADMIN_ALLOWED_IPS;

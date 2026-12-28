@@ -100,9 +100,15 @@ export function assertTransition(workflow, fromState, toState, actorRole) {
   if (!workflow || !workflow.transitions) {
     return { ok: false, code: 'INVALID_WORKFLOW', error: 'Unknown workflow definition.' };
   }
-  const from = String(fromState || '').trim().toUpperCase();
-  const to = String(toState || '').trim().toUpperCase();
-  const role = String(actorRole || '').trim().toUpperCase();
+  const from = String(fromState || '')
+    .trim()
+    .toUpperCase();
+  const to = String(toState || '')
+    .trim()
+    .toUpperCase();
+  const role = String(actorRole || '')
+    .trim()
+    .toUpperCase();
 
   if (!workflow.states.includes(from)) {
     return { ok: false, code: 'INVALID_FROM_STATE', error: `Invalid current state: ${from}` };

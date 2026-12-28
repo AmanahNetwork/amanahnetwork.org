@@ -31,7 +31,9 @@ export const nosqlSanitizer = (req, res, next) => {
 export const httpsRedirect = (req, res, next) => {
   if (process.env.NODE_ENV !== 'production') return next();
   if (req.headers['x-forwarded-proto'] && req.headers['x-forwarded-proto'] !== 'https') {
-    const rawHost = String(req.headers.host || '').split(':')[0].toLowerCase();
+    const rawHost = String(req.headers.host || '')
+      .split(':')[0]
+      .toLowerCase();
     const allowedHosts = new Set(
       getAllowedOrigins()
         .map((origin) => {

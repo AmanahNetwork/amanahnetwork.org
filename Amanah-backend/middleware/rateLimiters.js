@@ -42,7 +42,9 @@ const authEmailLimiter = createRedisLimiter({
   skipSuccessfulRequests: true,
   failurePolicy: 'local-fallback',
   keyGenerator: (req) => `auth_email:${extractNormalizedEmail(req) || ipKeyGenerator(req.ip)}`,
-  message: { error: 'Too many authentication attempts for this account. Please try again in 15 minutes.' }
+  message: {
+    error: 'Too many authentication attempts for this account. Please try again in 15 minutes.'
+  }
 });
 
 export const authLimiter = [authIpLimiter, authEmailLimiter];
@@ -56,7 +58,8 @@ export const verifyVaultLimiter = createRedisLimiter({
   failurePolicy: 'fail-closed',
   keyGenerator: (req) => {
     const ipKey = ipKeyGenerator(req.ip);
-    const actor = req.user?._id?.toString() || req.user?.id || req.user?.email?.toLowerCase().trim() || 'anon';
+    const actor =
+      req.user?._id?.toString() || req.user?.id || req.user?.email?.toLowerCase().trim() || 'anon';
     return `verify_vault:${ipKey}:${actor}`;
   },
   message: { error: 'Too many vault verification attempts. Try again in 15 minutes.' }
@@ -102,7 +105,8 @@ const paymentEmailLimiter = createRedisLimiter({
   windowMs: 15 * 60 * 1000,
   max: 10,
   failurePolicy: 'local-fallback',
-  keyGenerator: (req) => `payment_email:${extractNormalizedEmail(req, 'donorEmail') || ipKeyGenerator(req.ip)}`,
+  keyGenerator: (req) =>
+    `payment_email:${extractNormalizedEmail(req, 'donorEmail') || ipKeyGenerator(req.ip)}`,
   message: { error: 'Too many payment operations for this email. Please try again in 15 minutes.' }
 });
 
@@ -130,7 +134,8 @@ export const transferUserLimiter = createRedisLimiter({
   windowMs: 15 * 60 * 1000,
   max: 10,
   failurePolicy: 'fail-closed',
-  keyGenerator: (req) => `transfer_user:${req.user?._id || req.user?.id || req.user?.email || ipKeyGenerator(req.ip)}`,
+  keyGenerator: (req) =>
+    `transfer_user:${req.user?._id || req.user?.id || req.user?.email || ipKeyGenerator(req.ip)}`,
   message: { error: 'Too many transfer attempts, please try again later.' }
 });
 
@@ -139,7 +144,8 @@ export const ledgerEmailLimiter = createRedisLimiter({
   windowMs: 15 * 60 * 1000,
   max: 10,
   failurePolicy: 'local-fallback',
-  keyGenerator: (req) => `ledger_email:${req.user?._id || req.user?.email || ipKeyGenerator(req.ip)}`,
+  keyGenerator: (req) =>
+    `ledger_email:${req.user?._id || req.user?.email || ipKeyGenerator(req.ip)}`,
   message: { error: 'Too many ledger email requests. Please try again later.' }
 });
 

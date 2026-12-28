@@ -2,7 +2,11 @@ import { Redis } from '@upstash/redis';
 import { CircuitBreaker, withTimeout } from './resilience.js';
 import logger from '../utils/logger.js';
 
-const redisBreaker = new CircuitBreaker({ name: 'upstash-redis', failureThreshold: 3, cooldownMs: 15000 });
+const redisBreaker = new CircuitBreaker({
+  name: 'upstash-redis',
+  failureThreshold: 3,
+  cooldownMs: 15000
+});
 const REDIS_TIMEOUT_MS = 1500;
 
 // Atomic fixed-window counter: increments key, sets expiry on first hit, returns [hits, pttlMs]
@@ -81,11 +85,14 @@ const createBoundedMemoryFallback = (windowMs) => {
  * - 'local-fallback' (auth, otp, payments, api, contact): degrades to a bounded per-instance memory limiter
  *   so legitimate traffic survives brief Redis outages while emitting error logs for alerting.
  */
-export const createRedisRateLimitStore = (windowMs, { prefix = 'rl', failurePolicy = 'local-fallback' } = {}) => {
+export const createRedisRateLimitStore = (
+  windowMs,
+  { prefix = 'rl', failurePolicy = 'local-fallback' } = {}
+) => {
   const localFallback = createBoundedMemoryFallback(windowMs);
   const hasRedisConfig = Boolean(
     (process.env.UPSTASH_REDIS_REST_URL || '').trim() &&
-      (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
+    (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
   );
 
   // In non-production without Redis configured, use express-rate-limit's default MemoryStore cleanly
@@ -153,7 +160,10 @@ export const createRedisRateLimitStore = (windowMs, { prefix = 'rl', failurePoli
           );
         }
       } catch (err) {
-        logger.error({ err: err?.message || err, prefix }, 'Upstash Redis rate-limit decrement failed');
+        logger.error(
+          { err: err?.message || err, prefix },
+          'Upstash Redis rate-limit decrement failed'
+        );
         localFallback.decrement(namespacedKey);
       }
     },

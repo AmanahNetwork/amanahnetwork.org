@@ -15,8 +15,14 @@ const createIdempotencyKey = () =>
 export default function TransferAid({ onAuthReset }) {
   const navigate = useNavigate();
   const [formData, setFormData] = useState({
-    orgName: '', address: '', ciaNumber: '', amount: '',
-    date: new Date().toISOString().split('T')[0], accountNumber: '', ifscCode: '', email: ''
+    orgName: '',
+    address: '',
+    ciaNumber: '',
+    amount: '',
+    date: new Date().toISOString().split('T')[0],
+    accountNumber: '',
+    ifscCode: '',
+    email: ''
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -40,18 +46,28 @@ export default function TransferAid({ onAuthReset }) {
     amount: Number(src.amount),
     date: new Date().toISOString().split('T')[0],
     accountNumber: String(src.accountNumber || '').trim(),
-    ifscCode: String(src.ifscCode || '').trim().toUpperCase(),
-    email: String(src.email || '').trim().toLowerCase()
+    ifscCode: String(src.ifscCode || '')
+      .trim()
+      .toUpperCase(),
+    email: String(src.email || '')
+      .trim()
+      .toLowerCase()
   });
 
   const executeTransferRequest = (transferData, idempotencyKey) =>
-    api.post(TRANSFER_ENDPOINT, { email: transferData.email, idempotencyKey, transferData }, {
-      headers: { 'Idempotency-Key': idempotencyKey }
-    });
+    api.post(
+      TRANSFER_ENDPOINT,
+      { email: transferData.email, idempotencyKey, transferData },
+      {
+        headers: { 'Idempotency-Key': idempotencyKey }
+      }
+    );
 
   const verifyBankDetails = async () => {
     const acc = String(formData.accountNumber || '').trim();
-    const ifsc = String(formData.ifscCode || '').trim().toUpperCase();
+    const ifsc = String(formData.ifscCode || '')
+      .trim()
+      .toUpperCase();
     if (ifsc !== formData.ifscCode) setFormData((prev) => ({ ...prev, ifscCode: ifsc }));
     if (/^\d{9,18}$/.test(acc) && /^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
       try {
@@ -80,7 +96,13 @@ export default function TransferAid({ onAuthReset }) {
       alert('Please enter a valid receiving organization email address.');
       return;
     }
-    if (!normalized.orgName || !normalized.accountNumber || !normalized.ifscCode || !Number.isFinite(normalized.amount) || normalized.amount <= 0) {
+    if (
+      !normalized.orgName ||
+      !normalized.accountNumber ||
+      !normalized.ifscCode ||
+      !Number.isFinite(normalized.amount) ||
+      normalized.amount <= 0
+    ) {
       alert('Please fill in all required fields with a valid amount greater than 0.');
       return;
     }
@@ -103,7 +125,9 @@ export default function TransferAid({ onAuthReset }) {
         alert(error.response?.data?.error || 'Duplicate or in-flight transfer detected.');
         return;
       }
-      alert(`Transfer failed: ${error.response?.data?.errors?.[0]?.msg || error.response?.data?.error || error.message}`);
+      alert(
+        `Transfer failed: ${error.response?.data?.errors?.[0]?.msg || error.response?.data?.error || error.message}`
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -121,7 +145,10 @@ export default function TransferAid({ onAuthReset }) {
     setIsVerifyingStepUp(true);
     setStepUpError('');
     try {
-      const verifyRes = await api.post('/api/admin/verify-vault', { email: cleanEmail, totpCode: cleanCode });
+      const verifyRes = await api.post('/api/admin/verify-vault', {
+        email: cleanEmail,
+        totpCode: cleanCode
+      });
       if (!verifyRes.data?.unlocked) {
         setStepUpError('Step-up verification did not unlock the vault.');
         return;
@@ -136,7 +163,11 @@ export default function TransferAid({ onAuthReset }) {
       setTotpCode('');
       alert('Funds sent and confirmation email triggered!');
     } catch (error) {
-      setStepUpError(error.response?.data?.errors?.[0]?.msg || error.response?.data?.error || 'Invalid or expired TOTP code.');
+      setStepUpError(
+        error.response?.data?.errors?.[0]?.msg ||
+          error.response?.data?.error ||
+          'Invalid or expired TOTP code.'
+      );
     } finally {
       setIsVerifyingStepUp(false);
     }
@@ -157,9 +188,27 @@ export default function TransferAid({ onAuthReset }) {
       </div>
 
       <div className="grid grid-cols-1 gap-4">
-        <input aria-label="Receiving Org Name" placeholder="Receiving Org Name" value={formData.orgName} onChange={(e) => updateField('orgName', e.target.value)} className="border-2 p-2" />
-        <textarea aria-label="Complete Address" placeholder="Complete Address" value={formData.address} onChange={(e) => updateField('address', e.target.value)} className="border-2 p-2" />
-        <input aria-label="CIA Number" placeholder="CIA Number" value={formData.ciaNumber} onChange={(e) => updateField('ciaNumber', e.target.value)} className="border-2 p-2" />
+        <input
+          aria-label="Receiving Org Name"
+          placeholder="Receiving Org Name"
+          value={formData.orgName}
+          onChange={(e) => updateField('orgName', e.target.value)}
+          className="border-2 p-2"
+        />
+        <textarea
+          aria-label="Complete Address"
+          placeholder="Complete Address"
+          value={formData.address}
+          onChange={(e) => updateField('address', e.target.value)}
+          className="border-2 p-2"
+        />
+        <input
+          aria-label="CIA Number"
+          placeholder="CIA Number"
+          value={formData.ciaNumber}
+          onChange={(e) => updateField('ciaNumber', e.target.value)}
+          className="border-2 p-2"
+        />
         <input
           type="number"
           aria-label="Amount"
@@ -174,10 +223,37 @@ export default function TransferAid({ onAuthReset }) {
           }}
           className="border-2 p-2"
         />
-        <input type="date" aria-label="Date" value={new Date().toISOString().split('T')[0]} disabled className="border-2 p-2 bg-gray-100 cursor-not-allowed text-gray-600" />
-        <input aria-label="Account Number" placeholder="Account Number" value={formData.accountNumber} onChange={(e) => updateField('accountNumber', e.target.value)} onBlur={verifyBankDetails} className="border-2 p-2" />
-        <input aria-label="IFSC Code" placeholder="IFSC Code" value={formData.ifscCode} onChange={(e) => updateField('ifscCode', e.target.value.toUpperCase())} onBlur={verifyBankDetails} className="border-2 p-2 uppercase" />
-        <input type="email" aria-label="Receiving Org Email" placeholder="Receiving Org Email" value={formData.email} onChange={(e) => updateField('email', e.target.value)} className="border-2 p-2" />
+        <input
+          type="date"
+          aria-label="Date"
+          value={new Date().toISOString().split('T')[0]}
+          disabled
+          className="border-2 p-2 bg-gray-100 cursor-not-allowed text-gray-600"
+        />
+        <input
+          aria-label="Account Number"
+          placeholder="Account Number"
+          value={formData.accountNumber}
+          onChange={(e) => updateField('accountNumber', e.target.value)}
+          onBlur={verifyBankDetails}
+          className="border-2 p-2"
+        />
+        <input
+          aria-label="IFSC Code"
+          placeholder="IFSC Code"
+          value={formData.ifscCode}
+          onChange={(e) => updateField('ifscCode', e.target.value.toUpperCase())}
+          onBlur={verifyBankDetails}
+          className="border-2 p-2 uppercase"
+        />
+        <input
+          type="email"
+          aria-label="Receiving Org Email"
+          placeholder="Receiving Org Email"
+          value={formData.email}
+          onChange={(e) => updateField('email', e.target.value)}
+          className="border-2 p-2"
+        />
         <button
           type="button"
           onClick={handleTransfer}

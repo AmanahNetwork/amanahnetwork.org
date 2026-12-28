@@ -14,7 +14,7 @@ const getBaseURL = () => {
 
 const api = axios.create({
   baseURL: getBaseURL(),
-  withCredentials: true,
+  withCredentials: true
 });
 
 const MUTATING_METHODS = new Set(['post', 'put', 'patch', 'delete']);
@@ -48,8 +48,8 @@ api.interceptors.response.use(
             status: 428,
             url: error.config?.url || '',
             method: error.config?.method || 'get',
-            data: error.response?.data || null,
-          },
+            data: error.response?.data || null
+          }
         })
       );
     }

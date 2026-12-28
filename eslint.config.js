@@ -42,5 +42,12 @@ export default [
       complexity: 'off',
       'security/detect-non-literal-fs-filename': 'off'
     }
+  },
+  {
+    // Build/maintenance CLI scripts operate strictly on repo-root constants, never HTTP input
+    files: ['scripts/**/*.mjs', 'Amanah-backend/scripts/**/*.mjs'],
+    rules: {
+      'security/detect-non-literal-fs-filename': 'off'
+    }
   }
 ];

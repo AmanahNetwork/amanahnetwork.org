@@ -29,7 +29,13 @@ test('stateMachine definitions match exact names, states, terminals, and SLA map
 
   assert.equal(DONATION_WORKFLOW.name, 'DONATION');
   assert.equal(DONATION_WORKFLOW.initial, 'PENDING');
-  assert.deepEqual(DONATION_WORKFLOW.states, ['PENDING', 'SUCCESS', 'CAPTURED', 'FAILED', 'REFUNDED']);
+  assert.deepEqual(DONATION_WORKFLOW.states, [
+    'PENDING',
+    'SUCCESS',
+    'CAPTURED',
+    'FAILED',
+    'REFUNDED'
+  ]);
   assert.deepEqual(DONATION_WORKFLOW.terminal, ['FAILED', 'REFUNDED']);
 
   assert.equal(AGENT_WORKFLOW.name, 'AGENT');
@@ -46,15 +52,26 @@ test('assertTransition covers every allowed and forbidden role across all 4 work
       for (const to of wf.states) {
         const allowedRoles = wf.transitions[from]?.[to];
         for (const role of allRoles) {
-          const res = assertTransition(wf, ` ${from.toLowerCase()} `, ` ${to.toLowerCase()} `, ` ${role.toLowerCase()} `);
+          const res = assertTransition(
+            wf,
+            ` ${from.toLowerCase()} `,
+            ` ${to.toLowerCase()} `,
+            ` ${role.toLowerCase()} `
+          );
           if (!allowedRoles) {
             assert.equal(res.ok, false);
             assert.equal(res.code, 'DISALLOWED_TRANSITION');
-            assert.equal(res.error, `Transition ${from} -> ${to} is not allowed in ${wf.name} workflow.`);
+            assert.equal(
+              res.error,
+              `Transition ${from} -> ${to} is not allowed in ${wf.name} workflow.`
+            );
           } else if (!allowedRoles.includes(role)) {
             assert.equal(res.ok, false);
             assert.equal(res.code, 'FORBIDDEN_ROLE');
-            assert.equal(res.error, `Role ${role} cannot transition ${wf.name} from ${from} to ${to}.`);
+            assert.equal(
+              res.error,
+              `Role ${role} cannot transition ${wf.name} from ${from} to ${to}.`
+            );
           } else {
             assert.deepEqual(res, { ok: true, from, to, role });
           }
@@ -99,10 +116,38 @@ test('findSlaBreaches covers exact boundary, rounding, defaults, escalated, and 
   const over48h = new Date(now - 48.34 * 3600 * 1000);
 
   assert.deepEqual(findSlaBreaches(), []);
-  assert.deepEqual(findSlaBreaches([{ _id: '1', status: 'DISBURSED', createdAt: exact48h }], AID_REQUEST_WORKFLOW, now), []);
-  assert.deepEqual(findSlaBreaches([{ _id: '2', status: 'PENDING', createdAt: exact48h, slaEscalatedAt: exact48h }], AID_REQUEST_WORKFLOW, now), []);
-  assert.deepEqual(findSlaBreaches([{ _id: '3', status: 'PENDING', createdAt: 'not-a-date' }], AID_REQUEST_WORKFLOW, now), []);
-  assert.deepEqual(findSlaBreaches([{ _id: '4', status: 'PENDING', createdAt: justUnder48h }], AID_REQUEST_WORKFLOW, now), []);
+  assert.deepEqual(
+    findSlaBreaches(
+      [{ _id: '1', status: 'DISBURSED', createdAt: exact48h }],
+      AID_REQUEST_WORKFLOW,
+      now
+    ),
+    []
+  );
+  assert.deepEqual(
+    findSlaBreaches(
+      [{ _id: '2', status: 'PENDING', createdAt: exact48h, slaEscalatedAt: exact48h }],
+      AID_REQUEST_WORKFLOW,
+      now
+    ),
+    []
+  );
+  assert.deepEqual(
+    findSlaBreaches(
+      [{ _id: '3', status: 'PENDING', createdAt: 'not-a-date' }],
+      AID_REQUEST_WORKFLOW,
+      now
+    ),
+    []
+  );
+  assert.deepEqual(
+    findSlaBreaches(
+      [{ _id: '4', status: 'PENDING', createdAt: justUnder48h }],
+      AID_REQUEST_WORKFLOW,
+      now
+    ),
+    []
+  );
   assert.deepEqual(findSlaBreaches([null, { _id: '5' }], AID_REQUEST_WORKFLOW, now), []);
 
   const breaches = findSlaBreaches(
@@ -117,13 +162,26 @@ test('findSlaBreaches covers exact boundary, rounding, defaults, escalated, and 
     { id: 'exact', status: 'PENDING', ageHours: 48, slaHours: 48 },
     { id: 'frac', status: 'PENDING', ageHours: 48.3, slaHours: 48 }
   ]);
-  assert.deepEqual(findSlaBreaches([{ _id: 'x', status: 'PENDING', createdAt: exact48h }], { slaHours: null }, now), []);
+  assert.deepEqual(
+    findSlaBreaches(
+      [{ _id: 'x', status: 'PENDING', createdAt: exact48h }],
+      { slaHours: null },
+      now
+    ),
+    []
+  );
 });
 
 // --- reconciliationService.js boundary tests ---
 test('checkLedgerReserveInvariant enforces strict < 0.01 drift tolerance', () => {
-  assert.equal(checkLedgerReserveInvariant({ totalReceived: 100, totalSpent: 0, reserveBalance: 100.01 }).ok, false);
-  assert.equal(checkLedgerReserveInvariant({ totalReceived: 100, totalSpent: 0, reserveBalance: 100.004 }).ok, true);
+  assert.equal(
+    checkLedgerReserveInvariant({ totalReceived: 100, totalSpent: 0, reserveBalance: 100.01 }).ok,
+    false
+  );
+  assert.equal(
+    checkLedgerReserveInvariant({ totalReceived: 100, totalSpent: 0, reserveBalance: 100.004 }).ok,
+    true
+  );
   assert.equal(checkLedgerReserveInvariant({}).ok, true);
 });
 
@@ -165,9 +223,18 @@ test('computeReconciliationReport covers defaults, missing paymentId, and exact 
 test('createLedgerEntry rejects every invalid required field individually', async () => {
   await assert.rejects(() => createLedgerEntry('', 'Alice', 10, 'tx1'), /Ledger Save Failed/);
   await assert.rejects(() => createLedgerEntry('RECEIVED', '', 10, 'tx1'), /Ledger Save Failed/);
-  await assert.rejects(() => createLedgerEntry('RECEIVED', 'Alice', Number.NaN, 'tx1'), /Ledger Save Failed/);
-  await assert.rejects(() => createLedgerEntry('RECEIVED', 'Alice', 0, 'tx1'), /Ledger Save Failed/);
-  await assert.rejects(() => createLedgerEntry('RECEIVED', 'Alice', -5, 'tx1'), /Ledger Save Failed/);
+  await assert.rejects(
+    () => createLedgerEntry('RECEIVED', 'Alice', Number.NaN, 'tx1'),
+    /Ledger Save Failed/
+  );
+  await assert.rejects(
+    () => createLedgerEntry('RECEIVED', 'Alice', 0, 'tx1'),
+    /Ledger Save Failed/
+  );
+  await assert.rejects(
+    () => createLedgerEntry('RECEIVED', 'Alice', -5, 'tx1'),
+    /Ledger Save Failed/
+  );
   await assert.rejects(() => createLedgerEntry('RECEIVED', 'Alice', 10, ''), /Ledger Save Failed/);
 });
 
@@ -206,7 +273,9 @@ test('createLedgerEntry handles duplicate 11000 safely outside vs inside transac
   });
 
   // Outside transaction: returns existing record via exact filter
-  const outside = await createLedgerEntry('RECEIVED', 'Donor', 50, 'tx_dup', { inTransaction: () => false });
+  const outside = await createLedgerEntry('RECEIVED', 'Donor', 50, 'tx_dup', {
+    inTransaction: () => false
+  });
   assert.deepEqual(outside, existing);
   assert.deepEqual(capturedFilter, { actionType: 'RECEIVED', transactionId: 'tx_dup' });
 

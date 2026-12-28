@@ -55,13 +55,21 @@ test('Property & Chaos: 60 randomized credits, spends, and duplicates preserve e
         // Credit (new donation)
         const amount = Math.floor(rng() * 500) + 1;
         const txId = `prop_pay_${i}`;
-        await TreasuryReserve.findOneAndUpdate({ _id: reserveId }, { $inc: { balance: amount } }, { session });
+        await TreasuryReserve.findOneAndUpdate(
+          { _id: reserveId },
+          { $inc: { balance: amount } },
+          { session }
+        );
         await createLedgerEntry('RECEIVED', 'PropDonor', amount, txId, session);
         seenCreditIds.push({ txId, amount });
       } else if (roll < 0.65 && seenCreditIds.length > 0) {
         // Chaos duplicate credit replay — must throw 11000 and roll back reserve
         const pick = seenCreditIds[Math.floor(rng() * seenCreditIds.length)];
-        await TreasuryReserve.findOneAndUpdate({ _id: reserveId }, { $inc: { balance: pick.amount } }, { session });
+        await TreasuryReserve.findOneAndUpdate(
+          { _id: reserveId },
+          { $inc: { balance: pick.amount } },
+          { session }
+        );
         await createLedgerEntry('RECEIVED', 'PropDonor', pick.amount, pick.txId, session);
       } else {
         // Spend / transfer (conditional guard prevents negative balance)
@@ -82,7 +90,11 @@ test('Property & Chaos: 60 randomized credits, spends, and duplicates preserve e
       if (session.inTransaction()) {
         await session.abortTransaction().catch(() => {});
       }
-      assert.equal(err.code, 11000, `Expected duplicate-key 11000, got: ${err.code} ${err.message}`);
+      assert.equal(
+        err.code,
+        11000,
+        `Expected duplicate-key 11000, got: ${err.code} ${err.message}`
+      );
     } finally {
       await session.endSession();
     }
@@ -91,7 +103,9 @@ test('Property & Chaos: 60 randomized credits, spends, and duplicates preserve e
   const reserve = await TreasuryReserve.findById(reserveId).lean();
   assert.ok(reserve.balance >= 0, `Reserve dropped negative: ${reserve.balance}`);
 
-  const totalsAgg = await Ledger.aggregate([{ $group: { _id: '$actionType', total: { $sum: '$amount' } } }]);
+  const totalsAgg = await Ledger.aggregate([
+    { $group: { _id: '$actionType', total: { $sum: '$amount' } } }
+  ]);
   const totals = Object.fromEntries(totalsAgg.map((t) => [t._id, t.total]));
   const inv = checkLedgerReserveInvariant({
     totalReceived: totals.RECEIVED || 0,
@@ -103,16 +117,36 @@ test('Property & Chaos: 60 randomized credits, spends, and duplicates preserve e
 
   // Confirm zero duplicate (actionType, transactionId) rows
   const dupGroups = await Ledger.aggregate([
-    { $group: { _id: { actionType: '$actionType', transactionId: '$transactionId' }, count: { $sum: 1 } } },
+    {
+      $group: {
+        _id: { actionType: '$actionType', transactionId: '$transactionId' },
+        count: { $sum: 1 }
+      }
+    },
     { $match: { count: { $gt: 1 } } }
   ]);
   assert.equal(dupGroups.length, 0);
 });
 
 test('AuditLogger & auditChainHealthCheck persist and verify contiguous SHA-256 chain', async () => {
-  await recordAudit({ action: 'DRILL_EVENT_1', actorId: 'sys', status: 'SUCCESS', details: { step: 1 } });
-  await recordAudit({ action: 'DRILL_EVENT_2', actorId: 'sys', status: 'SUCCESS', details: { step: 2 } });
-  await recordAudit({ action: 'DRILL_EVENT_3', actorId: 'sys', status: 'FAILED', details: { step: 3 } });
+  await recordAudit({
+    action: 'DRILL_EVENT_1',
+    actorId: 'sys',
+    status: 'SUCCESS',
+    details: { step: 1 }
+  });
+  await recordAudit({
+    action: 'DRILL_EVENT_2',
+    actorId: 'sys',
+    status: 'SUCCESS',
+    details: { step: 2 }
+  });
+  await recordAudit({
+    action: 'DRILL_EVENT_3',
+    actorId: 'sys',
+    status: 'FAILED',
+    details: { step: 3 }
+  });
 
   const health = await auditChainHealthCheck();
   assert.equal(health.valid, true, JSON.stringify(health.errors));

@@ -92,9 +92,7 @@ export const consumeRecoveryCode = async ({ adminId, email, recoveryCode }) => {
     return { ok: false, reason: 'Invalid recovery code format' };
   }
 
-  const agent = await AuthorizedAgent.findOne(filter)
-    .select('+totpRecoveryCodeHashes')
-    .lean();
+  const agent = await AuthorizedAgent.findOne(filter).select('+totpRecoveryCodeHashes').lean();
 
   if (!agent) {
     return { ok: false, reason: 'AuthorizedAgent not found' };
