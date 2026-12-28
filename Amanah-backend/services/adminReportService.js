@@ -7,6 +7,7 @@ import TransferAid from '../models/TransferAid.js';
 import TreasuryReserve from '../models/TreasuryReserve.js';
 import { getOrgConfig } from '../config/orgConfig.js';
 import { escapeHtml, maskAccountNumber } from '../utils/security.js';
+import { isEncryptedField } from '../utils/fieldEncryption.js';
 import { renderOfficialEmailHtml } from './mailService.js';
 
 const ALLOWED_ACTION_TYPES = new Set(['RECEIVED', 'SPENT']);
@@ -112,13 +113,17 @@ export const collectCustomerExport = async (maxRows = 5000) => {
     AuditLog.find().sort({ seq: -1 }).limit(maxRows).select('-__v').lean(),
     AuthorizedAgent.find()
       .limit(maxRows)
-      .select('-password -totpSecretEncrypted -lastUsedTotpStep -webauthnChallenge -__v')
+      .select('-password -totpSecretEncrypted -lastUsedTotpStep -totpRecoveryCodeHashes -webauthnChallenge -__v')
       .lean()
   ]);
 
   const safeTransfers = transfers.map((t) => ({
     ...t,
-    accountNumber: maskAccountNumber(t.accountNumber)
+    accountNumber: t.accountNumberLast4
+      ? `****${t.accountNumberLast4}`
+      : isEncryptedField(t.accountNumber)
+        ? '****'
+        : maskAccountNumber(t.accountNumber)
   }));
 
   return {

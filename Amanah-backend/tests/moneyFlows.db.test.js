@@ -203,6 +203,11 @@ test('4. Aid transfer debits atomically, masks account number, replays idempoten
   assert.equal(t1.body.remainingBalance, 800);
   assert.ok(!String(t1.body.accountNumber).includes('123456789012'));
 
+  const storedTransfer = await TransferAid.findById(t1.body.transactionId).lean();
+  assert.ok(storedTransfer.accountNumber.startsWith('enc:v1:'), 'accountNumber must be AES-256-GCM encrypted at rest');
+  assert.ok(!storedTransfer.accountNumber.includes('123456789012'), 'plaintext accountNumber must not appear in MongoDB');
+  assert.equal(storedTransfer.accountNumberLast4, '9012');
+
   // Replay with same Idempotency-Key returns same settled result without debiting again
   const tReplay = await request(app)
     .post(TRANSFER_PATH)
