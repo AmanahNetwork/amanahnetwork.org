@@ -142,6 +142,14 @@ export const sendLedgerEmailSchema = z.object({
   actionType: z.enum(['ALL', 'RECEIVED', 'SPENT']).optional()
 });
 
+export const ledgerQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(10000).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  from: z.string().trim().max(32).optional(),
+  to: z.string().trim().max(32).optional(),
+  actionType: z.enum(['ALL', 'RECEIVED', 'SPENT', '']).optional()
+});
+
 export const consentSchema = z.object({
   subjectId: z.string().trim().max(256).optional(),
   policyVersion: z.string().trim().max(32).optional().default('1.0'),

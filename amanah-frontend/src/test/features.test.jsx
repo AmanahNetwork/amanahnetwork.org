@@ -242,7 +242,7 @@ describe('Dashboard feature', () => {
     await waitFor(() => expect(screen.getByText('Amina')).toBeVisible());
     expect(screen.getByText('pay_1')).toBeVisible();
 
-    fireEvent.click(screen.getByRole('button', { name: /Live \(5s\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Live \(30s\)/i }));
     expect(screen.getByRole('button', { name: /Paused/i })).toBeVisible();
 
     fireEvent.change(screen.getByLabelText(/Recipient email/i), {

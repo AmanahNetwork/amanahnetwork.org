@@ -1,13 +1,20 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import { approveAgentSchema, enrollAgentSchema, sendLedgerEmailSchema } from '../config/schemas.js';
-import { validateBody } from '../middleware/validate.js';
+import {
+  approveAgentSchema,
+  enrollAgentSchema,
+  ledgerQuerySchema,
+  sendLedgerEmailSchema,
+  verifyVaultSchema
+} from '../config/schemas.js';
+import { validateBody, validateQuery } from '../middleware/validate.js';
 import adminAuth, {
   enforceAdminIpAllowlist,
   requireRole,
   requireVaultStepUp
 } from '../middleware/adminAuth.js';
 import {
+  adminReadLimiter,
   apiLimiter,
   authLimiter,
   ledgerEmailLimiter,
@@ -82,6 +89,7 @@ router.post(
   verifyVaultLimiter,
   enforceAdminIpAllowlist,
   attachOptionalSessionUser,
+  validateBody(verifyVaultSchema),
   verifyVault
 );
 
@@ -99,9 +107,9 @@ router.get('/api/admin/check-access', apiLimiter, enforceAdminIpAllowlist, admin
 
 router.get(
   '/api/admin/reserve',
-  apiLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
+  adminReadLimiter,
   requireRole('ADMIN'),
   requireVaultStepUp,
   getReserve
@@ -109,11 +117,12 @@ router.get(
 
 router.get(
   '/api/admin/ledger',
-  apiLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
+  adminReadLimiter,
   requireRole('ADMIN'),
   requireVaultStepUp,
+  validateQuery(ledgerQuerySchema),
   getLedger
 );
 
@@ -129,10 +138,10 @@ router.post(
 );
 
 router.get(
-  '/api/donations',
-  apiLimiter,
+  ['/api/donations', '/api/admin/donations'],
   enforceAdminIpAllowlist,
   adminAuth,
+  adminReadLimiter,
   requireRole('ADMIN'),
   requireVaultStepUp,
   getDonations
@@ -140,9 +149,9 @@ router.get(
 
 router.get(
   '/api/admin/analytics',
-  apiLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
+  adminReadLimiter,
   requireRole('ADMIN'),
   getAnalytics
 );

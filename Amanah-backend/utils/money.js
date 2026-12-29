@@ -5,7 +5,7 @@
  * so rollout and rollback stay zero-downtime behind USE_MINOR_UNITS.
  */
 
-export const MINOR_UNITS_PER_MAJOR = 100;
+const MINOR_UNITS_PER_MAJOR = 100;
 
 /**
  * Convert major currency units (e.g. INR rupees) into safe integer minor units (paise).

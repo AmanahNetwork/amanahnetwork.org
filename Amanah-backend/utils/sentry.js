@@ -53,5 +53,3 @@ export const captureExceptionSafe = (err, context = {}) => {
     Sentry.captureException(err);
   });
 };
-
-export default Sentry;

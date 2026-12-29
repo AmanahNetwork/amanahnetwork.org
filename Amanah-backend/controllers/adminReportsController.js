@@ -133,6 +133,7 @@ export const invalidateAnalyticsCache = () => {
 
 export async function getAnalytics(req, res) {
   try {
+    res.setHeader('Cache-Control', 'private, max-age=15');
     const useCache = process.env.NODE_ENV !== 'test';
     if (useCache && analyticsCache.payload && Date.now() < analyticsCache.expiresAt) {
       res.setHeader('X-Cache', 'HIT');

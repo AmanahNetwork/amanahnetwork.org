@@ -165,3 +165,14 @@ export const healthLimiter = createRedisLimiter({
   failurePolicy: 'local-fallback',
   message: { error: 'Too many readiness checks. Please slow down.' }
 });
+
+// Per-admin read limiter so multiple admins on one office IP never hit 429 during polling.
+export const adminReadLimiter = createRedisLimiter({
+  prefix: 'admin_read',
+  windowMs: 60 * 1000,
+  max: 120,
+  failurePolicy: 'local-fallback',
+  keyGenerator: (req) =>
+    `admin_read:${req.user?._id || req.user?.id || req.user?.email || ipKeyGenerator(req.ip)}`,
+  message: { error: 'Too many dashboard requests. Please wait a moment.' }
+});

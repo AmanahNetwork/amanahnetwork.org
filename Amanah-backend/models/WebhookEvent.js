@@ -11,6 +11,7 @@ const WebhookEventSchema = new mongoose.Schema(
 );
 
 WebhookEventSchema.index({ eventId: 1, provider: 1 }, { unique: true });
+WebhookEventSchema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 86400 });
 
 const WebhookEvent =
   mongoose.models.WebhookEvent || mongoose.model('WebhookEvent', WebhookEventSchema);
