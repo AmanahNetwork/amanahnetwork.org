@@ -48,6 +48,12 @@ export function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** @param {string} key */
+const isUnsafeObjectKey = (key) =>
+  UNSAFE_OBJECT_KEYS.has(key) || key.startsWith('$') || key.includes('.');
+
 /**
  * @param {unknown} obj
  * @returns {unknown}
@@ -64,11 +70,11 @@ export function sanitizeNoSqlInPlace(obj) {
 
   const record = /** @type {Record<string, unknown>} */ (obj);
   for (const key of Object.keys(record)) {
-    if (key.startsWith('$') || key.includes('.')) {
-      delete record[key];
+    if (isUnsafeObjectKey(key)) {
+      Reflect.deleteProperty(record, key);
       continue;
     }
-    const value = record[key];
+    const value = Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
     if (value && typeof value === 'object') {
       sanitizeNoSqlInPlace(value);
     }
