@@ -53,9 +53,38 @@ const isTransientGatewayError = (err) => {
 };
 
 /**
+ * Guarded payment stub for isolated load tests only.
+ * Throws hard if enabled in production (`NODE_ENV=production` or `VERCEL_ENV=production`).
+ * @returns {boolean}
+ */
+export const isRazorpayStubEnabled = () => {
+  if (process.env.RAZORPAY_STUB_MODE !== 'true') return false;
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production') {
+    throw new Error('RAZORPAY_STUB_MODE is forbidden in production.');
+  }
+  return true;
+};
+
+/** @returns {boolean} */
+export const isPaymentGatewayAvailable = () =>
+  Boolean(getRazorpayClient()) || isRazorpayStubEnabled();
+
+/**
  * @param {Parameters<Razorpay['orders']['create']>[0]} orderParams
  */
 export const createRazorpayOrder = async (orderParams) => {
+  if (isRazorpayStubEnabled()) {
+    const receipt = 'receipt' in orderParams ? orderParams.receipt : undefined;
+    return {
+      id: `order_stub_${crypto.randomBytes(8).toString('hex')}`,
+      entity: 'order',
+      amount: orderParams.amount,
+      currency: orderParams.currency,
+      receipt,
+      status: 'created',
+      stubbed: true
+    };
+  }
   const razorpay = getRazorpayClient();
   if (!razorpay) {
     throw createHttpError('Payment gateway is not configured.', 503);
@@ -175,6 +204,18 @@ const validateAmountAndStatus = (payment, order, expectedAmountInr) => {
  * @param {{ orderId: string, paymentId: string, expectedAmountInr: number | string }} params
  */
 export const reconcilePaymentWithGateway = async ({ orderId, paymentId, expectedAmountInr }) => {
+  if (isRazorpayStubEnabled()) {
+    const expectedPaise = parsePositiveMinorUnits(expectedAmountInr);
+    if (expectedPaise === null) {
+      return { valid: false, reason: 'Payment amount mismatch.' };
+    }
+    return {
+      valid: true,
+      verifiedAmountInr: expectedPaise / 100,
+      currency: getOrgConfig().currency,
+      stubbed: true
+    };
+  }
   const razorpay = getRazorpayClient();
   if (!razorpay) {
     throw createHttpError('Payment gateway is not configured.', 503);
