@@ -210,7 +210,7 @@ const globalErrorHandler = (err, req, res, _next) => {
     captureExceptionSafe(err, { path: req.path, status });
   }
   const isProd = process.env.NODE_ENV === 'production';
-  res.status(status).json({
+  return res.status(status).json({
     error: isProd && status >= 500 ? 'Internal Server Error' : message
   });
 };
