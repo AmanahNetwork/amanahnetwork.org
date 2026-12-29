@@ -1,7 +1,9 @@
+// @ts-check
 /**
  * Pure invariant & reconciliation helpers for ledger, reserve, and gateway payments.
  */
 
+/** @param {unknown} n */
 const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
 
 export function checkLedgerReserveInvariant({
@@ -22,6 +24,34 @@ export function checkLedgerReserveInvariant({
   };
 }
 
+/**
+ * @param {Record<string, unknown>} payment
+ * @param {Map<string, Record<string, unknown>>} donationByPaymentId
+ */
+const compareGatewayPayment = (payment, donationByPaymentId) => {
+  if (!payment?.id || payment.status !== 'captured') return null;
+  const paymentId = String(payment.id);
+  const gatewayAmount = round2(Number(payment.amount) / 100);
+  const dbRec = donationByPaymentId.get(paymentId);
+  if (!dbRec) {
+    return { type: 'MISSING_IN_DB', paymentId, gatewayAmount };
+  }
+  const dbAmount = round2(dbRec.amount);
+  if (Math.abs(dbAmount - gatewayAmount) >= 0.01) {
+    return { type: 'AMOUNT_MISMATCH', paymentId, gatewayAmount, dbAmount };
+  }
+  return null;
+};
+
+/**
+ * @param {{
+ *   totalReceived?: number,
+ *   totalSpent?: number,
+ *   reserveBalance?: number,
+ *   gatewayPayments?: Array<Record<string, unknown>>,
+ *   dbDonations?: Array<Record<string, unknown>>
+ * }} input
+ */
 export function computeReconciliationReport({
   totalReceived = 0,
   totalSpent = 0,
@@ -34,6 +64,7 @@ export function computeReconciliationReport({
     dbDonations.filter((d) => d?.paymentId).map((d) => [String(d.paymentId), d])
   );
 
+  /** @type {Array<Record<string, unknown>>} */
   const discrepancies = [];
   if (!invariant.ok) {
     discrepancies.push({
@@ -45,26 +76,8 @@ export function computeReconciliationReport({
   }
 
   for (const p of gatewayPayments) {
-    if (!p?.id || p.status !== 'captured') continue;
-    const gatewayAmount = round2(Number(p.amount) / 100);
-    const dbRec = donationByPaymentId.get(String(p.id));
-    if (!dbRec) {
-      discrepancies.push({
-        type: 'MISSING_IN_DB',
-        paymentId: String(p.id),
-        gatewayAmount
-      });
-      continue;
-    }
-    const dbAmount = round2(dbRec.amount);
-    if (Math.abs(dbAmount - gatewayAmount) >= 0.01) {
-      discrepancies.push({
-        type: 'AMOUNT_MISMATCH',
-        paymentId: String(p.id),
-        gatewayAmount,
-        dbAmount
-      });
-    }
+    const issue = compareGatewayPayment(p, donationByPaymentId);
+    if (issue) discrepancies.push(issue);
   }
 
   return {

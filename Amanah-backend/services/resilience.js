@@ -1,12 +1,22 @@
+// @ts-check
 /**
  * Reusable serverless-safe resilience primitives (zero external deps):
  * timeout bounding, retry with exponential backoff + jitter, and circuit breaker.
  */
 
+/**
+ * @template T
+ * @param {() => Promise<T>} promiseFactory
+ * @param {number} [timeoutMs]
+ * @param {string} [label]
+ * @returns {Promise<T>}
+ */
 export function withTimeout(promiseFactory, timeoutMs = 5000, label = 'operation') {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
   const timeoutPromise = new Promise((_, reject) => {
     timer = setTimeout(() => {
+      /** @type {Error & { code?: string, status?: number }} */
       const err = new Error(`${label} timed out after ${timeoutMs}ms`);
       err.code = 'ETIMEDOUT';
       err.status = 504;
@@ -19,16 +29,49 @@ export function withTimeout(promiseFactory, timeoutMs = 5000, label = 'operation
   });
 }
 
-export async function withRetryJitter(
-  fn,
-  {
-    retries = 2,
-    baseDelayMs = 100,
-    maxDelayMs = 1500,
-    shouldRetry = () => true,
-    sleep = defaultSleep
-  } = {}
-) {
+/**
+ * @param {number} attempt
+ * @param {number} baseDelayMs
+ * @param {number} maxDelayMs
+ */
+const computeJitterDelay = (attempt, baseDelayMs, maxDelayMs) => {
+  const exp = Math.min(maxDelayMs, baseDelayMs * 2 ** attempt);
+  const jittered = Math.floor(Math.random() * exp) + Math.floor(exp / 2);
+  return Math.min(maxDelayMs, jittered);
+};
+
+/**
+ * @param {Partial<{
+ *   retries: number,
+ *   baseDelayMs: number,
+ *   maxDelayMs: number,
+ *   shouldRetry: (err: unknown) => boolean,
+ *   sleep: (ms: number) => Promise<void>
+ * }>} [options]
+ */
+const normalizeRetryOptions = (options = {}) => ({
+  retries: options.retries ?? 2,
+  baseDelayMs: options.baseDelayMs ?? 100,
+  maxDelayMs: options.maxDelayMs ?? 1500,
+  shouldRetry: options.shouldRetry ?? (() => true),
+  sleep: options.sleep ?? defaultSleep
+});
+
+/**
+ * @template T
+ * @param {(attempt: number) => Promise<T>} fn
+ * @param {{
+ *   retries?: number,
+ *   baseDelayMs?: number,
+ *   maxDelayMs?: number,
+ *   shouldRetry?: (err: unknown) => boolean,
+ *   sleep?: (ms: number) => Promise<void>
+ * }} [options]
+ * @returns {Promise<T>}
+ */
+export async function withRetryJitter(fn, options = {}) {
+  const { retries, baseDelayMs, maxDelayMs, shouldRetry, sleep } = normalizeRetryOptions(options);
+
   let lastErr;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     try {
@@ -38,14 +81,13 @@ export async function withRetryJitter(
       if (attempt >= retries || !shouldRetry(err)) {
         throw err;
       }
-      const exp = Math.min(maxDelayMs, baseDelayMs * 2 ** attempt);
-      const jittered = Math.floor(Math.random() * exp) + Math.floor(exp / 2);
-      await sleep(Math.min(maxDelayMs, jittered));
+      await sleep(computeJitterDelay(attempt, baseDelayMs, maxDelayMs));
     }
   }
   throw lastErr;
 }
 
+/** @param {number} ms */
 function defaultSleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -75,8 +117,14 @@ export class CircuitBreaker {
     return this.state === 'HALF_OPEN';
   }
 
+  /**
+   * @template T
+   * @param {() => Promise<T>} fn
+   * @returns {Promise<T>}
+   */
   async exec(fn) {
     if (!this.canAttempt()) {
+      /** @type {Error & { code?: string, status?: number }} */
       const err = new Error(`Circuit breaker "${this.name}" is OPEN`);
       err.code = 'ECIRCUITOPEN';
       err.status = 503;

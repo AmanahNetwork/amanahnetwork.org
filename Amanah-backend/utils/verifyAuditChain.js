@@ -85,6 +85,19 @@ const checkEntryHash = (entry, label, errors) => {
   }
 };
 
+const checkFirstEntry = (entry, label, genesisHash, errors) => {
+  if (entry.previousHash !== genesisHash) {
+    errors.push({
+      code: 'GENESIS_MISMATCH',
+      seq: entry.seq,
+      id: label,
+      expected: genesisHash,
+      actual: entry.previousHash,
+      message: 'First audit record does not link to expected genesis hash.'
+    });
+  }
+};
+
 export function validateAuditEntry({
   entry,
   index,
@@ -103,16 +116,7 @@ export function validateAuditEntry({
     });
   }
   if (index === 0) {
-    if (entry.previousHash !== genesisHash) {
-      errors.push({
-        code: 'GENESIS_MISMATCH',
-        seq: entry.seq,
-        id: label,
-        expected: genesisHash,
-        actual: entry.previousHash,
-        message: 'First audit record does not link to expected genesis hash.'
-      });
-    }
+    checkFirstEntry(entry, label, genesisHash, errors);
   } else {
     checkSequence({ entry, label, previousRecord, allowSequenceGaps, errors });
   }

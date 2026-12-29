@@ -23,17 +23,26 @@ const parseSignedJsonWebhook = (req, { secret, signature, missingMsg, invalidMsg
   }
 };
 
+const resolvePayoutStatusFlags = (event) => ({
+  isSettled: event.includes('processed') || event === 'payout.settled',
+  isFailed: event.includes('failed') || event.includes('reversed') || event === 'payout.rejected'
+});
+
+const extractFailureReason = (payout, payload) =>
+  payout.error_description || payout.failure_reason || payload.failureReason || 'PAYOUT_FAILED';
+
+const pickFirst = (...values) => values.find((v) => v !== undefined && v !== null && v !== '');
+
 const extractPayoutFields = (payload = {}) => {
   const event = payload.event || '';
   const payout = payload.payload?.payout?.entity || payload.payout || {};
-  const providerPayoutId = payout.id || payload.providerPayoutId || null;
-  const referenceId = payout.reference_id || payload.referenceId || payload.transactionId || null;
-  const failureReason =
-    payout.error_description || payout.failure_reason || payload.failureReason || 'PAYOUT_FAILED';
-  const isSettled = event.includes('processed') || event === 'payout.settled';
-  const isFailed =
-    event.includes('failed') || event.includes('reversed') || event === 'payout.rejected';
-  return { event, providerPayoutId, referenceId, failureReason, isSettled, isFailed };
+  return {
+    event,
+    providerPayoutId: pickFirst(payout.id, payload.providerPayoutId) || null,
+    referenceId: pickFirst(payout.reference_id, payload.referenceId, payload.transactionId) || null,
+    failureReason: extractFailureReason(payout, payload),
+    ...resolvePayoutStatusFlags(event)
+  };
 };
 
 const resolvePayoutEventId = (req, { event, providerPayoutId, referenceId }) =>

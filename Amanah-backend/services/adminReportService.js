@@ -18,17 +18,22 @@ export const parsePagination = (query, { defaultLimit = 50, maxLimit = 200 } = {
   return { page, limit, skip: (page - 1) * limit };
 };
 
+const isDefinedString = (val) => Boolean(val && val !== 'undefined');
+
+const buildTimestampRange = (from, to) => {
+  if (!isDefinedString(from) || !isDefinedString(to)) return null;
+  const startDate = new Date(from);
+  const endDate = new Date(to);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return null;
+  endDate.setUTCHours(23, 59, 59, 999);
+  return { $gte: startDate, $lte: endDate };
+};
+
 export const buildLedgerQuery = ({ from, to, actionType }) => {
   const query = {};
-  if (from && to && from !== 'undefined' && to !== 'undefined') {
-    const startDate = new Date(from);
-    const endDate = new Date(to);
-    if (!Number.isNaN(startDate.getTime()) && !Number.isNaN(endDate.getTime())) {
-      endDate.setUTCHours(23, 59, 59, 999);
-      query.timestamp = { $gte: startDate, $lte: endDate };
-    }
-  }
-  if (actionType && actionType !== 'ALL' && actionType !== 'undefined') {
+  const range = buildTimestampRange(from, to);
+  if (range) query.timestamp = range;
+  if (isDefinedString(actionType) && actionType !== 'ALL') {
     const normalized = String(actionType).trim().toUpperCase();
     query.actionType = ALLOWED_ACTION_TYPES.has(normalized) ? normalized : '__INVALID__';
   }
