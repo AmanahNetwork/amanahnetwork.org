@@ -38,27 +38,34 @@ import {
 
 const router = express.Router();
 
+/** @param {HttpRequest} req */
+const extractOptionalToken = (req) => {
+  if (req.cookies?.token) return req.cookies.token;
+  const authHeader = req.headers.authorization;
+  return typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+    ? authHeader.split(' ')[1]
+    : '';
+};
+
+/** @param {string | import('jsonwebtoken').JwtPayload} decoded */
+const buildOptionalUser = (decoded) => {
+  if (!decoded || typeof decoded !== 'object' || !decoded.id) return null;
+  return {
+    _id: decoded.id,
+    role: typeof decoded.role === 'string' ? decoded.role : undefined,
+    email: typeof decoded.email === 'string' ? decoded.email : undefined
+  };
+};
+
 /** @type {RequestHandler} */
 const attachOptionalSessionUser = (req, _res, next) => {
   const jwtSecret = process.env.JWT_SECRET;
-  if (!jwtSecret) return next();
-
-  let token = req.cookies?.token;
-  const authHeader = req.headers.authorization;
-  if (!token && typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-    token = authHeader.split(' ')[1];
-  }
-  if (!token) return next();
+  const token = jwtSecret ? extractOptionalToken(req) : '';
+  if (!jwtSecret || !token) return next();
 
   try {
-    const decoded = jwt.verify(token, jwtSecret);
-    if (decoded && typeof decoded === 'object' && decoded.id) {
-      req.user = {
-        _id: decoded.id,
-        role: typeof decoded.role === 'string' ? decoded.role : undefined,
-        email: typeof decoded.email === 'string' ? decoded.email : undefined
-      };
-    }
+    const user = buildOptionalUser(jwt.verify(token, jwtSecret));
+    if (user) req.user = user;
   } catch {
     // Ignore expired/invalid base token here; step-up verification still enforces MFA.
   }

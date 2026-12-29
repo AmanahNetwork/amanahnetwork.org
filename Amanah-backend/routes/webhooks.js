@@ -87,6 +87,20 @@ const resolvePayoutEventId = (req, { event, providerPayoutId, referenceId }) => 
   return headerStr || `${event}:${providerPayoutId || referenceId}`;
 };
 
+/**
+ * @param {HttpRequest} req
+ * @param {Record<string, unknown>} payload
+ * @returns {string}
+ */
+const resolveRazorpayEventId = (req, payload) => {
+  const nested = /** @type {{ payment?: { entity?: { id?: unknown } } } | undefined} */ (
+    payload.payload
+  );
+  const hdr = req.headers['x-razorpay-event-id'] || nested?.payment?.entity?.id;
+  const val = Array.isArray(hdr) ? hdr[0] : hdr;
+  return val ? String(val) : '';
+};
+
 router.post(
   '/api/webhooks/razorpay',
   webhookLimiter,
@@ -100,15 +114,11 @@ router.post(
     });
     if (!parsed.ok) return res.status(parsed.status).json({ error: parsed.error });
 
-    const nestedPayload = /** @type {{ payment?: { entity?: { id?: unknown } } } | undefined} */ (
-      parsed.payload?.payload
-    );
-    const eventIdHdr = req.headers['x-razorpay-event-id'] || nestedPayload?.payment?.entity?.id;
-    const eventId = Array.isArray(eventIdHdr) ? eventIdHdr[0] : eventIdHdr;
+    const eventId = resolveRazorpayEventId(req, parsed.payload);
     if (!eventId) return res.status(400).json({ error: 'Missing event identifier.' });
 
     await connectDB();
-    const result = await processRazorpayWebhookEvent({ eventId: String(eventId), event: parsed.payload });
+    const result = await processRazorpayWebhookEvent({ eventId, event: parsed.payload });
     return res.status(result.status).json(result.body);
   }
 );

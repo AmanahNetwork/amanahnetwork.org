@@ -88,6 +88,31 @@ const createBoundedMemoryFallback = (windowMs) => {
 };
 
 /**
+ * @param {'local-fallback' | 'fail-closed'} failurePolicy
+ * @param {ReturnType<typeof createBoundedMemoryFallback>} localFallback
+ * @param {string} namespacedKey
+ * @param {number} windowMs
+ */
+const applyIncrementFailurePolicy = (failurePolicy, localFallback, namespacedKey, windowMs) => {
+  if (failurePolicy === 'fail-closed') {
+    return { totalHits: Number.MAX_SAFE_INTEGER, resetTime: new Date(Date.now() + windowMs) };
+  }
+  return localFallback.increment(namespacedKey);
+};
+
+/**
+ * @param {unknown} result
+ * @param {number} windowMs
+ */
+const parseRedisIncrementResult = (result, windowMs) => {
+  const rawHits = Array.isArray(result) ? Number(result[0]) : 1;
+  const rawTtl = Array.isArray(result) ? Number(result[1]) : windowMs;
+  const totalHits = Number.isFinite(rawHits) && rawHits > 0 ? rawHits : 1;
+  const ttlMs = Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : windowMs;
+  return { totalHits, resetTime: new Date(Date.now() + ttlMs) };
+};
+
+/**
  * Create an Upstash Redis store for express-rate-limit with a tiered failure policy:
  * - 'fail-closed' (vault, transfers): blocks requests on Redis failure so security gates cannot be bypassed.
  * - 'local-fallback' (auth, otp, payments, api, contact): degrades to a bounded per-instance memory limiter
@@ -123,10 +148,7 @@ export const createRedisRateLimitStore = (
           { prefix, failurePolicy },
           'Upstash Redis not configured in production; applying rate-limit failure policy'
         );
-        if (failurePolicy === 'fail-closed') {
-          return { totalHits: Number.MAX_SAFE_INTEGER, resetTime: new Date(Date.now() + windowMs) };
-        }
-        return localFallback.increment(namespacedKey);
+        return applyIncrementFailurePolicy(failurePolicy, localFallback, namespacedKey, windowMs);
       }
 
       try {
@@ -137,21 +159,13 @@ export const createRedisRateLimitStore = (
             'upstash.redis.eval'
           )
         );
-        const hits = Number(Array.isArray(result) ? result[0] : 1);
-        const ttlMs = Number(Array.isArray(result) ? result[1] : windowMs);
-        return {
-          totalHits: Number.isFinite(hits) && hits > 0 ? hits : 1,
-          resetTime: new Date(Date.now() + (Number.isFinite(ttlMs) && ttlMs > 0 ? ttlMs : windowMs))
-        };
+        return parseRedisIncrementResult(result, windowMs);
       } catch (err) {
         logger.error(
           { err: err instanceof Error ? err.message : err, prefix, failurePolicy },
           'Upstash Redis rate-limit increment failed; applying failure policy'
         );
-        if (failurePolicy === 'fail-closed') {
-          return { totalHits: Number.MAX_SAFE_INTEGER, resetTime: new Date(Date.now() + windowMs) };
-        }
-        return localFallback.increment(namespacedKey);
+        return applyIncrementFailurePolicy(failurePolicy, localFallback, namespacedKey, windowMs);
       }
     },
     /** @param {string} key */

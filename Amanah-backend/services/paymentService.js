@@ -25,20 +25,31 @@ const createHttpError = (message, status) => {
   return Object.assign(new Error(message), { status });
 };
 
+const TRANSIENT_ERROR_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND']);
+
+/**
+ * @param {unknown} err
+ * @returns {number | string | undefined}
+ */
+const extractErrorStatus = (err) => {
+  if (!err || typeof err !== 'object') return undefined;
+  const e = /** @type {{ statusCode?: number | string | null, status?: number | string | null, error?: { code?: number | string } | null }} */ (
+    err
+  );
+  if (e.statusCode != null) return e.statusCode;
+  if (e.status != null) return e.status;
+  return e.error && typeof e.error === 'object' ? e.error.code : undefined;
+};
+
 /**
  * @param {unknown} err
  * @returns {boolean}
  */
 const isTransientGatewayError = (err) => {
-  const e = /** @type {{ statusCode?: unknown, status?: unknown, code?: unknown, error?: { code?: unknown } } | null} */ (
-    err
-  );
-  const status = e?.statusCode ?? e?.status ?? e?.error?.code;
+  const status = extractErrorStatus(err);
   if (status === 429 || (typeof status === 'number' && status >= 500)) return true;
-  return (
-    typeof e?.code === 'string' &&
-    ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND'].includes(e.code)
-  );
+  const code = err && typeof err === 'object' ? /** @type {{ code?: unknown }} */ (err).code : undefined;
+  return typeof code === 'string' && TRANSIENT_ERROR_CODES.has(code);
 };
 
 /**
@@ -114,6 +125,53 @@ export const verifyPaymentSignature = ({ orderId, paymentId, signature }) => {
 };
 
 /**
+ * @param {number | string} amountInr
+ * @returns {number | null}
+ */
+const parsePositiveMinorUnits = (amountInr) => {
+  try {
+    const minor = toMinorUnits(amountInr);
+    return minor > 0 ? minor : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * @param {{ order_id?: unknown, currency?: unknown }} payment
+ * @param {{ id?: unknown, currency?: unknown }} order
+ * @param {string} orderId
+ * @returns {{ valid: false, reason: string } | null}
+ */
+const validateOrderAndCurrency = (payment, order, orderId) => {
+  if (payment.order_id !== orderId || order.id !== orderId) {
+    return { valid: false, reason: 'Payment order mismatch.' };
+  }
+  const supportedCurrency = getOrgConfig().currency;
+  if (payment.currency !== supportedCurrency || order.currency !== supportedCurrency) {
+    return { valid: false, reason: 'Unsupported payment currency.' };
+  }
+  return null;
+};
+
+/**
+ * @param {{ amount?: unknown, status?: string }} payment
+ * @param {{ amount?: unknown }} order
+ * @param {number | string} expectedAmountInr
+ * @returns {{ valid: false, reason: string } | null}
+ */
+const validateAmountAndStatus = (payment, order, expectedAmountInr) => {
+  const expectedPaise = parsePositiveMinorUnits(expectedAmountInr);
+  if (expectedPaise === null || payment.amount !== expectedPaise || order.amount !== expectedPaise) {
+    return { valid: false, reason: 'Payment amount mismatch.' };
+  }
+  if (!payment.status || !['authorized', 'captured'].includes(payment.status)) {
+    return { valid: false, reason: `Unexpected payment status: ${payment.status}` };
+  }
+  return null;
+};
+
+/**
  * @param {{ orderId: string, paymentId: string, expectedAmountInr: number | string }} params
  */
 export const reconcilePaymentWithGateway = async ({ orderId, paymentId, expectedAmountInr }) => {
@@ -137,28 +195,52 @@ export const reconcilePaymentWithGateway = async ({ orderId, paymentId, expected
   if (!payment || !order) {
     return { valid: false, reason: 'Unable to fetch payment or order from Razorpay.' };
   }
-  if (payment.order_id !== orderId || order.id !== orderId) {
-    return { valid: false, reason: 'Payment order mismatch.' };
-  }
-  const supportedCurrency = getOrgConfig().currency;
-  if (payment.currency !== supportedCurrency || order.currency !== supportedCurrency) {
-    return { valid: false, reason: 'Unsupported payment currency.' };
-  }
+  const identityError = validateOrderAndCurrency(payment, order, orderId);
+  if (identityError) return identityError;
 
-  let expectedPaise;
-  try {
-    expectedPaise = toMinorUnits(expectedAmountInr);
-  } catch {
-    return { valid: false, reason: 'Payment amount mismatch.' };
-  }
-  if (expectedPaise <= 0 || payment.amount !== expectedPaise || order.amount !== expectedPaise) {
-    return { valid: false, reason: 'Payment amount mismatch.' };
-  }
-  if (!['authorized', 'captured'].includes(payment.status)) {
-    return { valid: false, reason: `Unexpected payment status: ${payment.status}` };
-  }
+  const amountError = validateAmountAndStatus(payment, order, expectedAmountInr);
+  if (amountError) return amountError;
 
-  return { valid: true, verifiedAmountInr: payment.amount / 100, currency: payment.currency };
+  return { valid: true, verifiedAmountInr: Number(payment.amount) / 100, currency: payment.currency };
+};
+
+/**
+ * @returns {{ keyId: string, keySecret: string, sourceAccountNumber: string } | null}
+ */
+const getRazorpayXConfig = () => {
+  const keyId = (process.env.RAZORPAYX_KEY_ID || '').trim();
+  const keySecret = (process.env.RAZORPAYX_KEY_SECRET || '').trim();
+  const sourceAccountNumber = (process.env.RAZORPAYX_ACCOUNT_NUMBER || '').trim();
+  if (!keyId || !keySecret || !sourceAccountNumber) return null;
+  return { keyId, keySecret, sourceAccountNumber };
+};
+
+/**
+ * @param {Razorpay} razorpayX
+ * @param {{ accountNumber: string, ifsc: string, orgName?: string }} params
+ */
+const validateBankWithRazorpayX = async (razorpayX, { accountNumber, ifsc, orgName }) => {
+  const accountsApi =
+    /** @type {{ validate?: (params: { account_number: string, ifsc: string, name: string }) => Promise<{ status?: string }> } | undefined} */ (
+      /** @type {unknown} */ (razorpayX.accounts)
+    );
+  if (!accountsApi || typeof accountsApi.validate !== 'function') {
+    throw createHttpError('RazorpayX fund account validation endpoint not yet wired.', 503);
+  }
+  const validateFn = accountsApi.validate.bind(accountsApi);
+  const response = await razorpayBreaker.exec(() =>
+    withTimeout(
+      () =>
+        validateFn({
+          account_number: accountNumber,
+          ifsc,
+          name: orgName || 'Beneficiary Name'
+        }),
+      RAZORPAY_TIMEOUT_MS,
+      'razorpayx.accounts.validate'
+    )
+  );
+  return { valid: Boolean(response && response.status === 'active') };
 };
 
 /**
@@ -169,38 +251,14 @@ export const verifyBankAccountWithGateway = async ({ accountNumber, ifsc, orgNam
     return { valid: true, mocked: true, status: 'mock_verified' };
   }
 
-  const keyId = (process.env.RAZORPAYX_KEY_ID || '').trim();
-  const keySecret = (process.env.RAZORPAYX_KEY_SECRET || '').trim();
-  const sourceAccountNumber = (process.env.RAZORPAYX_ACCOUNT_NUMBER || '').trim();
-
-  if (!keyId || !keySecret || !sourceAccountNumber) {
+  const config = getRazorpayXConfig();
+  if (!config) {
     throw createHttpError(
       'Live bank verification requires dedicated RazorpayX credentials and source account.',
       503
     );
   }
 
-  const razorpayX = new Razorpay({ key_id: keyId, key_secret: keySecret });
-  const accountsApi =
-    /** @type {{ validate?: (params: { account_number: string, ifsc: string, name: string }) => Promise<{ status?: string }> } | undefined} */ (
-      /** @type {unknown} */ (razorpayX.accounts)
-    );
-  if (typeof accountsApi?.validate === 'function') {
-    const validateFn = accountsApi.validate.bind(accountsApi);
-    const response = await razorpayBreaker.exec(() =>
-      withTimeout(
-        () =>
-          validateFn({
-            account_number: accountNumber,
-            ifsc,
-            name: orgName || 'Beneficiary Name'
-          }),
-        RAZORPAY_TIMEOUT_MS,
-        'razorpayx.accounts.validate'
-      )
-    );
-    return { valid: response?.status === 'active' };
-  }
-
-  throw createHttpError('RazorpayX fund account validation endpoint not yet wired.', 503);
+  const razorpayX = new Razorpay({ key_id: config.keyId, key_secret: config.keySecret });
+  return validateBankWithRazorpayX(razorpayX, { accountNumber, ifsc, orgName });
 };
