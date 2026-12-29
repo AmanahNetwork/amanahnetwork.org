@@ -212,11 +212,7 @@ export function useDonateFlow() {
   const handleDonation = async (e) => {
     e.preventDefault();
     const validationError = validateDonationInput({
-      donorName,
-      donorEmail,
-      isEmailVerified,
-      mobileNumber,
-      amount
+      donorName, donorEmail, isEmailVerified, mobileNumber, amount
     });
     if (validationError) {
       setMessage({ type: 'error', text: validationError });
@@ -245,8 +241,7 @@ export function useDonateFlow() {
     donorName, setDonorName, mobileNumber, setMobileNumber, donorEmail, setDonorEmail,
     otp, setOtp, amount, setAmount, agreed, setAgreed, otpSent, setOtpSent,
     isEmailVerified, setIsEmailVerified: handleSetEmailVerified, donorVerificationToken,
-    isSendingOtp, isVerifyingOtp,
-    resendCooldown, setResendCooldown, isLoading, message,
+    isSendingOtp, isVerifyingOtp, resendCooldown, setResendCooldown, isLoading, message,
     handleSendOtp, handleVerifyOtp, handleDonation
   };
 }

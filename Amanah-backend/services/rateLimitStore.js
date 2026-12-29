@@ -112,17 +112,11 @@ const parseRedisIncrementResult = (result, windowMs) => {
   return { totalHits, resetTime: new Date(Date.now() + ttlMs) };
 };
 
-/**
- * @param {string} tier
- * @returns {boolean}
- */
+/** @param {string} tier @returns {boolean} */
 const shouldUseL1Memory = (tier) =>
   tier === 'l1-read' && process.env.TWO_TIER_RATE_LIMIT === 'true';
 
-/**
- * @param {string} prefix
- * @param {ReturnType<typeof createBoundedMemoryFallback>} localFallback
- */
+/** @param {string} prefix @param {ReturnType<typeof createBoundedMemoryFallback>} localFallback */
 const createL1ReadStore = (prefix, localFallback) => ({
   localKeys: true,
   prefix: `${prefix}:l1:`,
@@ -147,20 +141,7 @@ const hasUpstashConfig = () =>
     (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
   );
 
-/**
- * Create an Upstash Redis store for express-rate-limit with a tiered failure policy:
- * - 'fail-closed' (vault, transfers): blocks requests on Redis failure so security gates cannot be bypassed.
- * - 'local-fallback' (auth, otp, payments, api, contact): degrades to a bounded per-instance memory limiter
- *   so legitimate traffic survives brief Redis outages while emitting error logs for alerting.
- * - tier 'l1-read' + TWO_TIER_RATE_LIMIT=true: uses bounded in-memory L1 for low-risk read/health limiters
- *   to avoid Redis round trips and save Upstash quota. Rollback: unset TWO_TIER_RATE_LIMIT or set to 'false'.
- * @param {number} windowMs
- * @param {{
- *   prefix?: string,
- *   failurePolicy?: 'local-fallback' | 'fail-closed',
- *   tier?: 'redis' | 'l1-read'
- * }} [options]
- */
+/** @param {number} windowMs @param {{ prefix?: string, failurePolicy?: 'local-fallback' | 'fail-closed', tier?: 'redis' | 'l1-read' }} [options] */
 export const createRedisRateLimitStore = (
   windowMs,
   { prefix = 'rl', failurePolicy = 'local-fallback', tier = 'redis' } = {}

@@ -28,10 +28,7 @@ export const GENESIS_HASH = 'GENESIS';
  * }} AuditChainError
  */
 
-/**
- * @param {unknown} value
- * @returns {string}
- */
+/** @param {unknown} value @returns {string} */
 export function stableStringify(value) {
   if (value === null || value === undefined || typeof value !== 'object')
     return JSON.stringify(value ?? null);
@@ -42,16 +39,10 @@ export function stableStringify(value) {
   return `{${keys.map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(',')}}`;
 }
 
-/**
- * @param {unknown} actorId
- * @returns {string}
- */
+/** @param {unknown} actorId @returns {string} */
 const normalizeActorId = (actorId) => (actorId == null ? '' : String(actorId));
 
-/**
- * @param {AuditLogEntry} entry
- * @returns {string}
- */
+/** @param {AuditLogEntry} entry @returns {string} */
 export function computeAuditEntryHash(entry) {
   const ts = entry.timestamp instanceof Date ? entry.timestamp : new Date(entry.timestamp ?? NaN);
   if (Number.isNaN(ts.getTime()))
@@ -68,11 +59,7 @@ export function computeAuditEntryHash(entry) {
   return crypto.createHash('sha256').update(content).digest('hex');
 }
 
-/**
- * @param {unknown} a
- * @param {unknown} b
- * @returns {boolean}
- */
+/** @param {unknown} a @param {unknown} b @returns {boolean} */
 const timingSafeHexEqual = (a, b) => {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   if (a.length !== b.length || a.length === 0) return false;
@@ -147,11 +134,7 @@ const checkSequence = ({ entry, label, previousRecord, allowSequenceGaps, errors
   checkPreviousHashLink({ entry, label, previousRecord, errors });
 };
 
-/**
- * @param {AuditLogEntry} entry
- * @param {string} label
- * @param {AuditChainError[]} errors
- */
+/** @param {AuditLogEntry} entry @param {string} label @param {AuditChainError[]} errors */
 const checkEntryHash = (entry, label, errors) => {
   try {
     const expectedHash = computeAuditEntryHash(entry);
@@ -175,12 +158,7 @@ const checkEntryHash = (entry, label, errors) => {
   }
 };
 
-/**
- * @param {AuditLogEntry} entry
- * @param {string} label
- * @param {string} genesisHash
- * @param {AuditChainError[]} errors
- */
+/** @param {AuditLogEntry} entry @param {string} label @param {string} genesisHash @param {AuditChainError[]} errors */
 const checkFirstEntry = (entry, label, genesisHash, errors) => {
   if (entry.previousHash !== genesisHash) {
     errors.push({
@@ -229,10 +207,7 @@ export function validateAuditEntry({
   checkEntryHash(entry, label, errors);
 }
 
-/**
- * @param {AuditLogEntry[]} logs
- * @param {{ allowSequenceGaps?: boolean, genesisHash?: string }} [options]
- */
+/** @param {AuditLogEntry[]} logs @param {{ allowSequenceGaps?: boolean, genesisHash?: string }} [options] */
 export function verifyAuditChain(logs, options = {}) {
   const { allowSequenceGaps = false, genesisHash = GENESIS_HASH } = options;
   /** @type {AuditChainError[]} */
