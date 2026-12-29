@@ -1,5 +1,14 @@
 import express from 'express';
-import crypto from 'crypto';
+import {
+  consumeDonorVerificationToken,
+  isDonorTokenRequired
+} from '../services/donorVerificationService.js';
+import {
+  buildOrderReceipt,
+  clearPendingDonation,
+  getPublicOrderStatus,
+  recordPendingDonation
+} from './paymentHelpers.js';
 import mongoose from 'mongoose';
 import Donation from '../models/Donation.js';
 import TreasuryReserve from '../models/TreasuryReserve.js';
@@ -33,7 +42,8 @@ const MAX_PROJECT_TITLE_LENGTH = 120;
  *   donorEmail: string,
  *   donorName: string,
  *   mobileNumber: string,
- *   projectTitle: string
+ *   projectTitle: string,
+ *   donorVerificationToken?: string
  * }} CreateOrderBody
  *
  * @typedef {{
@@ -143,13 +153,64 @@ const handleVerifyError = (res, error) => {
   return res.status(500).json({ error: safeMsg });
 };
 
-/** @param {unknown} idempotencyKeyHeader */
-const buildOrderReceipt = (idempotencyKeyHeader) => {
-  const raw = typeof idempotencyKeyHeader === 'string' ? idempotencyKeyHeader.trim() : '';
-  if (raw.length >= 8 && raw.length <= 128) {
-    return `rcpt_${crypto.createHash('sha256').update(raw).digest('hex').slice(0, 24)}`;
-  }
-  return `receipt_${Date.now()}`;
+router.get('/api/payment/order-status/:orderId', apiLimiter, getPublicOrderStatus);
+
+/**
+ * @param {HttpRequest} req
+ * @param {string | undefined} bodyToken
+ * @param {string} donorEmail
+ * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
+ */
+const enforceOptionalDonorToken = async (req, bodyToken, donorEmail) => {
+  const suppliedToken = bodyToken || req.headers['x-donor-verification-token'] || '';
+  if (!isDonorTokenRequired() && !suppliedToken) return { ok: true };
+  await connectDB();
+  return consumeDonorVerificationToken(suppliedToken, donorEmail);
+};
+
+/**
+ * @param {CreateOrderBody} body
+ * @param {string} donorEmail
+ * @param {string} mobileNumber
+ * @param {unknown} idempotencyKey
+ */
+const buildOrderInput = (body, donorEmail, mobileNumber, idempotencyKey) => {
+  const currency = getOrgConfig().currency;
+  const safeName = body.donorName.slice(0, MAX_DONOR_NAME_LENGTH);
+  const safeTitle = body.projectTitle.slice(0, MAX_PROJECT_TITLE_LENGTH);
+  return {
+    currency,
+    safeName,
+    safeTitle,
+    mobileNumber,
+    orderPayload: {
+      amount: /** @type {number} */ (toMinorUnits(body.amount)),
+      currency,
+      receipt: buildOrderReceipt(idempotencyKey),
+      notes: { donorEmail, donorName: safeName, projectTitle: safeTitle }
+    }
+  };
+};
+
+/**
+ * @param {CreateOrderBody} body
+ * @param {string} donorEmail
+ * @param {string} mobileNumber
+ * @param {unknown} idempotencyKey
+ */
+const createAndRecordOrder = async (body, donorEmail, mobileNumber, idempotencyKey) => {
+  const prepared = buildOrderInput(body, donorEmail, mobileNumber, idempotencyKey);
+  const order = await createRazorpayOrder(prepared.orderPayload);
+  await recordPendingDonation({
+    orderId: String(order?.id || ''),
+    donorEmail,
+    donorName: prepared.safeName,
+    mobileNumber: prepared.mobileNumber,
+    projectTitle: prepared.safeTitle,
+    amount: body.amount,
+    currency: prepared.currency
+  });
+  return order;
 };
 
 router.post(
@@ -158,29 +219,31 @@ router.post(
   botProtection,
   validateBody(createOrderSchema),
   async (req, res) => {
-    const { amount, donorEmail, donorName, mobileNumber, projectTitle } =
-      /** @type {CreateOrderBody} */ (req.validatedBody);
-    const emailCheck = validateEmailAddress(donorEmail);
+    const body = /** @type {CreateOrderBody} */ (req.validatedBody);
+    const emailCheck = validateEmailAddress(body.donorEmail);
     if (!emailCheck.valid || !emailCheck.email)
       return res.status(400).json({ error: emailCheck.error });
 
-    const phoneCheck = validatePhoneNumber(mobileNumber);
+    const phoneCheck = validatePhoneNumber(body.mobileNumber);
     if (!phoneCheck.valid) return res.status(400).json({ error: phoneCheck.error });
+
+    const tokenCheck = await enforceOptionalDonorToken(
+      req,
+      body.donorVerificationToken,
+      emailCheck.email
+    );
+    if (!tokenCheck.ok) return res.status(403).json({ error: tokenCheck.error });
 
     if (!getRazorpayClient())
       return res.status(503).json({ error: 'Payment gateway is not configured.' });
 
     try {
-      const order = await createRazorpayOrder({
-        amount: /** @type {number} */ (toMinorUnits(amount)),
-        currency: getOrgConfig().currency,
-        receipt: buildOrderReceipt(req.headers['idempotency-key']),
-        notes: {
-          donorEmail: emailCheck.email,
-          donorName: donorName.slice(0, MAX_DONOR_NAME_LENGTH),
-          projectTitle: projectTitle.slice(0, MAX_PROJECT_TITLE_LENGTH)
-        }
-      });
+      const order = await createAndRecordOrder(
+        body,
+        emailCheck.email,
+        phoneCheck.phone || body.mobileNumber,
+        req.headers['idempotency-key']
+      );
       return res.status(200).json(order);
     } catch (error) {
       logger.error({ err: error instanceof Error ? error.message : error }, 'Payment creation error');
@@ -254,6 +317,7 @@ router.post(
         orderId,
         paymentId
       });
+      await clearPendingDonation(orderId);
       await recordAudit({
         req,
         action: 'DONATION_VERIFIED',

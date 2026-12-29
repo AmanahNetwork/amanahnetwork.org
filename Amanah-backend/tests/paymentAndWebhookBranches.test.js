@@ -355,7 +355,7 @@ test('payments routes cover create-order, verify full flow, duplicate replay, re
         mobileNumber: '9876543210'
       });
       assert.equal(noKey.status, 200);
-      assert.match(noKey.body.receipt, /^receipt_\d+$/);
+      assert.match(noKey.body.receipt, /^rcpt_[a-f0-9]{24}$/);
     }
   );
 
