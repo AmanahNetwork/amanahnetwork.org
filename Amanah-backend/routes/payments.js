@@ -23,7 +23,7 @@ import { botProtection } from '../middleware/security.js';
 import { apiLimiter, paymentLimiter } from '../middleware/rateLimiters.js';
 import {
   createRazorpayOrder,
-  getRazorpayClient,
+  isPaymentGatewayAvailable,
   reconcilePaymentWithGateway,
   verifyBankAccountWithGateway,
   verifyPaymentSignature
@@ -234,7 +234,7 @@ router.post(
     );
     if (!tokenCheck.ok) return res.status(403).json({ error: tokenCheck.error });
 
-    if (!getRazorpayClient())
+    if (!isPaymentGatewayAvailable())
       return res.status(503).json({ error: 'Payment gateway is not configured.' });
 
     try {

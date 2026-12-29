@@ -72,6 +72,15 @@ export const getSecureCookieOptions = (customMaxAge = 3600000) => {
 export const getSystemAdminId = () => (process.env.SYSTEM_ADMIN_ID || 'system_master_admin').trim();
 
 export const validateStartupEnv = () => {
+  const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production';
+  if (isProd) {
+    if (process.env.RAZORPAY_STUB_MODE === 'true') {
+      throw new Error('Startup aborted — RAZORPAY_STUB_MODE cannot be enabled in production.');
+    }
+    if (process.env.MOCK_BANK_VERIFICATION === 'true') {
+      throw new Error('Startup aborted — MOCK_BANK_VERIFICATION cannot be enabled in production.');
+    }
+  }
   const required = ['MONGO_URI', 'JWT_SECRET', 'CLIENT_URL'];
   if (process.env.NODE_ENV === 'production') {
     required.push(
