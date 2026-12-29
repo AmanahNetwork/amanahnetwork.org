@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
  * Critical unique indexes that prevent double-credit, double-spend,
  * duplicate webhook handling, duplicate accounts, and audit-seq collisions.
  */
-export const REQUIRED_UNIQUE_INDEXES = [
+const REQUIRED_UNIQUE_INDEXES = [
   { collection: 'authorizedagents', keys: { email: 1 } },
   { collection: 'donations', keys: { paymentId: 1 } },
   { collection: 'ledgers', keys: { actionType: 1, transactionId: 1 } },

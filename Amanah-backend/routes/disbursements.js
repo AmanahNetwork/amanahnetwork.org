@@ -8,7 +8,7 @@ import { validateBody } from '../middleware/validate.js';
 import { recordAudit } from '../utils/auditLogger.js';
 import { escapeHtml, validateEmailAddress } from '../utils/security.js';
 import { botProtection } from '../middleware/security.js';
-import { apiLimiter, contactLimiter } from '../middleware/rateLimiters.js';
+import { adminReadLimiter, apiLimiter, contactLimiter } from '../middleware/rateLimiters.js';
 import adminAuth, {
   enforceAdminIpAllowlist,
   requireRole,
@@ -140,9 +140,9 @@ router.post(
 
 router.get(
   '/api/admin/disbursements/requests',
-  apiLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
+  adminReadLimiter,
   requireRole('ADMIN'),
   requireVaultStepUp,
   async (req, res) => {

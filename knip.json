@@ -1,13 +1,12 @@
 {
   "ignore": [
     "loadtests/**",
-    "amanah-frontend/e2e/**",
-    "amanah-frontend/playwright.config.js"
+    "Amanah-backend/migrate-mongo-config.js",
+    "Amanah-backend/migrations/**"
   ],
   "workspaces": {
     ".": {
       "ignoreDependencies": [
-        "@commitlint/cli",
         "license-checker",
         "@sentry/node",
         "@upstash/redis",
@@ -18,17 +17,18 @@
         "dotenv",
         "express",
         "express-rate-limit",
-        "express-validator",
         "helmet",
         "jsonwebtoken",
         "mongoose",
         "pino",
         "razorpay",
-        "resend"
+        "resend",
+        "zod"
       ]
     },
     "Amanah-backend": {
-      "entry": ["scripts/*.{js,mjs}", "tests/*.test.js"]
+      "entry": ["scripts/*.{js,mjs}", "tests/*.test.js"],
+      "ignoreDependencies": ["@stryker-mutator/core"]
     },
     "amanah-frontend": {
       "entry": ["src/main.jsx", "src/test/*.{js,jsx}"]

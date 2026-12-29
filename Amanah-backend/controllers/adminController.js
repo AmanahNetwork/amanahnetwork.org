@@ -17,7 +17,6 @@ export {
   getDonations,
   getLedger,
   getReserve,
-  invalidateAnalyticsCache,
   sendLedgerEmail
 } from './adminReportsController.js';
 

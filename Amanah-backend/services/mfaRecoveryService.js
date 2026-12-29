@@ -16,12 +16,12 @@ const getRecoveryHmacKey = () => {
   return raw;
 };
 
-export const normalizeRecoveryCode = (code) =>
+const normalizeRecoveryCode = (code) =>
   String(code || '')
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '');
 
-export const hashRecoveryCode = (code) => {
+const hashRecoveryCode = (code) => {
   const normalized = normalizeRecoveryCode(code);
   return crypto
     .createHmac('sha256', getRecoveryHmacKey())
@@ -37,7 +37,7 @@ const generateSingleCode = () => {
   return `${out.slice(0, 4)}-${out.slice(4)}`;
 };
 
-export const generateRecoveryCodes = (count = DEFAULT_CODE_COUNT) => {
+const generateRecoveryCodes = (count = DEFAULT_CODE_COUNT) => {
   const codes = new Set();
   while (codes.size < count) {
     codes.add(generateSingleCode());

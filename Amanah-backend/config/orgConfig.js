@@ -105,5 +105,3 @@ export const getOrgConfig = () => {
     }
   };
 };
-
-export default getOrgConfig;

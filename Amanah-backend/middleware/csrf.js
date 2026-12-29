@@ -2,17 +2,17 @@ import crypto from 'crypto';
 import { getSecureCookieOptions } from '../config/env.js';
 import { safeCompare } from '../utils/security.js';
 
-export const CSRF_COOKIE_NAME = 'csrf_token';
-export const CSRF_HEADER_NAME = 'x-csrf-token';
+const CSRF_COOKIE_NAME = 'csrf_token';
+const CSRF_HEADER_NAME = 'x-csrf-token';
 const CSRF_TOKEN_REGEX = /^[a-f0-9]{64}$/i;
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-export const getCsrfCookieOptions = (maxAge = 3600000) => ({
+const getCsrfCookieOptions = (maxAge = 3600000) => ({
   ...getSecureCookieOptions(maxAge),
   httpOnly: false
 });
 
-export const generateCsrfToken = () => crypto.randomBytes(32).toString('hex');
+const generateCsrfToken = () => crypto.randomBytes(32).toString('hex');
 
 export const issueCsrfToken = (req, res, { rotate = false } = {}) => {
   const existing = String(req?.cookies?.[CSRF_COOKIE_NAME] || '').trim();

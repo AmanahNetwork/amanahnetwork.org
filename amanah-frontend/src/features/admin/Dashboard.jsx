@@ -29,7 +29,7 @@ export default function Dashboard() {
   const shouldPoll = (query) => {
     if (!vaultUnlocked || !liveEnabled) return false;
     const status = query.state.error?.response?.status;
-    return status === 401 || status === 428 ? false : 5000;
+    return status === 401 || status === 428 ? false : 30000;
   };
 
   const analyticsQuery = useQuery({
@@ -40,7 +40,7 @@ export default function Dashboard() {
         totalSpent: 0,
         balance: 0
       },
-    enabled: vaultUnlocked,
+    enabled: vaultUnlocked && activeTab === 'ledger',
     refetchInterval: shouldPoll,
     refetchIntervalInBackground: false
   });
@@ -65,7 +65,7 @@ export default function Dashboard() {
       const items = Array.isArray(res.data) ? res.data : [];
       return { items, pagination: { page: 1, limit: 50, total: items.length, totalPages: 1 } };
     },
-    enabled: vaultUnlocked,
+    enabled: vaultUnlocked && activeTab === 'ledger',
     refetchInterval: shouldPoll,
     refetchIntervalInBackground: false
   });
@@ -93,7 +93,7 @@ export default function Dashboard() {
     } catch (err) {
       setVaultError(
         err.response?.data?.error ||
-          (err.request ? 'Cannot connect to backend server.' : `Unlock error: ${err.message}`)
+        (err.request ? 'Cannot connect to backend server.' : `Unlock error: ${err.message}`)
       );
     } finally {
       setIsUnlocking(false);
@@ -195,10 +195,17 @@ export default function Dashboard() {
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
+            onClick={() => queryClient.invalidateQueries({ queryKey: ['admin'] })}
+            className="border-2 border-black px-3 py-2 text-xs font-bold uppercase tracking-widest hover:bg-gray-100"
+          >
+            Refresh
+          </button>
+          <button
+            type="button"
             onClick={() => setLiveEnabled((p) => !p)}
             className="border-2 border-black px-3 py-2 text-xs font-bold uppercase tracking-widest hover:bg-gray-100"
           >
-            {liveEnabled ? '● Live (5s)' : '○ Paused'}
+            {liveEnabled ? '● Live (30s)' : '○ Paused'}
           </button>
           <button
             type="button"
@@ -251,9 +258,8 @@ export default function Dashboard() {
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-2 text-xs font-bold uppercase border-2 border-black ${
-              activeTab === tab.id ? 'bg-black text-white' : 'bg-white text-black hover:bg-gray-100'
-            }`}
+            className={`px-4 py-2 text-xs font-bold uppercase border-2 border-black ${activeTab === tab.id ? 'bg-black text-white' : 'bg-white text-black hover:bg-gray-100'
+              }`}
           >
             {tab.label}
           </button>

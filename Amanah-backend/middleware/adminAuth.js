@@ -125,7 +125,7 @@ export const enforceAdminIpAllowlist = (req, res, next) => {
   return next();
 };
 
-export const adminAuth = async (req, res, next) => {
+const adminAuth = async (req, res, next) => {
   const token = extractBearerOrCookieToken(req);
   if (!token)
     return res.status(401).json({ error: 'Access Denied. Authentication token required.' });
