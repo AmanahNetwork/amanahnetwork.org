@@ -37,23 +37,25 @@ import {
 
 const router = express.Router();
 
+/** @type {RequestHandler} */
 const attachOptionalSessionUser = (req, _res, next) => {
   const jwtSecret = process.env.JWT_SECRET;
   if (!jwtSecret) return next();
 
   let token = req.cookies?.token;
-  if (!token && req.headers.authorization?.startsWith('Bearer ')) {
-    token = req.headers.authorization.split(' ')[1];
+  const authHeader = req.headers.authorization;
+  if (!token && typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    token = authHeader.split(' ')[1];
   }
   if (!token) return next();
 
   try {
     const decoded = jwt.verify(token, jwtSecret);
-    if (decoded?.id) {
+    if (decoded && typeof decoded === 'object' && decoded.id) {
       req.user = {
         _id: decoded.id,
-        role: decoded.role,
-        email: decoded.email
+        role: typeof decoded.role === 'string' ? decoded.role : undefined,
+        email: typeof decoded.email === 'string' ? decoded.email : undefined
       };
     }
   } catch {

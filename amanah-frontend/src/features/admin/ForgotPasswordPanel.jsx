@@ -1,6 +1,17 @@
 import { useState } from 'react';
 import api from '../../api';
 
+/**
+ * @param {{
+ *   value: string;
+ *   onChange: (e: import('react').ChangeEvent<HTMLInputElement>) => void;
+ *   placeholder?: string;
+ *   autoComplete?: string;
+ *   minLength?: number;
+ *   required?: boolean;
+ *   className?: string;
+ * }} props
+ */
 export function PasswordInput({
   value,
   onChange,
@@ -36,6 +47,7 @@ export function PasswordInput({
   );
 }
 
+/** @param {{ onBackToLogin: () => void }} props */
 export default function ForgotPasswordPanel({ onBackToLogin }) {
   const [mode, setMode] = useState('request');
   const [email, setEmail] = useState('');
@@ -46,6 +58,7 @@ export default function ForgotPasswordPanel({ onBackToLogin }) {
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  /** @param {import('react').FormEvent<HTMLFormElement>} e */
   const handleRequestReset = async (e) => {
     e.preventDefault();
     if (submitting) return;
@@ -58,12 +71,14 @@ export default function ForgotPasswordPanel({ onBackToLogin }) {
       setStatusMsg('If that account exists, a new 15-minute reset token has been sent.');
       setMode('reset');
     } catch (err) {
-      setErrorMsg(err.response?.data?.error || 'Could not send reset token.');
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
+      setErrorMsg(apiErr?.response?.data?.error || 'Could not send reset token.');
     } finally {
       setSubmitting(false);
     }
   };
 
+  /** @param {import('react').FormEvent<HTMLFormElement>} e */
   const handleResetPassword = async (e) => {
     e.preventDefault();
     if (submitting) return;
@@ -83,7 +98,8 @@ export default function ForgotPasswordPanel({ onBackToLogin }) {
       setStatusMsg('Password updated. Sign in with your new password.');
       setMode('request');
     } catch (err) {
-      setErrorMsg(err.response?.data?.error || 'Password reset failed.');
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
+      setErrorMsg(apiErr?.response?.data?.error || 'Password reset failed.');
     } finally {
       setSubmitting(false);
     }

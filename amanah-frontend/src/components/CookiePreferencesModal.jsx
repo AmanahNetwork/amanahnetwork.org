@@ -1,5 +1,14 @@
 import { orgConfig } from '../config/orgConfig';
 
+/**
+ * @param {{
+ *   preferences: import('../types/domain').CookiePreferences;
+ *   setPreferences: import('react').Dispatch<import('react').SetStateAction<import('../types/domain').CookiePreferences>>;
+ *   onClose: () => void;
+ *   onRejectAll: () => void;
+ *   onSaveCustom: () => void;
+ * }} props
+ */
 export default function CookiePreferencesModal({
   preferences,
   setPreferences,

@@ -5,6 +5,7 @@ import { safeCompare } from '../utils/security.js';
 import { toMinorUnits } from '../utils/money.js';
 import { CircuitBreaker, withRetryJitter, withTimeout } from './resilience.js';
 
+/** @type {Razorpay | null} */
 let cachedClient = null;
 let cachedKeyFingerprint = '';
 
@@ -15,18 +16,38 @@ const razorpayBreaker = new CircuitBreaker({
 });
 const RAZORPAY_TIMEOUT_MS = 8000;
 
-const isTransientGatewayError = (err) => {
-  const status = err?.statusCode ?? err?.status ?? err?.error?.code;
-  if (status === 429 || (typeof status === 'number' && status >= 500)) return true;
-  return ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND'].includes(err?.code);
+/**
+ * @param {string} message
+ * @param {number} status
+ * @returns {Error & { status: number }}
+ */
+const createHttpError = (message, status) => {
+  return Object.assign(new Error(message), { status });
 };
 
+/**
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+const isTransientGatewayError = (err) => {
+  const e = /** @type {{ statusCode?: unknown, status?: unknown, code?: unknown, error?: { code?: unknown } } | null} */ (
+    err
+  );
+  const status = e?.statusCode ?? e?.status ?? e?.error?.code;
+  if (status === 429 || (typeof status === 'number' && status >= 500)) return true;
+  return (
+    typeof e?.code === 'string' &&
+    ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND'].includes(e.code)
+  );
+};
+
+/**
+ * @param {Parameters<Razorpay['orders']['create']>[0]} orderParams
+ */
 export const createRazorpayOrder = async (orderParams) => {
   const razorpay = getRazorpayClient();
   if (!razorpay) {
-    const err = new Error('Payment gateway is not configured.');
-    err.status = 503;
-    throw err;
+    throw createHttpError('Payment gateway is not configured.', 503);
   }
   return razorpayBreaker.exec(() =>
     withTimeout(
@@ -37,12 +58,13 @@ export const createRazorpayOrder = async (orderParams) => {
   );
 };
 
+/**
+ * @param {Parameters<Razorpay['payments']['all']>[0]} [queryParams]
+ */
 export const listRazorpayPayments = async (queryParams) => {
   const razorpay = getRazorpayClient();
   if (!razorpay) {
-    const err = new Error('Payment gateway is not configured.');
-    err.status = 503;
-    throw err;
+    throw createHttpError('Payment gateway is not configured.', 503);
   }
   return razorpayBreaker.exec(() =>
     withRetryJitter(
@@ -74,26 +96,30 @@ export const getRazorpayClient = () => {
   return cachedClient;
 };
 
+/**
+ * @param {{ orderId?: string, paymentId?: string, signature?: string }} params
+ * @returns {boolean}
+ */
 export const verifyPaymentSignature = ({ orderId, paymentId, signature }) => {
   const rzpSecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
   if (!rzpSecret) {
-    const err = new Error('Payment verification service is not configured.');
-    err.status = 503;
-    throw err;
+    throw createHttpError('Payment verification service is not configured.', 503);
   }
   if (!orderId || !paymentId || !signature) return false;
-  const hmac = crypto.createHmac('sha256', rzpSecret);
-  hmac.update(`${orderId}|${paymentId}`);
-  const generatedSignature = hmac.digest('hex');
+  const generatedSignature = crypto
+    .createHmac('sha256', rzpSecret)
+    .update(`${orderId}|${paymentId}`)
+    .digest('hex');
   return safeCompare(generatedSignature, signature);
 };
 
+/**
+ * @param {{ orderId: string, paymentId: string, expectedAmountInr: number | string }} params
+ */
 export const reconcilePaymentWithGateway = async ({ orderId, paymentId, expectedAmountInr }) => {
   const razorpay = getRazorpayClient();
   if (!razorpay) {
-    const err = new Error('Payment gateway is not configured.');
-    err.status = 503;
-    throw err;
+    throw createHttpError('Payment gateway is not configured.', 503);
   }
 
   const [payment, order] = await razorpayBreaker.exec(() =>
@@ -135,6 +161,9 @@ export const reconcilePaymentWithGateway = async ({ orderId, paymentId, expected
   return { valid: true, verifiedAmountInr: payment.amount / 100, currency: payment.currency };
 };
 
+/**
+ * @param {{ accountNumber: string, ifsc: string, orgName?: string }} params
+ */
 export const verifyBankAccountWithGateway = async ({ accountNumber, ifsc, orgName }) => {
   if (process.env.MOCK_BANK_VERIFICATION === 'true' && process.env.NODE_ENV !== 'production') {
     return { valid: true, mocked: true, status: 'mock_verified' };
@@ -145,19 +174,23 @@ export const verifyBankAccountWithGateway = async ({ accountNumber, ifsc, orgNam
   const sourceAccountNumber = (process.env.RAZORPAYX_ACCOUNT_NUMBER || '').trim();
 
   if (!keyId || !keySecret || !sourceAccountNumber) {
-    const err = new Error(
-      'Live bank verification requires dedicated RazorpayX credentials and source account.'
+    throw createHttpError(
+      'Live bank verification requires dedicated RazorpayX credentials and source account.',
+      503
     );
-    err.status = 503;
-    throw err;
   }
 
   const razorpayX = new Razorpay({ key_id: keyId, key_secret: keySecret });
-  if (typeof razorpayX.accounts?.validate === 'function') {
+  const accountsApi =
+    /** @type {{ validate?: (params: { account_number: string, ifsc: string, name: string }) => Promise<{ status?: string }> } | undefined} */ (
+      /** @type {unknown} */ (razorpayX.accounts)
+    );
+  if (typeof accountsApi?.validate === 'function') {
+    const validateFn = accountsApi.validate.bind(accountsApi);
     const response = await razorpayBreaker.exec(() =>
       withTimeout(
         () =>
-          razorpayX.accounts.validate({
+          validateFn({
             account_number: accountNumber,
             ifsc,
             name: orgName || 'Beneficiary Name'
@@ -169,7 +202,5 @@ export const verifyBankAccountWithGateway = async ({ accountNumber, ifsc, orgNam
     return { valid: response?.status === 'active' };
   }
 
-  const err = new Error('RazorpayX fund account validation endpoint not yet wired.');
-  err.status = 503;
-  throw err;
+  throw createHttpError('RazorpayX fund account validation endpoint not yet wired.', 503);
 };

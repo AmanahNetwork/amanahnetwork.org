@@ -5,22 +5,24 @@ import CookiePreferencesModal from './CookiePreferencesModal';
 
 const STORAGE_KEY = getCookieConsentStorageKey();
 
+/** @returns {import('../types/domain').CookiePreferences} */
 const loadInitialPreferences = () => {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (!stored) return { essential: true, analytics: false, functional: false };
+    if (!stored) return { essential: true, analytics: false, functional: false, marketing: false };
     const parsed = JSON.parse(stored);
     if (parsed && typeof parsed.analytics === 'boolean') {
       return {
         essential: true,
         analytics: parsed.analytics,
-        functional: parsed.functional ?? false
+        functional: parsed.functional ?? false,
+        marketing: parsed.marketing ?? false
       };
     }
   } catch {
     // Fall back to safe defaults if stored JSON is malformed
   }
-  return { essential: true, analytics: false, functional: false };
+  return { essential: true, analytics: false, functional: false, marketing: false };
 };
 
 const shouldShowBannerInitially = () => {
@@ -40,6 +42,7 @@ export default function CookieConsent() {
   const [preferences, setPreferences] = useState(loadInitialPreferences);
 
   useEffect(() => {
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
     if (shouldShowBannerInitially()) timer = setTimeout(() => setShowBanner(true), 800);
     const handleOpenSettings = () => {
@@ -53,6 +56,7 @@ export default function CookieConsent() {
     };
   }, []);
 
+  /** @param {import('../types/domain').CookiePreferences} prefs */
   const saveConsent = (prefs) => {
     const data = { ...prefs, essential: true, timestamp: new Date().toISOString(), version: '1.0' };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -100,7 +104,12 @@ export default function CookieConsent() {
                 <button
                   type="button"
                   onClick={() =>
-                    saveConsent({ essential: true, analytics: true, functional: true })
+                    saveConsent({
+                      essential: true,
+                      analytics: true,
+                      functional: true,
+                      marketing: false
+                    })
                   }
                   className="px-5 py-2.5 text-xs font-bold uppercase tracking-wider bg-[#C5A059] hover:bg-[#b08e4d] text-black rounded-lg"
                 >
@@ -109,7 +118,12 @@ export default function CookieConsent() {
                 <button
                   type="button"
                   onClick={() =>
-                    saveConsent({ essential: true, analytics: false, functional: false })
+                    saveConsent({
+                      essential: true,
+                      analytics: false,
+                      functional: false,
+                      marketing: false
+                    })
                   }
                   className="px-5 py-2.5 text-xs font-bold uppercase tracking-wider bg-black/40 hover:bg-black/60 text-white rounded-lg border border-gray-400"
                 >
@@ -135,7 +149,9 @@ export default function CookieConsent() {
           preferences={preferences}
           setPreferences={setPreferences}
           onClose={() => setShowModal(false)}
-          onRejectAll={() => saveConsent({ essential: true, analytics: false, functional: false })}
+          onRejectAll={() =>
+            saveConsent({ essential: true, analytics: false, functional: false, marketing: false })
+          }
           onSaveCustom={() => saveConsent(preferences)}
         />
       )}

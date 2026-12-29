@@ -5,6 +5,7 @@ import { formatMoney, orgConfig } from '../../config/orgConfig';
 
 const STATUS_FILTERS = ['ALL', 'PENDING', 'UNDER_REVIEW', 'APPROVED', 'DISBURSED', 'REJECTED'];
 
+/** @type {Record<string, Array<{ toStatus: string; label: string; style: string }>>} */
 const NEXT_ACTIONS = {
   PENDING: [
     { toStatus: 'UNDER_REVIEW', label: 'Start Review', style: 'bg-blue-800 text-white' },
@@ -25,6 +26,7 @@ const makeKey = () =>
     ? crypto.randomUUID()
     : `tr_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 
+/** @type {Record<string, string>} */
 const STATUS_BADGE = {
   PENDING: 'bg-amber-100 text-amber-900',
   UNDER_REVIEW: 'bg-blue-100 text-blue-900',
@@ -33,21 +35,26 @@ const STATUS_BADGE = {
   REJECTED: 'bg-red-100 text-red-900'
 };
 
+/** @param {{ enabled: boolean; onAuthExpired?: () => void }} props */
 export default function AidRequestsPanel({ enabled, onAuthExpired }) {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [page, setPage] = useState(1);
+  /** @type {[Record<string, string>, import('react').Dispatch<import('react').SetStateAction<Record<string, string>>>]} */
   const [notes, setNotes] = useState({});
   const [feedback, setFeedback] = useState({ type: '', text: '' });
 
   const requestsQuery = useQuery({
     queryKey: ['admin', 'aid-requests', statusFilter, page],
     queryFn: async () => {
+      /** @type {{ page: number; limit: number; status?: string }} */
       const params = { page, limit: 10 };
       if (statusFilter !== 'ALL') params.status = statusFilter;
       const res = await api.get('/api/admin/disbursements/requests', { params });
+      /** @type {Array<{ _id: string; projectTitle: string; beneficiaryEmail: string; status: string; amountRequested?: number; justificationQuery?: string; createdAt?: string }>} */
+      const list = Array.isArray(res.data?.items) ? res.data.items : [];
       return {
-        items: Array.isArray(res.data?.items) ? res.data.items : [],
+        items: list,
         pagination: res.data?.pagination || { page: 1, limit: 10, total: 0, totalPages: 1 }
       };
     },
@@ -55,6 +62,7 @@ export default function AidRequestsPanel({ enabled, onAuthExpired }) {
   });
 
   const transitionMutation = useMutation({
+    /** @param {{ id: string; toStatus: string; note?: string }} vars */
     mutationFn: async ({ id, toStatus, note }) =>
       api.post(
         `/api/admin/disbursements/requests/${id}/transition`,
@@ -70,13 +78,14 @@ export default function AidRequestsPanel({ enabled, onAuthExpired }) {
       queryClient.invalidateQueries({ queryKey: ['admin', 'aid-requests'] });
     },
     onError: (err) => {
-      if (err?.response?.status === 401 || err?.response?.status === 428) {
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
+      if (apiErr?.response?.status === 401 || apiErr?.response?.status === 428) {
         onAuthExpired?.();
         return;
       }
       setFeedback({
         type: 'error',
-        text: err?.response?.data?.error || 'Failed to update aid request status.'
+        text: apiErr?.response?.data?.error || 'Failed to update aid request status.'
       });
     }
   });
@@ -120,7 +129,8 @@ export default function AidRequestsPanel({ enabled, onAuthExpired }) {
 
       {requestsQuery.error && (
         <div role="alert" className="mb-4 border-2 border-red-700 bg-red-50 p-3 text-xs font-bold">
-          {requestsQuery.error?.response?.data?.error || 'Failed to load aid requests.'}
+          {(/** @type {import('../../types/domain').ApiErrorShape} */ (requestsQuery.error))?.response?.data?.error ||
+            'Failed to load aid requests.'}
         </div>
       )}
 

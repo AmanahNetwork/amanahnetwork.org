@@ -2,13 +2,17 @@ import orgConfig from '../../config/orgConfig';
 
 const localPhotos = import.meta.glob('../../assets/*.webp', { eager: true, import: 'default' });
 
+/**
+ * @param {{ photoUrl?: string; photoKey?: string }} member
+ * @returns {string}
+ */
 const resolvePhoto = (member) => {
   if (member.photoUrl) return member.photoUrl;
   if (member.photoKey) {
     const match = Object.entries(localPhotos).find(([filePath]) =>
       filePath.endsWith(`/${member.photoKey}.webp`)
     );
-    if (match) return match[1];
+    if (match && typeof match[1] === 'string') return match[1];
   }
   return '';
 };

@@ -25,10 +25,12 @@ return { current, ttl }
 
 const MAX_LOCAL_FALLBACK_KEYS = 10000;
 
+/** @type {Redis | null} */
 let cachedClient = null;
 let cachedUrl = '';
 let cachedToken = '';
 
+/** @returns {Redis | null} */
 const getRedisClient = () => {
   const url = (process.env.UPSTASH_REDIS_REST_URL || '').trim();
   const token = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
@@ -43,9 +45,12 @@ const getRedisClient = () => {
   return cachedClient;
 };
 
+/** @param {number} windowMs */
 const createBoundedMemoryFallback = (windowMs) => {
+  /** @type {Map<string, { hits: number, expiresAt: number }>} */
   const map = new Map();
 
+  /** @param {number} now */
   const pruneIfNeeded = (now) => {
     if (map.size < MAX_LOCAL_FALLBACK_KEYS) return;
     for (const [k, v] of map.entries()) {
@@ -57,6 +62,7 @@ const createBoundedMemoryFallback = (windowMs) => {
   };
 
   return {
+    /** @param {string} key */
     increment(key) {
       const now = Date.now();
       const entry = map.get(key);
@@ -69,10 +75,12 @@ const createBoundedMemoryFallback = (windowMs) => {
       entry.hits += 1;
       return { totalHits: entry.hits, resetTime: new Date(entry.expiresAt) };
     },
+    /** @param {string} key */
     decrement(key) {
       const entry = map.get(key);
       if (entry && entry.hits > 0) entry.hits -= 1;
     },
+    /** @param {string} key */
     resetKey(key) {
       map.delete(key);
     }
@@ -84,6 +92,8 @@ const createBoundedMemoryFallback = (windowMs) => {
  * - 'fail-closed' (vault, transfers): blocks requests on Redis failure so security gates cannot be bypassed.
  * - 'local-fallback' (auth, otp, payments, api, contact): degrades to a bounded per-instance memory limiter
  *   so legitimate traffic survives brief Redis outages while emitting error logs for alerting.
+ * @param {number} windowMs
+ * @param {{ prefix?: string, failurePolicy?: 'local-fallback' | 'fail-closed' }} [options]
  */
 export const createRedisRateLimitStore = (
   windowMs,
@@ -103,6 +113,7 @@ export const createRedisRateLimitStore = (
   return {
     localKeys: false,
     prefix: `${prefix}:`,
+    /** @param {string} key */
     async increment(key) {
       const redis = getRedisClient();
       const namespacedKey = `amanah:rl:${prefix}:${key}`;
@@ -134,7 +145,7 @@ export const createRedisRateLimitStore = (
         };
       } catch (err) {
         logger.error(
-          { err: err?.message || err, prefix, failurePolicy },
+          { err: err instanceof Error ? err.message : err, prefix, failurePolicy },
           'Upstash Redis rate-limit increment failed; applying failure policy'
         );
         if (failurePolicy === 'fail-closed') {
@@ -143,6 +154,7 @@ export const createRedisRateLimitStore = (
         return localFallback.increment(namespacedKey);
       }
     },
+    /** @param {string} key */
     async decrement(key) {
       const redis = getRedisClient();
       const namespacedKey = `amanah:rl:${prefix}:${key}`;
@@ -161,12 +173,13 @@ export const createRedisRateLimitStore = (
         }
       } catch (err) {
         logger.error(
-          { err: err?.message || err, prefix },
+          { err: err instanceof Error ? err.message : err, prefix },
           'Upstash Redis rate-limit decrement failed'
         );
         localFallback.decrement(namespacedKey);
       }
     },
+    /** @param {string} key */
     async resetKey(key) {
       const redis = getRedisClient();
       const namespacedKey = `amanah:rl:${prefix}:${key}`;
@@ -179,7 +192,10 @@ export const createRedisRateLimitStore = (
           withTimeout(() => redis.del(namespacedKey), REDIS_TIMEOUT_MS, 'upstash.redis.del')
         );
       } catch (err) {
-        logger.error({ err: err?.message || err, prefix }, 'Upstash Redis rate-limit reset failed');
+        logger.error(
+          { err: err instanceof Error ? err.message : err, prefix },
+          'Upstash Redis rate-limit reset failed'
+        );
         localFallback.resetKey(namespacedKey);
       }
     }

@@ -13,6 +13,7 @@ export default function AccessPortal() {
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
 
+  /** @param {import('react').FormEvent<HTMLFormElement>} [e] */
   const handleUnlock = async (e) => {
     if (e) e.preventDefault();
     if (isLoading) return;
@@ -44,7 +45,8 @@ export default function AccessPortal() {
         setTotpCode('');
       }
     } catch (err) {
-      setErrorMsg(err.response?.data?.error || 'Invalid or expired authenticator code.');
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
+      setErrorMsg(apiErr?.response?.data?.error || 'Invalid or expired authenticator code.');
       setTotpCode('');
     } finally {
       setIsLoading(false);

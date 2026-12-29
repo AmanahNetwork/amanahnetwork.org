@@ -27,6 +27,9 @@ const router = express.Router();
 const MAX_DONOR_NAME_LENGTH = 100;
 const MAX_PROJECT_TITLE_LENGTH = 120;
 
+/**
+ * @param {{ donorName?: unknown, mobileNumber?: unknown, projectTitle?: unknown }} input
+ */
 const sanitizeDonationMetadata = ({ donorName, mobileNumber, projectTitle }) => ({
   donorName: String(donorName || 'Valued Donor')
     .trim()
@@ -37,6 +40,15 @@ const sanitizeDonationMetadata = ({ donorName, mobileNumber, projectTitle }) => 
     .slice(0, MAX_PROJECT_TITLE_LENGTH)
 });
 
+/**
+ * @param {{
+ *   cleanDonorEmail: string,
+ *   metadata: { donorName: string, mobileNumber: string, projectTitle: string },
+ *   reconciliation: { verifiedAmountInr: number, currency: string },
+ *   orderId: string,
+ *   paymentId: string
+ * }} params
+ */
 const recordVerifiedDonation = async ({
   cleanDonorEmail,
   metadata,
@@ -82,19 +94,39 @@ const recordVerifiedDonation = async ({
   }
 };
 
+/**
+ * @param {string} email
+ * @param {string} name
+ * @param {number} amount
+ * @param {string} paymentId
+ */
 const sendReceiptBestEffort = async (email, name, amount, paymentId) => {
   try {
     await sendDonationEmail(email, name, amount, paymentId);
   } catch (mailErr) {
-    logger.error({ err: mailErr?.message || mailErr }, 'Donation receipt email warning');
+    logger.error(
+      { err: mailErr instanceof Error ? mailErr.message : mailErr },
+      'Donation receipt email warning'
+    );
   }
 };
 
-const isDuplicateKeyError = (error, msg) => error?.code === 11000 || msg.includes('duplicate key');
+/**
+ * @param {unknown} error
+ * @param {string} msg
+ */
+const isDuplicateKeyError = (error, msg) =>
+  Boolean(error && typeof error === 'object' && 'code' in error && error.code === 11000) ||
+  msg.includes('duplicate key');
 
+/**
+ * @param {HttpResponse} res
+ * @param {unknown} error
+ */
 const handleVerifyError = (res, error) => {
-  if (error?.status === 503) return res.status(503).json({ error: error.message });
-  const msg = error?.message || '';
+  const errObj = /** @type {{ status?: number, message?: string } | null | undefined} */ (error);
+  if (errObj?.status === 503) return res.status(503).json({ error: errObj.message });
+  const msg = errObj?.message || '';
   logger.error({ err: msg || error }, 'Payment verification error');
   if (isDuplicateKeyError(error, msg)) {
     return res.status(200).json({ status: 'success', message: 'Donation verified and recorded.' });
@@ -106,6 +138,7 @@ const handleVerifyError = (res, error) => {
   return res.status(500).json({ error: safeMsg });
 };
 
+/** @param {unknown} idempotencyKeyHeader */
 const buildOrderReceipt = (idempotencyKeyHeader) => {
   const raw = typeof idempotencyKeyHeader === 'string' ? idempotencyKeyHeader.trim() : '';
   if (raw.length >= 8 && raw.length <= 128) {
@@ -121,9 +154,17 @@ router.post(
   botProtection,
   validateBody(createOrderSchema),
   async (req, res) => {
-    const { amount, donorEmail, donorName, mobileNumber, projectTitle } = req.validatedBody;
+    const { amount, donorEmail, donorName, mobileNumber, projectTitle } =
+      /** @type {{
+        amount: number,
+        donorEmail: string,
+        donorName: string,
+        mobileNumber: string,
+        projectTitle: string
+      }} */ (req.validatedBody);
     const emailCheck = validateEmailAddress(donorEmail);
-    if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
+    if (!emailCheck.valid || !emailCheck.email)
+      return res.status(400).json({ error: emailCheck.error });
 
     const phoneCheck = validatePhoneNumber(mobileNumber);
     if (!phoneCheck.valid) return res.status(400).json({ error: phoneCheck.error });
@@ -133,7 +174,7 @@ router.post(
 
     try {
       const order = await createRazorpayOrder({
-        amount: toMinorUnits(amount),
+        amount: /** @type {number} */ (toMinorUnits(amount)),
         currency: getOrgConfig().currency,
         receipt: buildOrderReceipt(req.headers['idempotency-key']),
         notes: {
@@ -144,12 +185,16 @@ router.post(
       });
       return res.status(200).json(order);
     } catch (error) {
-      logger.error({ err: error?.message || error }, 'Payment creation error');
+      logger.error({ err: error instanceof Error ? error.message : error }, 'Payment creation error');
       return res.status(500).json({ error: 'Failed to create payment order.' });
     }
   }
 );
 
+/**
+ * @param {Record<string, unknown>} [body]
+ * @returns {{ ok: true, orderId: string, paymentId: string } | { ok: false, error: string }}
+ */
 const parseVerifyPayload = (body = {}) => {
   const orderId = typeof body.razorpay_order_id === 'string' ? body.razorpay_order_id.trim() : '';
   const paymentId =
@@ -174,14 +219,21 @@ router.post(
       const parsed = parseVerifyPayload(req.validatedBody);
       if (!parsed.ok) return res.status(400).json({ error: parsed.error });
       const { orderId, paymentId } = parsed;
-      const { donorEmail, amount, donorName, mobileNumber, projectTitle } = req.validatedBody;
+      const { donorEmail, amount, donorName, mobileNumber, projectTitle } =
+        /** @type {{
+          donorEmail?: string,
+          amount?: number,
+          donorName?: string,
+          mobileNumber?: string,
+          projectTitle?: string
+        }} */ (req.validatedBody);
 
     const reconciliation = await reconcilePaymentWithGateway({
       orderId,
       paymentId,
-      expectedAmountInr: amount
+      expectedAmountInr: amount ?? 0
     });
-    if (!reconciliation.valid) {
+    if (!reconciliation.valid || typeof reconciliation.verifiedAmountInr !== 'number') {
       logger.warn({ reason: reconciliation.reason }, 'Payment reconciliation failed');
       return res
         .status(400)
@@ -189,7 +241,8 @@ router.post(
     }
 
     const donorEmailCheck = validateEmailAddress(donorEmail);
-    if (!donorEmailCheck.valid) return res.status(400).json({ error: donorEmailCheck.error });
+    if (!donorEmailCheck.valid || !donorEmailCheck.email)
+      return res.status(400).json({ error: donorEmailCheck.error });
 
     await connectDB();
     if (await Donation.findOne({ paymentId: { $eq: paymentId } })) {
@@ -199,10 +252,14 @@ router.post(
     }
 
     const metadata = sanitizeDonationMetadata({ donorName, mobileNumber, projectTitle });
+    const verifiedReconciliation = {
+      verifiedAmountInr: reconciliation.verifiedAmountInr,
+      currency: String(reconciliation.currency)
+    };
     await recordVerifiedDonation({
       cleanDonorEmail: donorEmailCheck.email,
       metadata,
-      reconciliation,
+      reconciliation: verifiedReconciliation,
       orderId,
       paymentId
     });
@@ -232,16 +289,18 @@ router.post(
 );
 
 router.post('/api/verify-bank', apiLimiter, validateBody(verifyBankSchema), async (req, res) => {
-  const { accountNumber, ifsc, orgName } = req.validatedBody;
+  const { accountNumber, ifsc, orgName } =
+    /** @type {{ accountNumber: string, ifsc: string, orgName?: string }} */ (req.validatedBody);
   try {
     const verification = await verifyBankAccountWithGateway({ accountNumber, ifsc, orgName });
     return res.status(verification.valid ? 200 : 400).json({ valid: Boolean(verification.valid) });
   } catch (error) {
-    const statusCode = error?.status === 503 ? 503 : 500;
+    const errObj = /** @type {{ status?: number, message?: string } | null | undefined} */ (error);
+    const statusCode = errObj?.status === 503 ? 503 : 500;
     const msg =
       process.env.NODE_ENV === 'production'
         ? 'Verification service unavailable'
-        : error?.message || 'Verification service unavailable';
+        : errObj?.message || 'Verification service unavailable';
     return res.status(statusCode).json({ error: msg });
   }
 });

@@ -1,7 +1,9 @@
 const CSRF_COOKIE_NAME = 'csrf_token';
 let inMemoryCsrfToken = '';
+/** @type {Promise<string> | null} */
 let inflightCsrfFetch = null;
 
+/** @param {string} name */
 function readCookie(name) {
   if (typeof document === 'undefined' || !document.cookie) return '';
   const target = `${name}=`;
@@ -19,6 +21,7 @@ export function getCsrfToken() {
   return inMemoryCsrfToken || readCookie(CSRF_COOKIE_NAME) || '';
 }
 
+/** @param {string} token */
 export function setCsrfToken(token) {
   if (typeof token === 'string' && /^[a-f0-9]{64}$/i.test(token.trim())) {
     inMemoryCsrfToken = token.trim();

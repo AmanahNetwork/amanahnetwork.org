@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import orgConfig from '../config/orgConfig';
 
+/** @type {Record<string, { title: string; description: string }>} */
 const ROUTE_META = {
   '/': {
     title: orgConfig.name,
@@ -45,6 +46,11 @@ const ROUTE_META = {
   }
 };
 
+/**
+ * @param {string} attr
+ * @param {string} key
+ * @param {string} content
+ */
 function upsertMeta(attr, key, content) {
   let el = document.head.querySelector(`meta[${attr}="${key}"]`);
   if (!el) {
@@ -85,7 +91,7 @@ export default function SeoHead() {
     }
 
     const ldId = 'org-jsonld';
-    let script = document.getElementById(ldId);
+    let script = /** @type {HTMLScriptElement | null} */ (document.getElementById(ldId));
     if (!script) {
       script = document.createElement('script');
       script.id = ldId;

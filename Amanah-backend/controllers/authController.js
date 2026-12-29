@@ -15,6 +15,10 @@ import logger from '../utils/logger.js';
 
 export { forgotPassword, resetPassword, sendOtp, verifyOtp } from './authOtpController.js';
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function login(req, res) {
   try {
     await connectDB();
@@ -107,11 +111,18 @@ export async function login(req, res) {
     });
     return res.status(401).json({ error: 'Invalid credentials' });
   } catch (error) {
-    logger.error({ err: error?.message || error }, 'Login endpoint error');
+    logger.error(
+      { err: error instanceof Error ? error.message : error },
+      'Login endpoint error'
+    );
     return res.status(500).json({ error: 'Internal Server Error during authentication.' });
   }
 }
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function logout(req, res) {
   const { maxAge: _maxAge, ...clearOptions } = getSecureCookieOptions(0);
   const rawToken = req.cookies?.token;
@@ -120,7 +131,7 @@ export async function logout(req, res) {
     try {
       await connectDB();
       const decoded = jwt.verify(rawToken, process.env.JWT_SECRET);
-      if (decoded?.id) {
+      if (decoded && typeof decoded !== 'string' && decoded.id) {
         if (/^[0-9a-fA-F]{24}$/.test(String(decoded.id))) {
           await AuthorizedAgent.findByIdAndUpdate(decoded.id, { $inc: { tokenVersion: 1 } });
         }
@@ -128,7 +139,7 @@ export async function logout(req, res) {
           req,
           action: 'LOGOUT',
           actorId: decoded.id,
-          actorRole: decoded.role,
+          actorRole: typeof decoded.role === 'string' ? decoded.role : undefined,
           status: 'SUCCESS'
         });
       }

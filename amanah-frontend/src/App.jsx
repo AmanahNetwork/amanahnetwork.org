@@ -31,6 +31,7 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30 * 1000, retry: 1, refetchOnWindowFocus: false } }
 });
 
+/** @param {import('react').ReactNode} element */
 const withBoundary = (element) => <ErrorBoundary>{element}</ErrorBoundary>;
 
 function PageLoader() {

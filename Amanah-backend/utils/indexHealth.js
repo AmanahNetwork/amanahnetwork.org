@@ -14,11 +14,16 @@ const REQUIRED_UNIQUE_INDEXES = [
   { collection: 'otpverifications', keys: { email: 1 } }
 ];
 
+/**
+ * @param {Record<string, unknown> | undefined} actualKeys
+ * @param {Record<string, unknown>} expectedKeys
+ * @returns {boolean}
+ */
 const sameKeySpec = (actualKeys, expectedKeys) => {
   const aEntries = Object.entries(actualKeys || {});
   const eEntries = Object.entries(expectedKeys || {});
   if (aEntries.length !== eEntries.length) return false;
-  return eEntries.every(([k, v]) => actualKeys[k] === v);
+  return eEntries.every(([k, v]) => actualKeys?.[k] === v);
 };
 
 export async function verifyRequiredUniqueIndexes(db = mongoose.connection.db) {

@@ -12,14 +12,31 @@ import { renderOfficialEmailHtml } from './mailService.js';
 
 const ALLOWED_ACTION_TYPES = new Set(['RECEIVED', 'SPENT']);
 
+/**
+ * @param {{ page?: string | number, limit?: string | number } | null | undefined} query
+ * @param {{ defaultLimit?: number, maxLimit?: number }} [options]
+ * @returns {{ page: number, limit: number, skip: number }}
+ */
 export const parsePagination = (query, { defaultLimit = 50, maxLimit = 200 } = {}) => {
-  const page = Math.max(1, Number.parseInt(query?.page, 10) || 1);
-  const limit = Math.min(maxLimit, Math.max(1, Number.parseInt(query?.limit, 10) || defaultLimit));
+  const page = Math.max(1, Number.parseInt(String(query?.page ?? ''), 10) || 1);
+  const limit = Math.min(
+    maxLimit,
+    Math.max(1, Number.parseInt(String(query?.limit ?? ''), 10) || defaultLimit)
+  );
   return { page, limit, skip: (page - 1) * limit };
 };
 
-const isDefinedString = (val) => Boolean(val && val !== 'undefined');
+/**
+ * @param {unknown} val
+ * @returns {val is string}
+ */
+const isDefinedString = (val) => Boolean(val && typeof val === 'string' && val !== 'undefined');
 
+/**
+ * @param {unknown} from
+ * @param {unknown} to
+ * @returns {{ $gte: Date, $lte: Date } | null}
+ */
 const buildTimestampRange = (from, to) => {
   if (!isDefinedString(from) || !isDefinedString(to)) return null;
   const startDate = new Date(from);
@@ -29,7 +46,12 @@ const buildTimestampRange = (from, to) => {
   return { $gte: startDate, $lte: endDate };
 };
 
+/**
+ * @param {{ from?: unknown, to?: unknown, actionType?: unknown }} params
+ * @returns {Record<string, unknown>}
+ */
 export const buildLedgerQuery = ({ from, to, actionType }) => {
+  /** @type {Record<string, unknown>} */
   const query = {};
   const range = buildTimestampRange(from, to);
   if (range) query.timestamp = range;
@@ -40,6 +62,15 @@ export const buildLedgerQuery = ({ from, to, actionType }) => {
   return query;
 };
 
+/**
+ * @param {{
+ *   ledgerEntries: Array<import('../types/domain.js').LedgerEntryRecord>,
+ *   totalReceived: number,
+ *   totalSpent: number,
+ *   totalCount?: number
+ * }} params
+ * @returns {{ subject: string, fromName: string, html: string, text: string }}
+ */
 export const buildLedgerEmailPayload = ({
   ledgerEntries,
   totalReceived,

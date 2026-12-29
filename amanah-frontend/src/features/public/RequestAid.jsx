@@ -10,6 +10,7 @@ export default function RequestAid() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [status, setStatus] = useState({ type: '', text: '', requestId: '' });
 
+  /** @param {import('react').FormEvent<HTMLFormElement>} e */
   const handleRequestSubmit = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
@@ -47,11 +48,12 @@ export default function RequestAid() {
       setAmount('');
       setJustificationQuery('');
     } catch (err) {
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
       console.error(err);
       setStatus({
         type: 'error',
         text:
-          err?.response?.data?.error ||
+          apiErr?.response?.data?.error ||
           'Registration failure. Verify parameter requirements and try again.',
         requestId: ''
       });
@@ -158,7 +160,7 @@ export default function RequestAid() {
             value={justificationQuery}
             onChange={(e) => setJustificationQuery(e.target.value)}
             required
-            rows="4"
+            rows={4}
             placeholder="Describe explicitly how these reserve elements will be deployed..."
             className="w-full p-4 border-2 border-black focus:border-[#8a6a26] outline-none transition-colors resize-none"
           />

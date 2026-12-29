@@ -198,6 +198,12 @@ export const OPENAPI_SCHEMAS = Object.freeze({
   PrivacyRequestUpdate: privacyUpdateSchema
 });
 
+/**
+ * @template T
+ * @param {import('zod').ZodType<T>} schema
+ * @param {unknown} payload
+ * @returns {{ ok: true, data: T } | { ok: false, error: string, issues: import('zod').ZodIssue[] }}
+ */
 export function validateWithZod(schema, payload) {
   const result = schema.safeParse(payload);
   if (result.success) return { ok: true, data: result.data };

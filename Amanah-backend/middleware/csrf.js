@@ -14,6 +14,11 @@ const getCsrfCookieOptions = (maxAge = 3600000) => ({
 
 const generateCsrfToken = () => crypto.randomBytes(32).toString('hex');
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ * @param {{ rotate?: boolean }} [options]
+ */
 export const issueCsrfToken = (req, res, { rotate = false } = {}) => {
   const existing = String(req?.cookies?.[CSRF_COOKIE_NAME] || '').trim();
   const token = !rotate && CSRF_TOKEN_REGEX.test(existing) ? existing : generateCsrfToken();
@@ -22,17 +27,20 @@ export const issueCsrfToken = (req, res, { rotate = false } = {}) => {
   return token;
 };
 
+/** @param {HttpResponse} res */
 export const clearCsrfToken = (res) => {
   const { maxAge: _maxAge, ...clearOptions } = getCsrfCookieOptions(0);
   res.clearCookie(CSRF_COOKIE_NAME, clearOptions);
 };
 
+/** @param {HttpRequest} req */
 const isExemptRequest = (req) => {
   if (!STATE_CHANGING_METHODS.has(req.method)) return true;
   if (req.path.startsWith('/api/webhooks/') || req.path.startsWith('/api/jobs/')) return true;
   return !req.cookies?.token && !req.cookies?.stepUpToken;
 };
 
+/** @param {HttpRequest} req */
 const extractCandidateOrigin = (req) => {
   const originHeader = String(req.headers.origin || '').trim();
   if (originHeader) return originHeader;
@@ -45,6 +53,7 @@ const extractCandidateOrigin = (req) => {
   }
 };
 
+/** @param {HttpRequest} req */
 const hasValidDoubleSubmitToken = (req) => {
   const cookieToken = String(req.cookies?.[CSRF_COOKIE_NAME] || '').trim();
   const headerToken = String(req.headers[CSRF_HEADER_NAME] || '').trim();
@@ -52,6 +61,10 @@ const hasValidDoubleSubmitToken = (req) => {
   return safeCompare(cookieToken, headerToken);
 };
 
+/**
+ * @param {{ isAllowedOrigin: (origin: string) => boolean }} options
+ * @returns {RequestHandler}
+ */
 export const createCsrfProtection =
   ({ isAllowedOrigin }) =>
   (req, res, next) => {

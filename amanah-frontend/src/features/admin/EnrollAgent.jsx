@@ -36,10 +36,12 @@ export default function EnrollAgent() {
         alert('OTP sent to your email');
       }
     } catch (err) {
-      if (err.response?.data?.retryAfter) {
-        setResendCooldown(Number(err.response.data.retryAfter));
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
+      const retryAfter = apiErr?.response?.data?.retryAfter;
+      if (retryAfter) {
+        setResendCooldown(Number(retryAfter));
       }
-      alert(err.response?.data?.error || 'Failed to send OTP.');
+      alert(apiErr?.response?.data?.error || 'Failed to send OTP.');
     } finally {
       setIsLoading(false);
     }
@@ -62,7 +64,8 @@ export default function EnrollAgent() {
         alert('Invalid or expired OTP.');
       }
     } catch (err) {
-      alert(err.response?.data?.error || 'Invalid OTP code.');
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
+      alert(apiErr?.response?.data?.error || 'Invalid OTP code.');
     } finally {
       setIsLoading(false);
     }
@@ -98,7 +101,8 @@ export default function EnrollAgent() {
       alert('Agent Enrollment Successful! Redirecting to login...');
       navigate('/admin-login');
     } catch (err) {
-      alert(err.response?.data?.error || 'Enrollment Failed');
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
+      alert(apiErr?.response?.data?.error || 'Enrollment Failed');
     } finally {
       setIsLoading(false);
     }

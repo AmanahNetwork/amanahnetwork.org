@@ -1,5 +1,22 @@
 import { formatMoney, orgConfig } from '../../config/orgConfig';
 
+/**
+ * @param {{
+ *   dates: { from: string; to: string };
+ *   setDates: import('react').Dispatch<import('react').SetStateAction<{ from: string; to: string }>>;
+ *   filter: { actionType: string };
+ *   setFilter: import('react').Dispatch<import('react').SetStateAction<{ actionType: string }>>;
+ *   setPage: import('react').Dispatch<import('react').SetStateAction<number>>;
+ *   recipientEmail: string;
+ *   setRecipientEmail: (val: string) => void;
+ *   emailStatus: { type: string; msg: string };
+ *   isSendingEmail: boolean;
+ *   onSendLedgerEmail: () => void;
+ *   ledger: Array<{ _id?: string; transactionId?: string; timestamp: string | number; actionType: string; target: string; amount: number }>;
+ *   pagination: { page: number; limit?: number; total: number; totalPages: number };
+ *   isLoading: boolean;
+ * }} props
+ */
 export default function LedgerPanel({
   dates,
   setDates,
@@ -103,7 +120,7 @@ export default function LedgerPanel({
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan="5" className="p-4 text-center text-gray-600">
+                  <td colSpan={5} className="p-4 text-center text-gray-600">
                     Loading ledger entries...
                   </td>
                 </tr>
@@ -128,7 +145,7 @@ export default function LedgerPanel({
                 ))
               ) : (
                 <tr>
-                  <td colSpan="5" className="p-4 text-center text-gray-600">
+                  <td colSpan={5} className="p-4 text-center text-gray-600">
                     No ledger entries found.
                   </td>
                 </tr>

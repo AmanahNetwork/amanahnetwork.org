@@ -10,6 +10,58 @@ import { renderOfficialEmailHtml, sendMailHelper } from './mailService.js';
 import { shouldUseMinorUnits, toMinorUnits } from '../utils/money.js';
 import logger from '../utils/logger.js';
 
+/**
+ * @typedef {{
+ *   _id: unknown,
+ *   status: string,
+ *   responsePayload?: unknown,
+ *   failureReason?: string | null
+ * }} ExistingTransfer
+ *
+ * @typedef {{
+ *   orgName: string,
+ *   address?: string,
+ *   ciaNumber?: string,
+ *   email?: string,
+ *   amount: number | string,
+ *   accountNumber: string,
+ *   ifscCode: string
+ * }} TransferInput
+ *
+ * @typedef {{
+ *   orgName: string,
+ *   address: string,
+ *   ciaNumber: string,
+ *   email: string,
+ *   amount: number,
+ *   accountNumber: string,
+ *   ifscCode: string,
+ *   idempotencyKey: string,
+ *   status: 'PENDING',
+ *   senderEmail: string,
+ *   authorizedAt: Date,
+ *   agentId?: unknown
+ * }} TransferPayload
+ *
+ * @typedef {{
+ *   headers?: Record<string, string | string[] | undefined>,
+ *   socket?: { remoteAddress?: string },
+ *   ip?: string,
+ *   user?: { _id?: unknown, email?: string, role?: string }
+ * }} TransferRequest
+ *
+ * @typedef {{
+ *   code?: unknown,
+ *   status?: unknown,
+ *   message?: string,
+ *   isDefinitiveFailure?: boolean
+ * }} TransferErrorLike
+ */
+
+/**
+ * @param {ExistingTransfer} existing
+ * @param {string} maskedAcc
+ */
 function checkExistingTransfer(existing, maskedAcc) {
   if (existing.status === 'SETTLED') {
     return {
@@ -44,6 +96,16 @@ function checkExistingTransfer(existing, maskedAcc) {
   };
 }
 
+/**
+ * @param {{
+ *   email: string,
+ *   orgName: string,
+ *   amount: number,
+ *   maskedAcc: string,
+ *   txId: unknown,
+ *   org: ReturnType<typeof getOrgConfig>
+ * }} params
+ */
 async function sendDisbursementEmail({ email, orgName, amount, maskedAcc, txId, org }) {
   if (!email) return;
   try {
@@ -75,10 +137,23 @@ async function sendDisbursementEmail({ email, orgName, amount, maskedAcc, txId, 
       text: `Hello ${orgName}, your disbursement of ${org.currency} ${amount} has been recorded for account ${maskedAcc}. Transaction ID: ${txId}.`
     });
   } catch (mailErr) {
-    logger.error({ err: mailErr.message }, 'Disbursement mail warning');
+    logger.error(
+      { err: mailErr instanceof Error ? mailErr.message : String(mailErr) },
+      'Disbursement mail warning'
+    );
   }
 }
 
+/**
+ * @param {{
+ *   req: TransferRequest,
+ *   email?: string,
+ *   transferData: TransferInput,
+ *   idempotencyKey: string,
+ *   org: ReturnType<typeof getOrgConfig>
+ * }} params
+ * @returns {TransferPayload}
+ */
 const buildTransferPayload = ({ req, email, transferData, idempotencyKey, org }) => ({
   orgName: String(transferData.orgName).trim(),
   address: String(transferData.address || '').trim(),
@@ -94,9 +169,14 @@ const buildTransferPayload = ({ req, email, transferData, idempotencyKey, org })
   ...(req.user?.role === 'AGENT' ? { agentId: req.user._id } : {})
 });
 
+/**
+ * @param {unknown} id
+ * @param {string} failureReason
+ */
 const markTransferFailed = (id, failureReason) =>
   TransferAid.updateOne({ _id: id }, { $set: { status: 'FAILED', failureReason } });
 
+/** @param {unknown} transferId */
 const startTransferTx = async (transferId) => {
   try {
     const session = await mongoose.startSession();
@@ -104,7 +184,7 @@ const startTransferTx = async (transferId) => {
     return { session };
   } catch (txErr) {
     logger.error(
-      { err: txErr?.message || txErr },
+      { err: txErr instanceof Error ? txErr.message : txErr },
       'MongoDB transaction unavailable for aid transfer'
     );
     await TransferAid.updateOne(
@@ -122,6 +202,14 @@ const startTransferTx = async (transferId) => {
   }
 };
 
+/**
+ * @param {{
+ *   session: import('mongoose').ClientSession,
+ *   org: ReturnType<typeof getOrgConfig>,
+ *   payload: TransferPayload,
+ *   transferDoc: { _id: unknown }
+ * }} params
+ */
 const debitReserveAndLog = async ({ session, org, payload, transferDoc }) => {
   const amountMinor = toMinorUnits(payload.amount);
   const debitFilter = shouldUseMinorUnits()
@@ -147,6 +235,14 @@ const debitReserveAndLog = async ({ session, org, payload, transferDoc }) => {
   return reserved;
 };
 
+/**
+ * @param {{
+ *   transferDoc: { _id: unknown },
+ *   org: ReturnType<typeof getOrgConfig>,
+ *   amount: number,
+ *   error: TransferErrorLike | null | undefined
+ * }} params
+ */
 const refundDefinitiveFailure = async ({ transferDoc, org, amount, error }) => {
   await TreasuryReserve.findOneAndUpdate(
     { _id: org.reserveId },
@@ -163,6 +259,10 @@ const refundDefinitiveFailure = async ({ transferDoc, org, amount, error }) => {
   };
 };
 
+/**
+ * @param {{ _id: unknown }} transferDoc
+ * @param {TransferErrorLike | null | undefined} error
+ */
 const reconcileAbortedTransfer = async (transferDoc, error) => {
   const current = await TransferAid.findById(transferDoc._id).select('status').lean();
   if (current?.status === 'INITIATED') {
@@ -182,28 +282,39 @@ const reconcileAbortedTransfer = async (transferDoc, error) => {
   return null;
 };
 
+/**
+ * @param {{
+ *   error: unknown,
+ *   session: import('mongoose').ClientSession | null,
+ *   transferDoc: { _id: unknown } | null,
+ *   org: ReturnType<typeof getOrgConfig>,
+ *   amount: number
+ * }} params
+ */
 const handleTransferError = async ({ error, session, transferDoc, org, amount }) => {
+  const err = /** @type {TransferErrorLike | null} */ (error);
   if (session) await session.abortTransaction().catch(() => {});
-  if (transferDoc && error?.isDefinitiveFailure && amount > 0) {
-    return refundDefinitiveFailure({ transferDoc, org, amount, error });
+  if (transferDoc && err?.isDefinitiveFailure && amount > 0) {
+    return refundDefinitiveFailure({ transferDoc, org, amount, error: err });
   }
-  if (transferDoc && error?.code !== 11000) {
-    const pendingRes = await reconcileAbortedTransfer(transferDoc, error);
+  if (transferDoc && err?.code !== 11000) {
+    const pendingRes = await reconcileAbortedTransfer(transferDoc, err);
     if (pendingRes) return pendingRes;
   }
-  if (error?.status === 503) return { status: 503, body: { error: error.message } };
-  logger.error({ err: error?.message || error }, 'Transfer transaction aborted');
+  if (err?.status === 503) return { status: 503, body: { error: err.message } };
+  logger.error({ err: err?.message || err }, 'Transfer transaction aborted');
   return {
     status: 500,
-    body: { error: process.env.NODE_ENV === 'production' ? 'Transfer failed.' : error?.message }
+    body: { error: process.env.NODE_ENV === 'production' ? 'Transfer failed.' : err?.message }
   };
 };
 
+/** @param {TransferPayload} payload */
 const createPendingTransfer = async (payload) => {
   try {
     return { doc: await TransferAid.create(payload) };
   } catch (err) {
-    if (err?.code === 11000) {
+    if (/** @type {TransferErrorLike | null} */ (err)?.code === 11000) {
       return {
         errorResponse: {
           status: 409,
@@ -215,6 +326,14 @@ const createPendingTransfer = async (payload) => {
   }
 };
 
+/**
+ * @param {{
+ *   req: TransferRequest,
+ *   email?: string,
+ *   transferData: TransferInput,
+ *   idempotencyKey: string
+ * }} params
+ */
 export async function executeAidTransfer({ req, email, transferData, idempotencyKey }) {
   const org = getOrgConfig();
   const payload = buildTransferPayload({ req, email, transferData, idempotencyKey, org });

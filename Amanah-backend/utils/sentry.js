@@ -2,11 +2,19 @@ import * as Sentry from '@sentry/node';
 
 let initialized = false;
 
+/**
+ * @param {unknown} raw
+ * @returns {number}
+ */
 const parseSampleRate = (raw) => {
   const parsed = Number(raw);
   return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 0.1;
 };
 
+/**
+ * @param {import('@sentry/node').ErrorEvent} event
+ * @returns {import('@sentry/node').ErrorEvent}
+ */
 const stripSensitiveRequestData = (event) => {
   if (event.request?.headers) {
     delete event.request.headers.authorization;
@@ -45,6 +53,10 @@ export const initSentry = () => {
   return true;
 };
 
+/**
+ * @param {unknown} err
+ * @param {{ path?: string, status?: number | string }} [context]
+ */
 export const captureExceptionSafe = (err, context = {}) => {
   if (!initialized) return;
   Sentry.withScope((scope) => {

@@ -21,6 +21,7 @@ const router = express.Router();
 const ALLOWED_ACTIONS = new Set(['GRANTED', 'UPDATED', 'WITHDRAWN']);
 const ALLOWED_STATUSES = new Set(['OPEN', 'IN_PROGRESS', 'COMPLETED', 'REJECTED']);
 
+/** @param {unknown} action */
 const normalizeAction = (action) => {
   const upper = String(action || 'GRANTED').toUpperCase();
   return ALLOWED_ACTIONS.has(upper) ? upper : 'GRANTED';
@@ -33,7 +34,14 @@ router.post(
   validateBody(consentSchema),
   async (req, res) => {
     try {
-      const { subjectId, policyVersion, analytics, functional, action } = req.validatedBody;
+      const { subjectId, policyVersion, analytics, functional, action } =
+        /** @type {{
+          subjectId?: string,
+          policyVersion?: string,
+          analytics?: boolean,
+          functional?: boolean,
+          action?: string
+        }} */ (req.validatedBody);
       const subjectHash = crypto
         .createHash('sha256')
         .update(subjectId || req.ip || 'anonymous')
@@ -52,7 +60,10 @@ router.post(
       });
       return res.status(201).json({ consentId: record._id, action: record.action });
     } catch (err) {
-      logger.error({ err: err?.message || err }, 'Failed to save consent record');
+      logger.error(
+        { err: err instanceof Error ? err.message : err },
+        'Failed to save consent record'
+      );
       return res.status(500).json({ error: 'Unable to record consent preference.' });
     }
   }
@@ -64,7 +75,8 @@ router.post(
   botProtection,
   validateBody(privacyRequestSchema),
   async (req, res) => {
-    const { email, requestType, details } = req.validatedBody;
+    const { email, requestType, details } =
+      /** @type {{ email: string, requestType: string, details?: string }} */ (req.validatedBody);
     const emailCheck = validateEmailAddress(email);
     if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
 
@@ -91,15 +103,19 @@ router.post(
         message: 'Your privacy request has been logged for review.'
       });
     } catch (err) {
-      logger.error({ err: err?.message || err }, 'Privacy request creation failed');
+      logger.error(
+        { err: err instanceof Error ? err.message : err },
+        'Privacy request creation failed'
+      );
       return res.status(500).json({ error: 'Failed to submit privacy request.' });
     }
   }
 );
 
+/** @param {Record<string, unknown> | undefined} query */
 const parsePrivacyPagination = (query) => {
-  const page = Math.max(1, Number.parseInt(query?.page, 10) || 1);
-  const limit = Math.min(200, Math.max(1, Number.parseInt(query?.limit, 10) || 50));
+  const page = Math.max(1, Number.parseInt(String(query?.page ?? ''), 10) || 1);
+  const limit = Math.min(200, Math.max(1, Number.parseInt(String(query?.limit ?? ''), 10) || 50));
   const status = typeof query?.status === 'string' ? query.status.trim().toUpperCase() : '';
   return { page, limit, filter: ALLOWED_STATUSES.has(status) ? { status } : {} };
 };
@@ -134,14 +150,20 @@ router.get(
         pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
       });
     } catch (err) {
-      logger.error({ err: err?.message || err }, 'Privacy request list error');
+      logger.error({ err: err instanceof Error ? err.message : err }, 'Privacy request list error');
       return res.status(500).json({ error: 'Failed to fetch privacy requests.' });
     }
   }
 );
 
+/** @param {AuthPrincipal | undefined} user */
 const resolveActorLabel = (user) => user?.email || String(user?._id || '');
 
+/**
+ * @param {string} status
+ * @param {string} resolutionNote
+ * @param {AuthPrincipal | undefined} user
+ */
 const buildResolutionUpdate = (status, resolutionNote, user) => ({
   status,
   resolutionNote,
@@ -162,12 +184,13 @@ router.patch(
     if (!mongoose.Types.ObjectId.isValid(id))
       return res.status(400).json({ error: 'Invalid privacy request ID.' });
 
-    const { status, resolutionNote } = req.validatedBody;
+    const { status, resolutionNote } =
+      /** @type {{ status: string, resolutionNote?: string }} */ (req.validatedBody);
     try {
       await connectDB();
       const updated = await PrivacyRequest.findByIdAndUpdate(
         id,
-        { $set: buildResolutionUpdate(status, resolutionNote, req.user) },
+        { $set: buildResolutionUpdate(status, resolutionNote ?? '', req.user) },
         { returnDocument: 'after' }
       ).lean();
       if (!updated) return res.status(404).json({ error: 'Privacy request not found.' });
@@ -183,7 +206,10 @@ router.patch(
       });
       return res.status(200).json({ requestId: updated._id, status: updated.status });
     } catch (err) {
-      logger.error({ err: err?.message || err }, 'Privacy request update error');
+      logger.error(
+        { err: err instanceof Error ? err.message : err },
+        'Privacy request update error'
+      );
       return res.status(500).json({ error: 'Failed to update privacy request.' });
     }
   }

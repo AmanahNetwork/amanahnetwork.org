@@ -10,6 +10,15 @@ import logger from '../utils/logger.js';
 
 const router = express.Router();
 
+/**
+ * @param {{
+ *   org: ReturnType<typeof getOrgConfig>,
+ *   safeName: string,
+ *   safeEmail: string,
+ *   safeMobile: string,
+ *   safeMessage: string
+ * }} params
+ */
 const buildContactEmailHtml = ({ org, safeName, safeEmail, safeMobile, safeMessage }) => {
   const safeOrgName = escapeHtml(org.name);
   return renderOfficialEmailHtml({
@@ -30,6 +39,7 @@ const buildContactEmailHtml = ({ org, safeName, safeEmail, safeMobile, safeMessa
   });
 };
 
+/** @param {unknown} mobile */
 const normalizeOptionalMobile = (mobile) => {
   if (!mobile) return { valid: true, phone: 'Not provided' };
   return validatePhoneNumber(mobile);
@@ -41,7 +51,10 @@ router.post(
   botProtection,
   validateBody(contactSchema),
   async (req, res) => {
-    const { name, mobile, email, message } = req.validatedBody;
+    const { name, mobile, email, message } =
+      /** @type {{ name: string, mobile?: string, email: string, message: string }} */ (
+        req.validatedBody
+      );
     const emailCheck = validateEmailAddress(email);
     if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
 
@@ -73,7 +86,10 @@ router.post(
         text: `New Contact Submission:\nFull Name: ${name}\nEmail: ${emailCheck.email}\nMobile: ${phoneCheck.phone}\nMessage:\n${message}`
       });
       if (!mailResult.success) {
-        logger.error({ err: mailResult.error }, 'Contact mail delivery failed');
+        logger.error(
+          { err: 'error' in mailResult ? mailResult.error : undefined },
+          'Contact mail delivery failed'
+        );
         return res.status(502).json({
           error: 'Unable to deliver contact application right now. Please try again later.'
         });
@@ -81,7 +97,10 @@ router.post(
       logger.info('Contact application delivered via Resend');
       return res.status(200).json({ message: 'Application submitted successfully.' });
     } catch (err) {
-      logger.error({ err: err.message }, 'Unexpected contact mailer error');
+      logger.error(
+        { err: err instanceof Error ? err.message : String(err) },
+        'Unexpected contact mailer error'
+      );
       return res.status(500).json({ error: 'Failed to process contact submission.' });
     }
   }

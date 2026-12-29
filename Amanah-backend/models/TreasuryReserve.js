@@ -10,7 +10,8 @@ const TreasuryReserveSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       validate: {
-        validator: (v) => v === null || v === undefined || (Number.isSafeInteger(v) && v >= 0),
+        /** @param {unknown} v */
+        validator: (v) => v === null || v === undefined || (Number.isSafeInteger(v) && Number(v) >= 0),
         message: 'balanceMinor must be a non-negative safe integer'
       }
     },

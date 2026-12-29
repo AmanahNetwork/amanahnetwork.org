@@ -43,6 +43,7 @@ export const getOtpSecret = () => {
   return secret;
 };
 
+/** @returns {'strict' | 'lax' | 'none'} */
 export const getCookieSameSite = () => {
   const configured = (process.env.COOKIE_SAMESITE || '').trim().toLowerCase();
   if (configured === 'strict' || configured === 'lax' || configured === 'none') {
@@ -53,6 +54,10 @@ export const getCookieSameSite = () => {
   return 'lax';
 };
 
+/**
+ * @param {number} [customMaxAge]
+ * @returns {CookieOptions}
+ */
 export const getSecureCookieOptions = (customMaxAge = 3600000) => {
   const sameSite = getCookieSameSite();
   return {

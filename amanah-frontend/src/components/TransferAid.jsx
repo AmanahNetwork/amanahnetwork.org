@@ -26,6 +26,7 @@ const createIdempotencyKey = () =>
     ? crypto.randomUUID()
     : `tx_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
 
+/** @param {{ onAuthReset?: () => void }} props */
 export default function TransferAid({ onAuthReset }) {
   const navigate = useNavigate();
   const [formData, setFormData] = useState(emptyForm);
@@ -38,9 +39,18 @@ export default function TransferAid({ onAuthReset }) {
   const [totpCode, setTotpCode] = useState('');
   const [stepUpError, setStepUpError] = useState('');
   const [isVerifyingStepUp, setIsVerifyingStepUp] = useState(false);
-  const [pendingAttempt, setPendingAttempt] = useState(null);
+  const [pendingAttempt, setPendingAttempt] = useState(
+    /** @type {{ transferData: ReturnType<typeof buildNormalized>; idempotencyKey: string } | null} */ (
+      null
+    )
+  );
+  /** @type {import('react').MutableRefObject<string | null>} */
   const activeKeyRef = useRef(null);
 
+  /**
+   * @param {string} key
+   * @param {string | number} value
+   */
   const updateField = (key, value) => {
     activeKeyRef.current = null;
     setFormData((prev) => ({ ...prev, [key]: value }));
@@ -61,6 +71,10 @@ export default function TransferAid({ onAuthReset }) {
       .toLowerCase()
   });
 
+  /**
+   * @param {ReturnType<typeof buildNormalized>} transferData
+   * @param {string} idempotencyKey
+   */
   const executeTransferRequest = (transferData, idempotencyKey) =>
     api.post(
       TRANSFER_ENDPOINT,
@@ -85,7 +99,8 @@ export default function TransferAid({ onAuthReset }) {
             : { type: 'error', text: 'Bank account could not be verified. Check account & IFSC.' }
         );
       } catch (err) {
-        if (err?.response?.status === 503) {
+        const apiErr = /** @type {import('../types/domain').ApiErrorShape} */ (err);
+        if (apiErr?.response?.status === 503) {
           setBankNote({
             type: 'info',
             text: 'Automated bank verification is unavailable; please double-check account & IFSC manually.'
@@ -94,7 +109,7 @@ export default function TransferAid({ onAuthReset }) {
           setBankNote({
             type: 'error',
             text:
-              err?.response?.data?.error ||
+              apiErr?.response?.data?.error ||
               'Unable to verify bank details. Please double-check your input.'
           });
         }
@@ -154,29 +169,34 @@ export default function TransferAid({ onAuthReset }) {
         text: `Disbursement recorded and confirmation email triggered${txId}.${modeNote}`
       });
     } catch (error) {
-      if (error.response?.status === 428) {
+      const apiErr = /** @type {import('../types/domain').ApiErrorShape} */ (error);
+      const errorsList = Array.isArray(apiErr?.response?.data?.errors)
+        ? /** @type {Array<{ msg?: string }>} */ (apiErr.response.data.errors)
+        : [];
+      if (apiErr?.response?.status === 428) {
         setPendingAttempt({ transferData: normalized, idempotencyKey });
         setStepUpError('');
         setTotpCode('');
         setStepUpOpen(true);
         return;
       }
-      if (error.response?.status === 409) {
+      if (apiErr?.response?.status === 409) {
         setStatusMsg({
           type: 'error',
-          text: error.response?.data?.error || 'Duplicate or in-flight transfer detected.'
+          text: apiErr?.response?.data?.error || 'Duplicate or in-flight transfer detected.'
         });
         return;
       }
       setStatusMsg({
         type: 'error',
-        text: `Transfer failed: ${error.response?.data?.errors?.[0]?.msg || error.response?.data?.error || error.message}`
+        text: `Transfer failed: ${errorsList[0]?.msg || apiErr?.response?.data?.error || apiErr?.message || 'Unknown error'}`
       });
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  /** @param {import('react').FormEvent<HTMLFormElement>} e */
   const handleStepUpSubmit = async (e) => {
     e.preventDefault();
     if (isVerifyingStepUp || loggingOut) return;
@@ -213,10 +233,12 @@ export default function TransferAid({ onAuthReset }) {
         text: `Disbursement recorded and confirmation email triggered${txId}.`
       });
     } catch (error) {
+      const apiErr = /** @type {import('../types/domain').ApiErrorShape} */ (error);
+      const errorsList = Array.isArray(apiErr?.response?.data?.errors)
+        ? /** @type {Array<{ msg?: string }>} */ (apiErr.response.data.errors)
+        : [];
       setStepUpError(
-        error.response?.data?.errors?.[0]?.msg ||
-          error.response?.data?.error ||
-          'Invalid or expired TOTP code.'
+        errorsList[0]?.msg || apiErr?.response?.data?.error || 'Invalid or expired TOTP code.'
       );
     } finally {
       setIsVerifyingStepUp(false);

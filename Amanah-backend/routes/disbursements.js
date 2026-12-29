@@ -20,18 +20,31 @@ import logger from '../utils/logger.js';
 
 const router = express.Router();
 
+/**
+ * @param {Record<string, unknown> | undefined} query
+ * @param {{ defaultLimit?: number, maxLimit?: number }} [opts]
+ */
 const parsePagination = (query, { defaultLimit = 50, maxLimit = 200 } = {}) => {
-  const page = Math.max(1, Number.parseInt(query?.page, 10) || 1);
-  const limit = Math.min(maxLimit, Math.max(1, Number.parseInt(query?.limit, 10) || defaultLimit));
+  const page = Math.max(1, Number.parseInt(String(query?.page ?? ''), 10) || 1);
+  const limit = Math.min(
+    maxLimit,
+    Math.max(1, Number.parseInt(String(query?.limit ?? ''), 10) || defaultLimit)
+  );
   return { page, limit, skip: (page - 1) * limit };
 };
 
+/** @type {RequestHandler} */
 const authorizeTransitionActor = (req, res, next) => {
   if (req.user?.role === 'ADMIN') return requireVaultStepUp(req, res, next);
   if (req.user?.role === 'AGENT') return next();
   return res.status(403).json({ error: 'Insufficient role for workflow transition.' });
 };
 
+/**
+ * @param {Record<string, unknown>} updated
+ * @param {string} toStatus
+ * @param {string} [note]
+ */
 const notifyBeneficiaryStatus = async (updated, toStatus, note) => {
   if (!updated.beneficiaryEmail) return;
   try {
@@ -40,7 +53,7 @@ const notifyBeneficiaryStatus = async (updated, toStatus, note) => {
     const safeStatus = escapeHtml(toStatus.replace(/_/g, ' '));
     const safeNote = note ? `<p><strong>Note:</strong> ${escapeHtml(note)}</p>` : '';
     await sendMailHelper({
-      to: updated.beneficiaryEmail,
+      to: String(updated.beneficiaryEmail),
       subject: `Aid Request Status Update (${toStatus}) - ${org.name}`,
       html: renderOfficialEmailHtml({
         title: `Aid Request Update - ${org.name}`,
@@ -50,15 +63,33 @@ const notifyBeneficiaryStatus = async (updated, toStatus, note) => {
       text: `Your aid request "${updated.projectTitle}" moved to ${toStatus}.${note ? ` Note: ${note}` : ''}`
     });
   } catch (mailErr) {
-    logger.error({ err: mailErr?.message || mailErr }, 'Aid request status email warning');
+    logger.error(
+      { err: mailErr instanceof Error ? mailErr.message : mailErr },
+      'Aid request status email warning'
+    );
   }
 };
 
+/**
+ * @param {Record<string, unknown>} current
+ * @param {string} idempotencyKey
+ */
 const findReplayEvent = (current, idempotencyKey) => {
   if (!idempotencyKey || !Array.isArray(current.history)) return null;
-  return current.history.find((h) => h.idempotencyKey === idempotencyKey) || null;
+  const history = /** @type {Array<Record<string, unknown>>} */ (current.history);
+  return history.find((h) => h.idempotencyKey === idempotencyKey) || null;
 };
 
+/**
+ * @param {{
+ *   current: Record<string, unknown>,
+ *   toStatus: string,
+ *   note: string,
+ *   user?: AuthPrincipal,
+ *   linkedTransferId?: string,
+ *   now: Date
+ * }} params
+ */
 const buildTransitionFields = ({ current, toStatus, note, user, linkedTransferId, now }) => ({
   status: toStatus,
   statusChangedAt: now,
@@ -68,6 +99,18 @@ const buildTransitionFields = ({ current, toStatus, note, user, linkedTransferId
   ...(linkedTransferId ? { linkedTransferId } : {})
 });
 
+/**
+ * @param {{
+ *   id: string,
+ *   current: Record<string, unknown>,
+ *   toStatus: string,
+ *   actorRole: string,
+ *   note: string,
+ *   idempotencyKey: string,
+ *   linkedTransferId?: string,
+ *   user?: AuthPrincipal
+ * }} params
+ */
 const applyAtomicTransition = async ({
   id,
   current,
@@ -105,7 +148,12 @@ router.post(
   validateBody(aidRequestSchema),
   async (req, res) => {
     const { beneficiaryEmail, projectTitle, amountRequested, justificationQuery } =
-      req.validatedBody;
+      /** @type {{
+        beneficiaryEmail: string,
+        projectTitle: string,
+        amountRequested: number,
+        justificationQuery: string
+      }} */ (req.validatedBody);
     const emailCheck = validateEmailAddress(beneficiaryEmail);
     if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
 
@@ -132,7 +180,10 @@ router.post(
         status: doc.status
       });
     } catch (error) {
-      logger.error({ err: error?.message || error }, 'Aid request creation error');
+      logger.error(
+        { err: error instanceof Error ? error.message : error },
+        'Aid request creation error'
+      );
       return res.status(500).json({ error: 'Failed to submit allocation request.' });
     }
   }
@@ -166,17 +217,31 @@ router.get(
         pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
       });
     } catch (error) {
-      logger.error({ err: error?.message || error }, 'Aid request listing error');
+      logger.error(
+        { err: error instanceof Error ? error.message : error },
+        'Aid request listing error'
+      );
       return res.status(500).json({ error: 'Failed to load aid requests.' });
     }
   }
 );
 
+/** @param {HttpRequest} req */
 const extractTransitionKey = (req) =>
   String(req.headers['idempotency-key'] || req.validatedBody?.idempotencyKey || '')
     .trim()
     .slice(0, 128);
 
+/**
+ * @param {{
+ *   req: HttpRequest,
+ *   id: string,
+ *   toStatus: string,
+ *   note: string,
+ *   linkedTransferId?: string,
+ *   idempotencyKey: string
+ * }} params
+ */
 const executeTransitionRequest = async ({
   req,
   id,
@@ -262,15 +327,23 @@ router.post(
       return res.status(400).json({ error: 'Invalid aid request ID.' });
 
     try {
+      const body = /** @type {{ toStatus: string, note?: string, linkedTransferId?: string }} */ (
+        req.validatedBody
+      );
       const result = await executeTransitionRequest({
         req,
         id,
-        ...req.validatedBody,
+        toStatus: body.toStatus,
+        note: body.note ?? '',
+        linkedTransferId: body.linkedTransferId,
         idempotencyKey: extractTransitionKey(req)
       });
       return res.status(result.status).json(result.body);
     } catch (error) {
-      logger.error({ err: error?.message || error }, 'Aid request transition error');
+      logger.error(
+        { err: error instanceof Error ? error.message : error },
+        'Aid request transition error'
+      );
       return res.status(500).json({ error: 'Failed to transition aid request.' });
     }
   }

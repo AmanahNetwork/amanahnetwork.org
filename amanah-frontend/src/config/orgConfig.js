@@ -2,6 +2,11 @@ import profile from './org.profile.json';
 
 const env = import.meta.env || {};
 
+/**
+ * @param {unknown} envVal
+ * @param {string} fallback
+ * @returns {string}
+ */
 const pick = (envVal, fallback) => {
   if (typeof envVal === 'string' && envVal.trim()) return envVal.trim();
   return fallback;
@@ -31,6 +36,7 @@ export const orgConfig = {
   logoPath: pick(env.VITE_ORG_LOGO_PATH, profile.logoPath || '')
 };
 
+/** @param {number | string | null | undefined} value */
 export const formatMoney = (value) =>
   `${orgConfig.currencySymbol}${Number(value || 0).toLocaleString(orgConfig.locale)}`;
 

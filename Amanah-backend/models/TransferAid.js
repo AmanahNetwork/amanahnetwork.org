@@ -18,7 +18,8 @@ const TransferAidSchema = new mongoose.Schema({
     type: Number,
     default: null,
     validate: {
-      validator: (v) => v === null || v === undefined || (Number.isSafeInteger(v) && v >= 0),
+      /** @param {unknown} v */
+      validator: (v) => v === null || v === undefined || (Number.isSafeInteger(v) && Number(v) >= 0),
       message: 'amountMinor must be a non-negative safe integer'
     }
   },
@@ -58,7 +59,10 @@ TransferAidSchema.pre('save', function () {
       if (!this.accountNumberLast4) {
         this.accountNumberLast4 = extractLast4(this.accountNumber);
       }
-      this.accountNumber = encryptField(this.accountNumber);
+      const encrypted = encryptField(this.accountNumber);
+      if (typeof encrypted === 'string') {
+        this.accountNumber = encrypted;
+      }
     } else if (!this.accountNumberLast4) {
       try {
         this.accountNumberLast4 = extractLast4(decryptField(this.accountNumber));

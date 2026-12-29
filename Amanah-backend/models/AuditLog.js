@@ -3,11 +3,16 @@ import crypto from 'crypto';
 
 const GENESIS_HASH = 'GENESIS';
 
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
 const stableStringify = (value) => {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
-  const keys = Object.keys(value).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(',')}}`;
+  const record = /** @type {Record<string, unknown>} */ (value);
+  const keys = Object.keys(record).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(record[k])}`).join(',')}}`;
 };
 
 const AuditLogSchema = new mongoose.Schema(

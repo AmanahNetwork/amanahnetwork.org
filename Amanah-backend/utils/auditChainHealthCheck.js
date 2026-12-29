@@ -8,8 +8,10 @@ export async function auditChainHealthCheck({
   allowSequenceGaps = false,
   genesisHash = GENESIS_HASH
 } = {}) {
+  /** @type {Array<import('./verifyAuditChain.js').AuditChainError>} */
   const errors = [];
   let checkedCount = 0;
+  /** @type {import('./verifyAuditChain.js').AuditLogEntry | null} */
   let previousRecord = null;
 
   const cursor = AuditLog.find({ seq: { $exists: true, $ne: null } })

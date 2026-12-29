@@ -26,9 +26,11 @@ export default function Dashboard() {
   const [emailStatus, setEmailStatus] = useState({ type: '', msg: '' });
   const [isSendingEmail, setIsSendingEmail] = useState(false);
 
+  /** @param {import('@tanstack/react-query').Query} query */
   const shouldPoll = (query) => {
     if (!vaultUnlocked || !liveEnabled) return false;
-    const status = query.state.error?.response?.status;
+    const err = /** @type {import('../../types/domain').ApiErrorShape | null} */ (query.state.error);
+    const status = err?.response?.status;
     return status === 401 || status === 428 ? false : 30000;
   };
 
@@ -70,6 +72,7 @@ export default function Dashboard() {
     refetchIntervalInBackground: false
   });
 
+  /** @param {import('react').FormEvent<HTMLFormElement>} [e] */
   const handleUnlock = async (e) => {
     if (e) e.preventDefault();
     setVaultError('');
@@ -91,9 +94,10 @@ export default function Dashboard() {
         queryClient.invalidateQueries({ queryKey: ['admin'] });
       }
     } catch (err) {
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape & { request?: unknown }} */ (err);
       setVaultError(
-        err.response?.data?.error ||
-        (err.request ? 'Cannot connect to backend server.' : `Unlock error: ${err.message}`)
+        apiErr?.response?.data?.error ||
+        (apiErr?.request ? 'Cannot connect to backend server.' : `Unlock error: ${apiErr?.message || 'Unknown error'}`)
       );
     } finally {
       setIsUnlocking(false);
@@ -132,10 +136,11 @@ export default function Dashboard() {
       setEmailStatus({ type: 'success', msg: response.data.message });
       setRecipientEmail('');
     } catch (err) {
-      if (err.response?.status === 428 || err.response?.status === 401) resetAuth();
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
+      if (apiErr?.response?.status === 428 || apiErr?.response?.status === 401) resetAuth();
       setEmailStatus({
         type: 'error',
-        msg: err.response?.data?.error || 'Failed to send ledger email.'
+        msg: apiErr?.response?.data?.error || 'Failed to send ledger email.'
       });
     } finally {
       setIsSendingEmail(false);
@@ -179,7 +184,9 @@ export default function Dashboard() {
     total: ledger.length,
     totalPages: 1
   };
-  const dataError = analyticsQuery.error || ledgerQuery.error;
+  const dataError = /** @type {import('../../types/domain').ApiErrorShape | null} */ (
+    analyticsQuery.error || ledgerQuery.error
+  );
 
   return (
     <div className="p-8 max-w-6xl mx-auto font-mono bg-white min-h-screen">

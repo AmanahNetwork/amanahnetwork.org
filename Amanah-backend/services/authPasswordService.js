@@ -11,6 +11,21 @@ const LOCK_DURATION_MS = 15 * 60 * 1000;
 const RESET_TTL_MS = 15 * 60 * 1000;
 export const MIN_PASSWORD_LENGTH = 12;
 
+/**
+ * @typedef {{
+ *   _id?: unknown,
+ *   name?: string,
+ *   email?: string,
+ *   password?: string,
+ *   tokenVersion?: number,
+ *   totpEnabled?: boolean,
+ *   failedLoginAttempts?: number,
+ *   lockUntil?: Date | string | null,
+ *   save: () => Promise<unknown>
+ * }} LockableAccount
+ */
+
+/** @param {LockableAccount} account */
 export async function handleFailedLogin(account) {
   account.failedLoginAttempts = (account.failedLoginAttempts || 0) + 1;
   if (account.failedLoginAttempts >= MAX_FAILED_ATTEMPTS) {
@@ -19,6 +34,7 @@ export async function handleFailedLogin(account) {
   await account.save();
 }
 
+/** @param {LockableAccount} account */
 export async function clearLoginLock(account) {
   if (account.failedLoginAttempts || account.lockUntil) {
     account.failedLoginAttempts = 0;
@@ -27,11 +43,19 @@ export async function clearLoginLock(account) {
   }
 }
 
+/**
+ * @param {Date | string | number} lockUntil
+ * @returns {number}
+ */
 export function getRemainingLockMinutes(lockUntil) {
   const remainingMs = new Date(lockUntil).getTime() - Date.now();
   return remainingMs > 0 ? Math.ceil(remainingMs / 60000) : 0;
 }
 
+/**
+ * @param {string} rawToken
+ * @returns {string}
+ */
 export function hashResetToken(rawToken) {
   const secret = (process.env.JWT_SECRET || '').trim();
   if (!secret) {
@@ -40,6 +64,10 @@ export function hashResetToken(rawToken) {
   return crypto.createHmac('sha256', secret).update(String(rawToken)).digest('hex');
 }
 
+/**
+ * @param {{ name?: string }} agent
+ * @param {string} cleanEmail
+ */
 export async function issuePasswordResetToken(agent, cleanEmail) {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashResetToken(rawToken);
@@ -82,6 +110,9 @@ export async function issuePasswordResetToken(agent, cleanEmail) {
   });
 }
 
+/**
+ * @param {{ token: string, newPassword: string, totpCode?: string }} params
+ */
 export async function verifyAndApplyPasswordReset({ token, newPassword, totpCode }) {
   const expectedHash = hashResetToken(token.trim().toLowerCase());
   const matchedRecord = await OtpVerification.findOne({
