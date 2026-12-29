@@ -6,11 +6,13 @@ import mongoose from 'mongoose';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { getAllowedOrigins, getSecretTransferPath, validateStartupEnv } from '../config/env.js';
-import { connectDB } from '../config/db.js';
+import { connectDB, isMongoCircuitOpen } from '../config/db.js';
 import { getOrgConfig } from '../config/orgConfig.js';
+import { dbGuard } from '../middleware/dbGuard.js';
 import { httpsRedirect, nosqlSanitizer } from '../middleware/security.js';
 import { createCsrfProtection, issueCsrfToken } from '../middleware/csrf.js';
 import { apiLimiter, healthLimiter } from '../middleware/rateLimiters.js';
+import { withTimeout } from '../services/resilience.js';
 import authRoutes from '../routes/auth.js';
 import paymentRoutes from '../routes/payments.js';
 import contactRoutes from '../routes/contact.js';
@@ -123,6 +125,7 @@ app.use(nosqlSanitizer);
 
 const secretTransferPath = getSecretTransferPath();
 
+app.use(dbGuard);
 app.use(authRoutes);
 app.use(paymentRoutes);
 app.use(contactRoutes);
@@ -162,9 +165,15 @@ const isRedisConfigured = () =>
     (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
   );
 
+const READY_TIMEOUT_MS = 2500;
+
 /** @param {string | undefined} requestId */
 const ensureDbConnectedForReady = async (requestId) => {
-  if (mongoose.connection.readyState === 1 || !(process.env.MONGO_URI || '').trim()) {
+  if (
+    mongoose.connection.readyState === 1 ||
+    !(process.env.MONGO_URI || '').trim() ||
+    isMongoCircuitOpen()
+  ) {
     return;
   }
   try {
@@ -177,12 +186,37 @@ const ensureDbConnectedForReady = async (requestId) => {
   }
 };
 
+/** @param {string | undefined} requestId */
+const evaluateReadiness = async (requestId) => {
+  try {
+    return await withTimeout(
+      async () => {
+        await ensureDbConnectedForReady(requestId);
+        const dbReady = mongoose.connection.readyState === 1;
+        const indexCheck = dbReady
+          ? await verifyRequiredUniqueIndexes()
+          : { ok: false, missing: [] };
+        return { dbReady, indexCheck, timedOut: false };
+      },
+      READY_TIMEOUT_MS,
+      'readiness check'
+    );
+  } catch (err) {
+    logger.warn(
+      { requestId, err: err instanceof Error ? err.message : String(err) },
+      'Readiness check exceeded timeout'
+    );
+    return { dbReady: false, indexCheck: { ok: false, missing: [] }, timedOut: true };
+  }
+};
+
 app.get('/api/ready', healthLimiter, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  await ensureDbConnectedForReady(req.id);
-  const dbReady = mongoose.connection.readyState === 1;
-  const indexCheck = dbReady ? await verifyRequiredUniqueIndexes() : { ok: false, missing: [] };
+  const { dbReady, indexCheck } = await evaluateReadiness(req.id);
   const ok = dbReady && indexCheck.ok;
+  if (!ok) {
+    res.setHeader('Retry-After', '5');
+  }
   const missingInfo = dbReady && !indexCheck.ok ? { missingIndexes: indexCheck.missing } : {};
   return res.status(ok ? 200 : 503).json({
     ready: ok,
