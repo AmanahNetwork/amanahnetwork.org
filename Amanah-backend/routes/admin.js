@@ -14,6 +14,7 @@ import adminAuth, {
   requireVaultStepUp
 } from '../middleware/adminAuth.js';
 import {
+  adminEdgeLimiter,
   adminReadLimiter,
   apiLimiter,
   authLimiter,
@@ -109,6 +110,7 @@ router.get('/api/admin/check-access', apiLimiter, enforceAdminIpAllowlist, admin
 
 router.get(
   '/api/admin/reserve',
+  adminEdgeLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   adminReadLimiter,
@@ -119,6 +121,7 @@ router.get(
 
 router.get(
   '/api/admin/ledger',
+  adminEdgeLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   adminReadLimiter,
@@ -141,6 +144,7 @@ router.post(
 
 router.get(
   ['/api/donations', '/api/admin/donations'],
+  adminEdgeLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   adminReadLimiter,
@@ -151,6 +155,7 @@ router.get(
 
 router.get(
   '/api/admin/analytics',
+  adminEdgeLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   adminReadLimiter,

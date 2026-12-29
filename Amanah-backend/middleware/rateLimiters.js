@@ -187,6 +187,14 @@ export const healthLimiter = createRedisLimiter({
 });
 
 // Per-admin read limiter so multiple admins on one office IP never hit 429 during polling.
+export const adminEdgeLimiter = createRedisLimiter({
+  prefix: 'admin_edge',
+  windowMs: 60 * 1000,
+  max: 600,
+  failurePolicy: 'local-fallback',
+  message: { error: 'Too many requests from this network. Please wait a moment.' }
+});
+
 export const adminReadLimiter = createRedisLimiter({
   prefix: 'admin_read',
   windowMs: 60 * 1000,
