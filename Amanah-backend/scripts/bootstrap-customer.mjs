@@ -53,62 +53,34 @@ const MODELS = [
   WebhookEvent
 ];
 
-const run = async () => {
-  if (!adminEmail || !adminEmail.includes('@')) {
-    throw new Error('Pass --email <admin-email> to bootstrap the first administrator.');
-  }
-
-  validateStartupEnv();
-  const org = getOrgConfig();
-  await connectDB();
-
-  console.log(`[1/4] Connected to MongoDB for org: ${org.name} (${org.currency})`);
-
-  if (applyIndexes) {
-    for (const model of MODELS) {
-      await model.createIndexes();
-      console.log(`  - Indexed ${model.modelName}`);
-    }
-    console.log('[2/4] Indexes created.');
-  } else {
+const ensureIndexesIfRequested = async (shouldApply) => {
+  if (!shouldApply) {
     console.log('[2/4] Skipped index creation (pass --apply-indexes on a fresh customer DB).');
+    return;
   }
+  for (const model of MODELS) {
+    await model.createIndexes();
+    console.log(`  - Indexed ${model.modelName}`);
+  }
+  console.log('[2/4] Indexes created.');
+};
 
-  const initialBalance = Number(
-    process.env.INITIAL_TREASURY_BALANCE || process.env.INITIAL_TREASURY_BALANCE_INR || 0
-  );
-  await TreasuryReserve.updateOne(
-    { _id: org.reserveId },
-    {
-      $setOnInsert: {
-        currency: org.currency,
-        balance: initialBalance,
-        updatedBy: 'bootstrap_customer'
-      }
-    },
-    { upsert: true }
-  );
-  console.log(`[3/4] TreasuryReserve "${org.reserveId}" ready (currency=${org.currency}).`);
-
-  let created = false;
+const ensureInitialAdmin = async () => {
   const existingAgent = await AuthorizedAgent.findOne({ email: adminEmail });
-  if (!existingAgent) {
-    await AuthorizedAgent.create({
-      name: adminName,
-      email: adminEmail,
-      password: initialPassword,
-      permissions: ['TRANSFER'],
-      isVerified: true
-    });
-    created = true;
-  }
-
-  const enrolled = await enrollAgentTotp({
+  if (existingAgent) return false;
+  await AuthorizedAgent.create({
+    name: adminName,
     email: adminEmail,
-    issuer: org.totpIssuer
+    password: initialPassword,
+    permissions: ['TRANSFER'],
+    isVerified: true
   });
+  return true;
+};
 
-  console.log(`[4/4] First admin "${adminEmail}" ${created ? 'created' : 'updated'} with TOTP MFA enabled.`);
+const printBootstrapCredentials = (created, enrolled) => {
+  const action = created ? 'created' : 'updated';
+  console.log(`[4/4] First admin "${adminEmail}" ${action} with TOTP MFA enabled.`);
   if (created && generatedTempPassword) {
     console.log('\n--- SAVE ONCE (do not commit or share in chat) ---');
     console.log(`Temporary Password: ${generatedTempPassword}`);
@@ -120,6 +92,42 @@ const run = async () => {
   console.log(`TOTP URI: ${enrolled.otpauthUri}`);
   console.log('--------------------------------------------------');
   console.log('Rotate the temporary password immediately after first login.');
+};
+
+const readInitialTreasuryBalance = () =>
+  Number(process.env.INITIAL_TREASURY_BALANCE || process.env.INITIAL_TREASURY_BALANCE_INR || 0);
+
+const run = async () => {
+  if (!adminEmail || !adminEmail.includes('@')) {
+    throw new Error('Pass --email <admin-email> to bootstrap the first administrator.');
+  }
+
+  validateStartupEnv();
+  const org = getOrgConfig();
+  await connectDB();
+
+  console.log(`[1/4] Connected to MongoDB for org: ${org.name} (${org.currency})`);
+  await ensureIndexesIfRequested(applyIndexes);
+
+  await TreasuryReserve.updateOne(
+    { _id: org.reserveId },
+    {
+      $setOnInsert: {
+        currency: org.currency,
+        balance: readInitialTreasuryBalance(),
+        updatedBy: 'bootstrap_customer'
+      }
+    },
+    { upsert: true }
+  );
+  console.log(`[3/4] TreasuryReserve "${org.reserveId}" ready (currency=${org.currency}).`);
+
+  const created = await ensureInitialAdmin();
+  const enrolled = await enrollAgentTotp({
+    email: adminEmail,
+    issuer: org.totpIssuer
+  });
+  printBootstrapCredentials(created, enrolled);
 };
 
 run()

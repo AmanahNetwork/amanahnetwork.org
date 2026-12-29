@@ -28,16 +28,28 @@ const MAX_DONOR_NAME_LENGTH = 100;
 const MAX_PROJECT_TITLE_LENGTH = 120;
 
 /**
- * @param {{ donorName?: unknown, mobileNumber?: unknown, projectTitle?: unknown }} input
+ * @typedef {{
+ *   amount: number,
+ *   donorEmail: string,
+ *   donorName: string,
+ *   mobileNumber: string,
+ *   projectTitle: string
+ * }} CreateOrderBody
+ *
+ * @typedef {{
+ *   donorEmail?: string,
+ *   amount?: number,
+ *   donorName?: string,
+ *   mobileNumber?: string,
+ *   projectTitle?: string
+ * }} VerifyPaymentBody
  */
+
+/** @param {{ donorName?: unknown, mobileNumber?: unknown, projectTitle?: unknown }} input */
 const sanitizeDonationMetadata = ({ donorName, mobileNumber, projectTitle }) => ({
-  donorName: String(donorName || 'Valued Donor')
-    .trim()
-    .slice(0, MAX_DONOR_NAME_LENGTH),
+  donorName: String(donorName || 'Valued Donor').trim().slice(0, MAX_DONOR_NAME_LENGTH),
   mobileNumber: mobileNumber ? String(mobileNumber).trim().slice(0, 20) : '',
-  projectTitle: String(projectTitle || 'General Donation')
-    .trim()
-    .slice(0, MAX_PROJECT_TITLE_LENGTH)
+  projectTitle: String(projectTitle || 'General Donation').trim().slice(0, MAX_PROJECT_TITLE_LENGTH)
 });
 
 /**
@@ -59,7 +71,7 @@ const recordVerifiedDonation = async ({
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      const newDonation = new Donation({
+      await new Donation({
         donorEmail: cleanDonorEmail,
         donorName: metadata.donorName,
         mobileNumber: metadata.mobileNumber,
@@ -69,8 +81,7 @@ const recordVerifiedDonation = async ({
         orderId,
         paymentId,
         status: 'SUCCESS'
-      });
-      await newDonation.save({ session });
+      }).save({ session });
       await TreasuryReserve.findOneAndUpdate(
         { _id: getOrgConfig().reserveId },
         {
@@ -111,18 +122,12 @@ const sendReceiptBestEffort = async (email, name, amount, paymentId) => {
   }
 };
 
-/**
- * @param {unknown} error
- * @param {string} msg
- */
+/** @param {unknown} error @param {string} msg */
 const isDuplicateKeyError = (error, msg) =>
   Boolean(error && typeof error === 'object' && 'code' in error && error.code === 11000) ||
   msg.includes('duplicate key');
 
-/**
- * @param {HttpResponse} res
- * @param {unknown} error
- */
+/** @param {HttpResponse} res @param {unknown} error */
 const handleVerifyError = (res, error) => {
   const errObj = /** @type {{ status?: number, message?: string } | null | undefined} */ (error);
   if (errObj?.status === 503) return res.status(503).json({ error: errObj.message });
@@ -142,8 +147,7 @@ const handleVerifyError = (res, error) => {
 const buildOrderReceipt = (idempotencyKeyHeader) => {
   const raw = typeof idempotencyKeyHeader === 'string' ? idempotencyKeyHeader.trim() : '';
   if (raw.length >= 8 && raw.length <= 128) {
-    const hash = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 24);
-    return `rcpt_${hash}`;
+    return `rcpt_${crypto.createHash('sha256').update(raw).digest('hex').slice(0, 24)}`;
   }
   return `receipt_${Date.now()}`;
 };
@@ -155,13 +159,7 @@ router.post(
   validateBody(createOrderSchema),
   async (req, res) => {
     const { amount, donorEmail, donorName, mobileNumber, projectTitle } =
-      /** @type {{
-        amount: number,
-        donorEmail: string,
-        donorName: string,
-        mobileNumber: string,
-        projectTitle: string
-      }} */ (req.validatedBody);
+      /** @type {CreateOrderBody} */ (req.validatedBody);
     const emailCheck = validateEmailAddress(donorEmail);
     if (!emailCheck.valid || !emailCheck.email)
       return res.status(400).json({ error: emailCheck.error });
@@ -220,71 +218,64 @@ router.post(
       if (!parsed.ok) return res.status(400).json({ error: parsed.error });
       const { orderId, paymentId } = parsed;
       const { donorEmail, amount, donorName, mobileNumber, projectTitle } =
-        /** @type {{
-          donorEmail?: string,
-          amount?: number,
-          donorName?: string,
-          mobileNumber?: string,
-          projectTitle?: string
-        }} */ (req.validatedBody);
+        /** @type {VerifyPaymentBody} */ (req.validatedBody);
 
-    const reconciliation = await reconcilePaymentWithGateway({
-      orderId,
-      paymentId,
-      expectedAmountInr: amount ?? 0
-    });
-    if (!reconciliation.valid || typeof reconciliation.verifiedAmountInr !== 'number') {
-      logger.warn({ reason: reconciliation.reason }, 'Payment reconciliation failed');
-      return res
-        .status(400)
-        .json({ error: reconciliation.reason || 'Payment reconciliation failed.' });
-    }
-
-    const donorEmailCheck = validateEmailAddress(donorEmail);
-    if (!donorEmailCheck.valid || !donorEmailCheck.email)
-      return res.status(400).json({ error: donorEmailCheck.error });
-
-    await connectDB();
-    if (await Donation.findOne({ paymentId: { $eq: paymentId } })) {
-      return res
-        .status(200)
-        .json({ status: 'success', message: 'Payment already verified and recorded.' });
-    }
-
-    const metadata = sanitizeDonationMetadata({ donorName, mobileNumber, projectTitle });
-    const verifiedReconciliation = {
-      verifiedAmountInr: reconciliation.verifiedAmountInr,
-      currency: String(reconciliation.currency)
-    };
-    await recordVerifiedDonation({
-      cleanDonorEmail: donorEmailCheck.email,
-      metadata,
-      reconciliation: verifiedReconciliation,
-      orderId,
-      paymentId
-    });
-    await recordAudit({
-      req,
-      action: 'DONATION_VERIFIED',
-      actorEmail: donorEmailCheck.email,
-      targetResource: paymentId,
-      status: 'SUCCESS',
-      details: {
-        amount: reconciliation.verifiedAmountInr,
-        donorName: metadata.donorName,
-        projectTitle: metadata.projectTitle
+      const reconciliation = await reconcilePaymentWithGateway({
+        orderId,
+        paymentId,
+        expectedAmountInr: amount ?? 0
+      });
+      if (!reconciliation.valid || typeof reconciliation.verifiedAmountInr !== 'number') {
+        logger.warn({ reason: reconciliation.reason }, 'Payment reconciliation failed');
+        return res
+          .status(400)
+          .json({ error: reconciliation.reason || 'Payment reconciliation failed.' });
       }
-    });
-    await sendReceiptBestEffort(
-      donorEmailCheck.email,
-      metadata.donorName,
-      reconciliation.verifiedAmountInr,
-      paymentId
-    );
-    return res.status(200).json({ status: 'success', message: 'Donation verified.' });
-  } catch (error) {
-    return handleVerifyError(res, error);
-  }
+
+      const donorEmailCheck = validateEmailAddress(donorEmail);
+      if (!donorEmailCheck.valid || !donorEmailCheck.email)
+        return res.status(400).json({ error: donorEmailCheck.error });
+
+      await connectDB();
+      if (await Donation.findOne({ paymentId: { $eq: paymentId } })) {
+        return res
+          .status(200)
+          .json({ status: 'success', message: 'Payment already verified and recorded.' });
+      }
+
+      const metadata = sanitizeDonationMetadata({ donorName, mobileNumber, projectTitle });
+      await recordVerifiedDonation({
+        cleanDonorEmail: donorEmailCheck.email,
+        metadata,
+        reconciliation: {
+          verifiedAmountInr: reconciliation.verifiedAmountInr,
+          currency: String(reconciliation.currency)
+        },
+        orderId,
+        paymentId
+      });
+      await recordAudit({
+        req,
+        action: 'DONATION_VERIFIED',
+        actorEmail: donorEmailCheck.email,
+        targetResource: paymentId,
+        status: 'SUCCESS',
+        details: {
+          amount: reconciliation.verifiedAmountInr,
+          donorName: metadata.donorName,
+          projectTitle: metadata.projectTitle
+        }
+      });
+      await sendReceiptBestEffort(
+        donorEmailCheck.email,
+        metadata.donorName,
+        reconciliation.verifiedAmountInr,
+        paymentId
+      );
+      return res.status(200).json({ status: 'success', message: 'Donation verified.' });
+    } catch (error) {
+      return handleVerifyError(res, error);
+    }
   }
 );
 

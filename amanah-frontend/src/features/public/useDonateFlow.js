@@ -2,26 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api';
 import orgConfig from '../../config/orgConfig';
-import { validateEmailAddress, validatePhoneNumber } from '../../utils/validation';
-
-const createIdempotencyKey = () =>
-  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `ord_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
-
-const loadRazorpayScript = () =>
-  new Promise((resolve) => {
-    if (window.Razorpay) {
-      resolve(true);
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.async = true;
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
+import { validateEmailAddress } from '../../utils/validation';
+import {
+  buildGeneralDonationPayload,
+  buildPaymentVerifyPayload,
+  createIdempotencyKey,
+  extractDonateError,
+  getPaymentVerifyErrorMessage,
+  loadRazorpayScript,
+  validateDonationInput
+} from './donateHelpers';
 
 export function useDonateFlow() {
   const navigate = useNavigate();
@@ -79,7 +69,7 @@ export function useDonateFlow() {
       if (retryAfter) setResendCooldown(Number(retryAfter));
       setMessage({
         type: 'error',
-        text: apiErr?.response?.data?.error || apiErr?.message || 'Failed to send verification OTP.'
+        text: extractDonateError(err, 'Failed to send verification OTP.')
       });
     } finally {
       setIsSendingOtp(false);
@@ -127,13 +117,7 @@ export function useDonateFlow() {
     orderKeyRef.current = idempotencyKey;
     const { data: order } = await api.post(
       '/api/payment/create-order',
-      {
-        amount: donationAmount,
-        donorEmail,
-        mobileNumber,
-        donorName,
-        projectTitle: 'General Donation'
-      },
+      buildGeneralDonationPayload({ amount: donationAmount, donorEmail, mobileNumber, donorName }),
       { headers: { 'Idempotency-Key': idempotencyKey } }
     );
     const options = {
@@ -144,16 +128,16 @@ export function useDonateFlow() {
       /** @param {import('../../types/domain').RazorpaySuccessResponse} response */
       handler: async (response) => {
         try {
-          const verifyRes = await api.post('/api/payment/verify', {
-            razorpay_order_id: response.razorpay_order_id,
-            razorpay_payment_id: response.razorpay_payment_id,
-            razorpay_signature: response.razorpay_signature,
-            donorEmail,
-            amount: donationAmount,
-            donorName,
-            mobileNumber,
-            projectTitle: 'General Donation'
-          });
+          const verifyRes = await api.post(
+            '/api/payment/verify',
+            buildPaymentVerifyPayload({
+              response,
+              donorEmail,
+              amount: donationAmount,
+              donorName,
+              mobileNumber
+            })
+          );
           if (verifyRes.data.status === 'success') {
             const receiptState = {
               amount: donationAmount,
@@ -177,19 +161,7 @@ export function useDonateFlow() {
           }
         } catch (err) {
           const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
-          const status = apiErr?.response?.status ?? 0;
-          const isRecoverable = !apiErr?.response || status >= 500 || apiErr?.code === 'ECONNABORTED';
-          if (isRecoverable && response.razorpay_payment_id) {
-            setMessage({
-              type: 'success',
-              text: `Payment received (${response.razorpay_payment_id}) — confirmation is pending. Please do NOT pay again; our webhook will reconcile and email your receipt shortly.`
-            });
-          } else {
-            setMessage({
-              type: 'error',
-              text: `Verification error: ${apiErr?.response?.data?.error || apiErr?.message || 'Verification error.'}`
-            });
-          }
+          setMessage(getPaymentVerifyErrorMessage(apiErr, response.razorpay_payment_id));
         } finally {
           setIsLoading(false);
         }
@@ -222,33 +194,15 @@ export function useDonateFlow() {
   /** @param {import('react').FormEvent<HTMLFormElement>} e */
   const handleDonation = async (e) => {
     e.preventDefault();
-    if (!donorName.trim()) {
-      setMessage({ type: 'error', text: 'Please enter your full name.' });
-      return;
-    }
-    if (donorName.trim().length > 100) {
-      setMessage({ type: 'error', text: 'Full Name cannot exceed 100 characters.' });
-      return;
-    }
-    const emailCheck = validateEmailAddress(donorEmail);
-    if (!emailCheck.valid) {
-      setMessage({ type: 'error', text: emailCheck.error || 'Invalid email address.' });
-      return;
-    }
-    if (!isEmailVerified) {
-      setMessage({
-        type: 'error',
-        text: 'Please verify your email address via OTP before proceeding.'
-      });
-      return;
-    }
-    const phoneCheck = validatePhoneNumber(mobileNumber);
-    if (!phoneCheck.valid) {
-      setMessage({ type: 'error', text: phoneCheck.error || 'Invalid phone number.' });
-      return;
-    }
-    if (Number(amount) <= 0) {
-      setMessage({ type: 'error', text: 'Please enter a valid donation amount.' });
+    const validationError = validateDonationInput({
+      donorName,
+      donorEmail,
+      isEmailVerified,
+      mobileNumber,
+      amount
+    });
+    if (validationError) {
+      setMessage({ type: 'error', text: validationError });
       return;
     }
     setIsLoading(true);
@@ -266,30 +220,10 @@ export function useDonateFlow() {
   };
 
   return {
-    donorName,
-    setDonorName,
-    mobileNumber,
-    setMobileNumber,
-    donorEmail,
-    setDonorEmail,
-    otp,
-    setOtp,
-    amount,
-    setAmount,
-    agreed,
-    setAgreed,
-    otpSent,
-    setOtpSent,
-    isEmailVerified,
-    setIsEmailVerified,
-    isSendingOtp,
-    isVerifyingOtp,
-    resendCooldown,
-    setResendCooldown,
-    isLoading,
-    message,
-    handleSendOtp,
-    handleVerifyOtp,
-    handleDonation
+    donorName, setDonorName, mobileNumber, setMobileNumber, donorEmail, setDonorEmail,
+    otp, setOtp, amount, setAmount, agreed, setAgreed, otpSent, setOtpSent,
+    isEmailVerified, setIsEmailVerified, isSendingOtp, isVerifyingOtp,
+    resendCooldown, setResendCooldown, isLoading, message,
+    handleSendOtp, handleVerifyOtp, handleDonation
   };
 }

@@ -103,6 +103,35 @@ export const issueAgentRecoveryCodes = async ({ adminId, email, count = DEFAULT_
 };
 
 /**
+ * @param {{ lockUntil?: Date | string | null }} agent
+ * @returns {boolean}
+ */
+const isAgentLocked = (agent) => Boolean(agent.lockUntil && new Date(agent.lockUntil) > new Date());
+
+/**
+ * Checks every stored hash without early exit so matching stays constant-time.
+ * @param {string[]} stored
+ * @param {string} normalized
+ * @returns {string | null}
+ */
+const findMatchingRecoveryHash = (stored, normalized) => {
+  const candidateHash = hashRecoveryCode(normalized);
+  let matchedHash = null;
+  for (const h of stored) {
+    if (constantTimeHexEqual(h, candidateHash)) {
+      matchedHash = h;
+    }
+  }
+  return matchedHash;
+};
+
+/**
+ * @param {unknown} hashes
+ * @returns {number}
+ */
+const countRemainingCodes = (hashes) => (Array.isArray(hashes) ? hashes.length : 0);
+
+/**
  * @param {{ adminId?: unknown, email?: string, recoveryCode: string }} params
  */
 export const consumeRecoveryCode = async ({ adminId, email, recoveryCode }) => {
@@ -120,7 +149,7 @@ export const consumeRecoveryCode = async ({ adminId, email, recoveryCode }) => {
   if (!agent) {
     return { ok: false, reason: 'AuthorizedAgent not found' };
   }
-  if (agent.lockUntil && new Date(agent.lockUntil) > new Date()) {
+  if (isAgentLocked(agent)) {
     return { ok: false, reason: 'Agent account locked' };
   }
 
@@ -129,13 +158,7 @@ export const consumeRecoveryCode = async ({ adminId, email, recoveryCode }) => {
     return { ok: false, reason: 'No recovery codes configured' };
   }
 
-  const candidateHash = hashRecoveryCode(normalized);
-  let matchedHash = null;
-  for (const h of stored) {
-    if (constantTimeHexEqual(h, candidateHash)) {
-      matchedHash = h;
-    }
-  }
+  const matchedHash = findMatchingRecoveryHash(stored, normalized);
   if (!matchedHash) {
     return { ok: false, reason: 'Invalid recovery code' };
   }
@@ -151,9 +174,6 @@ export const consumeRecoveryCode = async ({ adminId, email, recoveryCode }) => {
     return { ok: false, reason: 'Recovery code already consumed' };
   }
 
-  const remainingCodes = Array.isArray(updated.totpRecoveryCodeHashes)
-    ? updated.totpRecoveryCodeHashes.length
-    : 0;
-
+  const remainingCodes = countRemainingCodes(updated.totpRecoveryCodeHashes);
   return { ok: true, adminId: agent._id, method: 'recovery_code', remainingCodes };
 };

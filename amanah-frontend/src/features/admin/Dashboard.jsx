@@ -4,8 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import { logoutAndRedirect } from '../../utils/authLogout';
-import { formatMoney, orgConfig } from '../../config/orgConfig';
 import VaultUnlockForm from './VaultUnlockForm';
+import DashboardHeader from './DashboardHeader';
 import LedgerPanel from './LedgerPanel';
 import AidRequestsPanel from './AidRequestsPanel';
 
@@ -190,88 +190,18 @@ export default function Dashboard() {
 
   return (
     <div className="p-8 max-w-6xl mx-auto font-mono bg-white min-h-screen">
-      <header className="mb-8 border-b-2 border-black pb-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-4xl font-black uppercase text-[#284D3D]">
-            {orgConfig.shortName} Governance
-          </h1>
-          <p className="text-sm font-bold uppercase tracking-widest text-gray-600">
-            Secure Workstation | Authorized
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => queryClient.invalidateQueries({ queryKey: ['admin'] })}
-            className="border-2 border-black px-3 py-2 text-xs font-bold uppercase tracking-widest hover:bg-gray-100"
-          >
-            Refresh
-          </button>
-          <button
-            type="button"
-            onClick={() => setLiveEnabled((p) => !p)}
-            className="border-2 border-black px-3 py-2 text-xs font-bold uppercase tracking-widest hover:bg-gray-100"
-          >
-            {liveEnabled ? '● Live (30s)' : '○ Paused'}
-          </button>
-          <button
-            type="button"
-            disabled={loggingOut}
-            onClick={handleLogout}
-            className="border-2 border-black bg-black text-white px-5 py-2 text-xs font-bold uppercase tracking-widest hover:bg-red-700 hover:border-red-700 disabled:opacity-50"
-          >
-            {loggingOut ? 'Locking...' : 'Lock Vault & Logout'}
-          </button>
-        </div>
-      </header>
-
-      {dataError && (
-        <div
-          role="alert"
-          className="mb-6 border-2 border-red-600 bg-red-50 p-4 text-xs font-bold text-red-700 flex items-center justify-between gap-4"
-        >
-          <span>{dataError.response?.data?.error || 'Failed to load dashboard data.'}</span>
-          <button
-            type="button"
-            onClick={() => queryClient.invalidateQueries({ queryKey: ['admin'] })}
-            className="border border-red-700 px-3 py-1 uppercase hover:bg-red-700 hover:text-white"
-          >
-            Retry
-          </button>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-        {[
-          { label: 'Total Received', val: analytics.totalDonated, color: 'bg-green-800' },
-          { label: 'Total Spent', val: analytics.totalSpent || 0, color: 'bg-red-800' },
-          { label: 'Current Reserve', val: analytics.balance, color: 'bg-blue-800' }
-        ].map((kpi) => (
-          <div key={kpi.label} className={`${kpi.color} text-white p-6 shadow-lg`}>
-            <h2 className="text-xs uppercase tracking-widest opacity-90">{kpi.label}</h2>
-            <p className="text-3xl font-black mt-2">
-              {analyticsQuery.isLoading ? '...' : formatMoney(kpi.val)}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      <nav aria-label="Governance sections" className="flex gap-2 mb-8 border-b-2 border-black pb-3">
-        {[
-          { id: 'ledger', label: 'Ledger & Reports' },
-          { id: 'aid-requests', label: 'Aid Requests Queue' }
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-2 text-xs font-bold uppercase border-2 border-black ${activeTab === tab.id ? 'bg-black text-white' : 'bg-white text-black hover:bg-gray-100'
-              }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </nav>
+      <DashboardHeader
+        liveEnabled={liveEnabled}
+        loggingOut={loggingOut}
+        dataError={dataError}
+        analytics={analytics}
+        isAnalyticsLoading={analyticsQuery.isLoading}
+        activeTab={activeTab}
+        onRefresh={() => queryClient.invalidateQueries({ queryKey: ['admin'] })}
+        onToggleLive={() => setLiveEnabled((p) => !p)}
+        onLogout={handleLogout}
+        onSelectTab={setActiveTab}
+      />
 
       {activeTab === 'ledger' ? (
         <LedgerPanel

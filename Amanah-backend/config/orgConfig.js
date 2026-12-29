@@ -6,6 +6,7 @@ const readJsonIfConfigured = () => {
   const configPath = (process.env.ORG_CONFIG_PATH || '').trim();
   if (!configPath) return {};
   const resolved = path.resolve(configPath);
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- fixed config path
   const raw = fs.readFileSync(resolved, 'utf8');
   return JSON.parse(raw);
 };
@@ -17,8 +18,37 @@ const parseCsv = (val) =>
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 
-/** @param {unknown} str */
-const escapeRegExp = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** @param {string} label */
+const isHostnameLabel = (label) => /^[a-z0-9-]+$/i.test(label);
+
+/**
+ * @param {string} origin
+ * @param {string[]} domains
+ */
+const matchesAllowedDomain = (origin, domains) => {
+  if (typeof origin !== 'string') return false;
+  const lower = origin.toLowerCase();
+  if (!lower.startsWith('https://')) return false;
+  const host = lower.slice(8);
+  return domains.some((domain) => {
+    const normalized = domain.toLowerCase();
+    if (host === normalized) return true;
+    if (!host.endsWith(`.${normalized}`)) return false;
+    return isHostnameLabel(host.slice(0, -(normalized.length + 1)));
+  });
+};
+
+/**
+ * @param {string} origin
+ * @param {string} prefix
+ */
+const matchesPreviewOrigin = (origin, prefix) => {
+  if (typeof origin !== 'string') return false;
+  const lower = origin.toLowerCase();
+  const start = `https://${prefix.toLowerCase()}-`;
+  if (!lower.startsWith(start) || !lower.endsWith('.vercel.app')) return false;
+  return isHostnameLabel(lower.slice(start.length, -'.vercel.app'.length));
+};
 
 /**
  * @param {unknown} envVal
@@ -94,18 +124,18 @@ export const getOrgConfig = () => {
     serviceName: pickStr(env.SERVICE_NAME, fileCfg.serviceName, 'aid-platform-backend'),
     allowedDomains: resolveAllowedDomains(env.ALLOWED_ORIGIN_DOMAINS, fileCfg.allowedDomains),
     vercelPreviewPrefix: pickStr(env.VERCEL_PREVIEW_PREFIX, fileCfg.vercelPreviewPrefix, ''),
+    /** @returns {{ test: (value: string) => boolean } | null} */
     buildAllowedDomainPattern() {
       if (!this.allowedDomains.length) return null;
-      const body = this.allowedDomains.map(escapeRegExp).join('|');
-      return new RegExp(`^https://([a-z0-9-]+\\.)?(${body})$`, 'i');
+      const domains = [...this.allowedDomains];
+      return { test: (origin) => matchesAllowedDomain(origin, domains) };
     },
+    /** @returns {{ test: (value: string) => boolean } | null} */
     buildPreviewOriginPattern() {
       if (process.env.ALLOW_VERCEL_PREVIEWS !== 'true') return null;
       if (this.vercelPreviewPrefix) {
-        return new RegExp(
-          `^https://${escapeRegExp(this.vercelPreviewPrefix)}-[a-z0-9-]+\\.vercel\\.app$`,
-          'i'
-        );
+        const prefix = this.vercelPreviewPrefix;
+        return { test: (origin) => matchesPreviewOrigin(origin, prefix) };
       }
       return /^https:\/\/[a-z0-9-]+\.vercel\.app$/i;
     },

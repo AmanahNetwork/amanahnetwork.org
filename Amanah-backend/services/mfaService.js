@@ -125,6 +125,33 @@ const constantTimeEqualText = (a, b) => {
 };
 
 /**
+ * @param {number} step
+ * @param {number | null | undefined} lastUsedStep
+ * @returns {boolean}
+ */
+const isTotpStepEligible = (step, lastUsedStep) =>
+  step >= 0 && !(typeof lastUsedStep === 'number' && step <= lastUsedStep);
+
+/**
+ * @param {Uint8Array} secretBuf
+ * @param {string} normalizedCode
+ * @param {number} currentStep
+ * @param {number | null | undefined} lastUsedStep
+ * @returns {number | null}
+ */
+const findMatchingTotpStep = (secretBuf, normalizedCode, currentStep, lastUsedStep) => {
+  for (let offset = -TOTP_WINDOW; offset <= TOTP_WINDOW; offset += 1) {
+    const step = currentStep + offset;
+    if (!isTotpStepEligible(step, lastUsedStep)) continue;
+    const expected = generateHotp(secretBuf, step);
+    if (constantTimeEqualText(expected, normalizedCode)) {
+      return step;
+    }
+  }
+  return null;
+};
+
+/**
  * @param {string} secretBase32
  * @param {string} code
  * @param {number | null | undefined} lastUsedStep
@@ -143,20 +170,12 @@ const verifyTotpAgainstSecret = (secretBase32, code, lastUsedStep, nowMs = Date.
   }
 
   const currentStep = Math.floor(nowMs / 1000 / TOTP_STEP_SECONDS);
-
-  for (let offset = -TOTP_WINDOW; offset <= TOTP_WINDOW; offset += 1) {
-    const step = currentStep + offset;
-    if (step < 0) continue;
-    if (typeof lastUsedStep === 'number' && step <= lastUsedStep) {
-      continue;
-    }
-    const expected = generateHotp(secretBuf, step);
-    if (constantTimeEqualText(expected, normalizedCode)) {
-      return { valid: true, step };
-    }
+  const matchedStep = findMatchingTotpStep(secretBuf, normalizedCode, currentStep, lastUsedStep);
+  if (matchedStep === null) {
+    return { valid: false, reason: 'TOTP mismatch or replayed code' };
   }
 
-  return { valid: false, reason: 'TOTP mismatch or replayed code' };
+  return { valid: true, step: matchedStep };
 };
 
 /**
@@ -169,6 +188,28 @@ const resolveAgentQuery = ({ adminId, email }) => {
   }
   if (email) {
     return { email: String(email).trim().toLowerCase() };
+  }
+  return null;
+};
+
+/**
+ * @param {{
+ *   lockUntil?: Date | string | null,
+ *   totpEnabled?: boolean,
+ *   totpSecretEncrypted?: string | null
+ * }} agent
+ * @param {string | undefined} totpCode
+ * @returns {string | null}
+ */
+const checkAgentTotpPreconditions = (agent, totpCode) => {
+  if (agent.lockUntil && new Date(agent.lockUntil) > new Date()) {
+    return 'Agent account locked';
+  }
+  if (!totpCode) {
+    return 'No step-up factor provided';
+  }
+  if (!agent.totpEnabled || !agent.totpSecretEncrypted) {
+    return 'TOTP not enrolled';
   }
   return null;
 };
@@ -192,16 +233,9 @@ export const verifyAdminStepUp = async ({ adminId, email, totpCode }) => {
     return { ok: false, reason: 'AuthorizedAgent not found' };
   }
 
-  if (agent.lockUntil && new Date(agent.lockUntil) > new Date()) {
-    return { ok: false, reason: 'Agent account locked' };
-  }
-
-  if (!totpCode) {
-    return { ok: false, reason: 'No step-up factor provided' };
-  }
-
-  if (!agent.totpEnabled || !agent.totpSecretEncrypted) {
-    return { ok: false, reason: 'TOTP not enrolled' };
+  const preconditionError = checkAgentTotpPreconditions(agent, totpCode);
+  if (preconditionError) {
+    return { ok: false, reason: preconditionError };
   }
 
   const secretBase32 = decryptTotpSecret(agent.totpSecretEncrypted);
@@ -209,7 +243,7 @@ export const verifyAdminStepUp = async ({ adminId, email, totpCode }) => {
     return { ok: false, reason: 'Unable to decrypt TOTP secret' };
   }
 
-  const check = verifyTotpAgainstSecret(secretBase32, totpCode, agent.lastUsedTotpStep);
+  const check = verifyTotpAgainstSecret(secretBase32, /** @type {string} */ (totpCode), agent.lastUsedTotpStep);
   if (!check.valid) {
     return { ok: false, reason: check.reason };
   }

@@ -197,6 +197,27 @@ export const enforceAdminIpAllowlist = (req, res, next) => {
   return next();
 };
 
+/** @param {AppJwtPayload} decoded */
+const isAdminVaultToken = (decoded) =>
+  Boolean(decoded.vaultUnlocked && decoded.role === 'ADMIN' && decoded.id);
+
+/**
+ * @param {AppJwtPayload} auth
+ * @param {AppJwtPayload} stepUpCookie
+ */
+const isStepUpExpired = (auth, stepUpCookie) => {
+  const effectiveExp = resolveStepUpExp(stepUpCookie, auth);
+  return !effectiveExp || effectiveExp <= Math.floor(Date.now() / 1000);
+};
+
+/**
+ * @param {AppJwtPayload} auth
+ * @param {AppJwtPayload} stepUpCookie
+ */
+const isStaticKeyBlocked = (auth, stepUpCookie) =>
+  process.env.NODE_ENV === 'production' &&
+  (auth.authMethod || stepUpCookie.authMethod) === 'static_key';
+
 /**
  * @param {AuthenticatedHttpRequest} req
  * @param {HttpResponse} res
@@ -217,29 +238,22 @@ const adminAuth = async (req, res, next) => {
     }
     const decoded = /** @type {AppJwtPayload} */ (rawDecoded);
     await connectDB();
-    if (decoded.vaultUnlocked && decoded.role === 'ADMIN' && decoded.id) {
+    if (isAdminVaultToken(decoded)) {
       return authorizeAdminToken(req, res, next, {
         decoded,
         jwtSecret,
         systemAdminId: getSystemAdminId()
       });
     }
-    if (decoded.role === 'AGENT') {
-      return authorizeAgentToken(req, res, next, decoded);
-    }
+    if (decoded.role === 'AGENT') return authorizeAgentToken(req, res, next, decoded);
     return res.status(403).json({ error: 'Access Denied. Insufficient permissions.' });
   } catch (err) {
-    const errMessage = err instanceof Error ? err.message : String(err);
-    logger.error({ err: errMessage }, 'Auth middleware JWT verification error');
+    logger.error({ err: err instanceof Error ? err.message : String(err) }, 'Auth middleware JWT verification error');
     return res.status(401).json({ error: 'Invalid or expired session token.' });
   }
 };
 
-/**
- * @param {AuthenticatedHttpRequest} req
- * @param {HttpResponse} res
- * @param {NextFunction} next
- */
+/** @param {AuthenticatedHttpRequest} req @param {HttpResponse} res @param {NextFunction} next */
 export const requireVaultStepUp = (req, res, next) => {
   const auth = req.authClaims;
   if (!auth || auth.role !== 'ADMIN')
@@ -247,35 +261,22 @@ export const requireVaultStepUp = (req, res, next) => {
 
   const stepUpCookie = verifyStepUpCookie(req, process.env.JWT_SECRET, auth.sub || req.user?._id);
   if (!stepUpCookie) return res.status(428).json({ error: 'Step-up MFA verification required.' });
-
-  const effectiveExp = resolveStepUpExp(stepUpCookie, auth);
-  if (!effectiveExp || effectiveExp <= Math.floor(Date.now() / 1000)) {
+  if (isStepUpExpired(auth, stepUpCookie))
     return res.status(428).json({ error: 'Step-up MFA verification expired.' });
-  }
-  const method = auth.authMethod || stepUpCookie.authMethod;
-  if (process.env.NODE_ENV === 'production' && method === 'static_key') {
+  if (isStaticKeyBlocked(auth, stepUpCookie))
     return res.status(403).json({ error: 'Static vault key session is not permitted.' });
-  }
   return next();
 };
 
-/**
- * @param {...string} roles
- * @returns {RequestHandler}
- */
-export const requireRole =
-  (...roles) =>
-  (req, res, next) => {
+/** @param {...string} roles @returns {RequestHandler} */
+export const requireRole = (...roles) => (req, res, next) => {
     if (!req.user || !req.user.role || !roles.includes(req.user.role)) {
       return res.status(403).json({ error: 'Access Denied. Insufficient role privileges.' });
     }
     return next();
   };
 
-/**
- * @param {string} permission
- * @returns {RequestHandler}
- */
+/** @param {string} permission @returns {RequestHandler} */
 export const requirePermission = (permission) => (req, res, next) => {
   if (req.user?.role === 'ADMIN') return next();
   const perms = Array.isArray(req.user?.permissions) ? req.user.permissions : [];

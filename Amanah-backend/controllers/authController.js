@@ -16,91 +16,118 @@ import logger from '../utils/logger.js';
 export { forgotPassword, resetPassword, sendOtp, verifyOtp } from './authOtpController.js';
 
 /**
+ * @typedef {{
+ *   _id: unknown,
+ *   name?: string,
+ *   email?: string,
+ *   password?: string,
+ *   isVerified?: boolean,
+ *   lockUntil?: Date | string | null,
+ *   tokenVersion?: number,
+ *   failedLoginAttempts?: number,
+ *   save: () => Promise<unknown>
+ * }} LoginAgentDoc
+ */
+
+/** @param {Record<string, unknown>} [body] */
+const parseLoginCredentials = (body = {}) => {
+  const { email, password } = body;
+  if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
+    return { ok: false, error: 'Email and password are required strings.' };
+  }
+  const emailCheck = validateEmailAddress(email);
+  const cleanEmail = emailCheck.valid ? emailCheck.email : email.toLowerCase().trim();
+  return { ok: true, cleanEmail, password };
+};
+
+/**
  * @param {HttpRequest} req
  * @param {HttpResponse} res
+ * @param {LoginAgentDoc} agent
  */
-export async function login(req, res) {
-  try {
-    await connectDB();
-    const { email, password } = req.body || {};
-    if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
-      return res.status(400).json({ error: 'Email and password are required strings.' });
-    }
+const checkAgentLoginEligibility = async (req, res, agent) => {
+  if (agent.lockUntil && new Date(agent.lockUntil).getTime() > Date.now()) {
+    const mins = getRemainingLockMinutes(agent.lockUntil);
+    await recordAudit({
+      req,
+      action: 'LOGIN_LOCKED',
+      actorId: agent._id,
+      actorEmail: agent.email,
+      actorRole: 'AGENT',
+      status: 'BLOCKED',
+      details: { remainingMinutes: mins }
+    });
+    return res
+      .status(429)
+      .json({ error: `Account temporarily locked. Try again in ${mins} minute(s).` });
+  }
+  if (!agent.isVerified) {
+    await recordAudit({
+      req,
+      action: 'LOGIN_FAILED',
+      actorId: agent._id,
+      actorEmail: agent.email,
+      actorRole: 'AGENT',
+      status: 'BLOCKED',
+      details: { reason: 'Unverified agent account' }
+    });
+    return res.status(403).json({ error: 'Agent account is pending verification.' });
+  }
+  return null;
+};
 
-    const emailCheck = validateEmailAddress(email);
-    const cleanEmail = emailCheck.valid ? emailCheck.email : email.toLowerCase().trim();
-    const jwtSecret = process.env.JWT_SECRET;
-    if (!jwtSecret)
-      return res.status(500).json({ error: 'Server Configuration Error: JWT_SECRET missing' });
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ * @param {LoginAgentDoc} agent
+ * @param {string} jwtSecret
+ */
+const completeAgentLogin = async (req, res, agent, jwtSecret) => {
+  await clearLoginLock(agent);
+  const token = jwt.sign(
+    { id: agent._id, role: 'AGENT', tv: agent.tokenVersion ?? 0 },
+    jwtSecret,
+    { expiresIn: '1h' }
+  );
+  res.cookie('token', token, getSecureCookieOptions(3600000));
+  const csrfToken = issueCsrfToken(req, res, { rotate: true });
+  await recordAudit({
+    req,
+    action: 'AGENT_LOGIN',
+    actorId: agent._id,
+    actorEmail: agent.email,
+    actorRole: 'AGENT',
+    status: 'SUCCESS'
+  });
+  return res.status(200).json({
+    message: 'Login Successful',
+    csrfToken,
+    user: { id: agent._id, name: agent.name, email: agent.email, role: 'AGENT' }
+  });
+};
 
-    const agent = await AuthorizedAgent.findOne({ email: cleanEmail }).select('+password');
-    if (agent) {
-      if (agent.lockUntil && new Date(agent.lockUntil).getTime() > Date.now()) {
-        const mins = getRemainingLockMinutes(agent.lockUntil);
-        await recordAudit({
-          req,
-          action: 'LOGIN_LOCKED',
-          actorId: agent._id,
-          actorEmail: agent.email,
-          actorRole: 'AGENT',
-          status: 'BLOCKED',
-          details: { remainingMinutes: mins }
-        });
-        return res
-          .status(429)
-          .json({ error: `Account temporarily locked. Try again in ${mins} minute(s).` });
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ * @param {LoginAgentDoc | null} agent
+ * @param {string | undefined} cleanEmail
+ */
+const rejectInvalidLogin = async (req, res, agent, cleanEmail) => {
+  if (agent) {
+    await handleFailedLogin(agent);
+    await recordAudit({
+      req,
+      action: 'LOGIN_FAILED',
+      actorId: agent._id,
+      actorEmail: cleanEmail,
+      actorRole: 'AGENT',
+      status: 'FAILED',
+      details: {
+        reason: 'Invalid password credentials',
+        failedLoginAttempts: agent.failedLoginAttempts
       }
-      if (!agent.isVerified) {
-        await recordAudit({
-          req,
-          action: 'LOGIN_FAILED',
-          actorId: agent._id,
-          actorEmail: agent.email,
-          actorRole: 'AGENT',
-          status: 'BLOCKED',
-          details: { reason: 'Unverified agent account' }
-        });
-        return res.status(403).json({ error: 'Agent account is pending verification.' });
-      }
-      if (agent.password && (await bcrypt.compare(password, agent.password))) {
-        await clearLoginLock(agent);
-        const token = jwt.sign(
-          { id: agent._id, role: 'AGENT', tv: agent.tokenVersion ?? 0 },
-          jwtSecret,
-          { expiresIn: '1h' }
-        );
-        res.cookie('token', token, getSecureCookieOptions(3600000));
-        const csrfToken = issueCsrfToken(req, res, { rotate: true });
-        await recordAudit({
-          req,
-          action: 'AGENT_LOGIN',
-          actorId: agent._id,
-          actorEmail: agent.email,
-          actorRole: 'AGENT',
-          status: 'SUCCESS'
-        });
-        return res.status(200).json({
-          message: 'Login Successful',
-          csrfToken,
-          user: { id: agent._id, name: agent.name, email: agent.email, role: 'AGENT' }
-        });
-      }
-      await handleFailedLogin(agent);
-      await recordAudit({
-        req,
-        action: 'LOGIN_FAILED',
-        actorId: agent._id,
-        actorEmail: cleanEmail,
-        actorRole: 'AGENT',
-        status: 'FAILED',
-        details: {
-          reason: 'Invalid password credentials',
-          failedLoginAttempts: agent.failedLoginAttempts
-        }
-      });
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-
+    });
+  } else {
     await recordAudit({
       req,
       action: 'LOGIN_FAILED',
@@ -109,7 +136,35 @@ export async function login(req, res) {
       status: 'FAILED',
       details: { reason: 'Invalid credentials or unverified account' }
     });
-    return res.status(401).json({ error: 'Invalid credentials' });
+  }
+  return res.status(401).json({ error: 'Invalid credentials' });
+};
+
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
+export async function login(req, res) {
+  try {
+    await connectDB();
+    const creds = parseLoginCredentials(req.body);
+    if (!creds.ok) return res.status(400).json({ error: creds.error });
+
+    const jwtSecret = process.env.JWT_SECRET;
+    if (!jwtSecret) {
+      return res.status(500).json({ error: 'Server Configuration Error: JWT_SECRET missing' });
+    }
+
+    const agent = await AuthorizedAgent.findOne({ email: creds.cleanEmail }).select('+password');
+    if (!agent) return rejectInvalidLogin(req, res, null, creds.cleanEmail);
+
+    const blocked = await checkAgentLoginEligibility(req, res, agent);
+    if (blocked) return blocked;
+
+    if (agent.password && (await bcrypt.compare(String(creds.password), agent.password))) {
+      return completeAgentLogin(req, res, agent, jwtSecret);
+    }
+    return rejectInvalidLogin(req, res, agent, creds.cleanEmail);
   } catch (error) {
     logger.error(
       { err: error instanceof Error ? error.message : error },

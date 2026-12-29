@@ -88,7 +88,7 @@ const timingSafeHexEqual = (a, b) => {
  *   errors: AuditChainError[]
  * }} params
  */
-const checkSequence = ({ entry, label, previousRecord, allowSequenceGaps, errors }) => {
+const checkSequenceOrder = ({ entry, label, previousRecord, allowSequenceGaps, errors }) => {
   const prevSeq = previousRecord?.seq ?? 0;
   const entrySeq = entry.seq ?? 0;
   const expectedPrevSeq = prevSeq + 1;
@@ -110,6 +110,17 @@ const checkSequence = ({ entry, label, previousRecord, allowSequenceGaps, errors
       message: `Sequence ${entry.seq} is not greater than previous ${previousRecord?.seq}.`
     });
   }
+};
+
+/**
+ * @param {{
+ *   entry: AuditLogEntry,
+ *   label: string,
+ *   previousRecord: AuditLogEntry | null,
+ *   errors: AuditChainError[]
+ * }} params
+ */
+const checkPreviousHashLink = ({ entry, label, previousRecord, errors }) => {
   if (entry.previousHash !== previousRecord?.entryHash) {
     errors.push({
       code: 'CHAIN_BREAK',
@@ -120,6 +131,20 @@ const checkSequence = ({ entry, label, previousRecord, allowSequenceGaps, errors
       message: `previousHash does not match entryHash of seq ${previousRecord?.seq}.`
     });
   }
+};
+
+/**
+ * @param {{
+ *   entry: AuditLogEntry,
+ *   label: string,
+ *   previousRecord: AuditLogEntry | null,
+ *   allowSequenceGaps: boolean,
+ *   errors: AuditChainError[]
+ * }} params
+ */
+const checkSequence = ({ entry, label, previousRecord, allowSequenceGaps, errors }) => {
+  checkSequenceOrder({ entry, label, previousRecord, allowSequenceGaps, errors });
+  checkPreviousHashLink({ entry, label, previousRecord, errors });
 };
 
 /**

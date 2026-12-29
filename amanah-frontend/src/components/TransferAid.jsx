@@ -4,32 +4,20 @@ import api from '../api';
 import { logoutAndRedirect } from '../utils/authLogout';
 import VaultStepUpModal from './VaultStepUpModal';
 import TransferAidFields from './TransferAidFields';
-
-const TRANSFER_ENDPOINT = (
-  import.meta.env.VITE_SECRET_TRANSFER_PATH || '/api/admin/secure-aid-fund-transfer'
-).trim();
-const EMAIL_RE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-
-const emptyForm = () => ({
-  orgName: '',
-  address: '',
-  ciaNumber: '',
-  amount: '',
-  date: new Date().toISOString().split('T')[0],
-  accountNumber: '',
-  ifscCode: '',
-  email: ''
-});
-
-const createIdempotencyKey = () =>
-  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `tx_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+import {
+  buildNormalizedTransfer,
+  createIdempotencyKey,
+  emptyTransferForm,
+  executeTransferRequest,
+  extractApiErrorMessage,
+  formatTransferSuccessMessage,
+  validateTransferData
+} from './transferAidHelpers';
 
 /** @param {{ onAuthReset?: () => void }} props */
 export default function TransferAid({ onAuthReset }) {
   const navigate = useNavigate();
-  const [formData, setFormData] = useState(emptyForm);
+  const [formData, setFormData] = useState(emptyTransferForm);
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
   const [bankNote, setBankNote] = useState({ type: '', text: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -40,7 +28,7 @@ export default function TransferAid({ onAuthReset }) {
   const [stepUpError, setStepUpError] = useState('');
   const [isVerifyingStepUp, setIsVerifyingStepUp] = useState(false);
   const [pendingAttempt, setPendingAttempt] = useState(
-    /** @type {{ transferData: ReturnType<typeof buildNormalized>; idempotencyKey: string } | null} */ (
+    /** @type {{ transferData: ReturnType<typeof buildNormalizedTransfer>; idempotencyKey: string } | null} */ (
       null
     )
   );
@@ -55,34 +43,6 @@ export default function TransferAid({ onAuthReset }) {
     activeKeyRef.current = null;
     setFormData((prev) => ({ ...prev, [key]: value }));
   };
-
-  const buildNormalized = (src = formData) => ({
-    orgName: String(src.orgName || '').trim(),
-    address: String(src.address || '').trim(),
-    ciaNumber: String(src.ciaNumber || '').trim(),
-    amount: Number(src.amount),
-    date: new Date().toISOString().split('T')[0],
-    accountNumber: String(src.accountNumber || '').trim(),
-    ifscCode: String(src.ifscCode || '')
-      .trim()
-      .toUpperCase(),
-    email: String(src.email || '')
-      .trim()
-      .toLowerCase()
-  });
-
-  /**
-   * @param {ReturnType<typeof buildNormalized>} transferData
-   * @param {string} idempotencyKey
-   */
-  const executeTransferRequest = (transferData, idempotencyKey) =>
-    api.post(
-      TRANSFER_ENDPOINT,
-      { email: transferData.email, idempotencyKey, transferData },
-      {
-        headers: { 'Idempotency-Key': idempotencyKey }
-      }
-    );
 
   const verifyBankDetails = async () => {
     const acc = String(formData.accountNumber || '').trim();
@@ -130,25 +90,10 @@ export default function TransferAid({ onAuthReset }) {
   const handleTransfer = async () => {
     if (isSubmitting || isVerifyingStepUp || loggingOut) return;
     setStatusMsg({ type: '', text: '' });
-    const normalized = buildNormalized(formData);
-    if (!normalized.email || !EMAIL_RE.test(normalized.email)) {
-      setStatusMsg({
-        type: 'error',
-        text: 'Please enter a valid receiving organization email address.'
-      });
-      return;
-    }
-    if (
-      !normalized.orgName ||
-      !normalized.accountNumber ||
-      !normalized.ifscCode ||
-      !Number.isFinite(normalized.amount) ||
-      normalized.amount <= 0
-    ) {
-      setStatusMsg({
-        type: 'error',
-        text: 'Please fill in all required fields with a valid amount greater than 0.'
-      });
+    const normalized = buildNormalizedTransfer(formData);
+    const validationError = validateTransferData(normalized);
+    if (validationError) {
+      setStatusMsg({ type: 'error', text: validationError });
       return;
     }
     const idempotencyKey = activeKeyRef.current || createIdempotencyKey();
@@ -157,22 +102,11 @@ export default function TransferAid({ onAuthReset }) {
     try {
       const res = await executeTransferRequest(normalized, idempotencyKey);
       activeKeyRef.current = null;
-      setFormData(emptyForm());
+      setFormData(emptyTransferForm());
       setBankNote({ type: '', text: '' });
-      const txId = res?.data?.transactionId ? ` (Ref: ${res.data.transactionId})` : '';
-      const modeNote =
-        res?.data?.payoutMode === 'MANUAL_BOOKKEEPING'
-          ? ' Recorded on ledger — complete bank transfer manually if automated payouts are disabled.'
-          : '';
-      setStatusMsg({
-        type: 'success',
-        text: `Disbursement recorded and confirmation email triggered${txId}.${modeNote}`
-      });
+      setStatusMsg({ type: 'success', text: formatTransferSuccessMessage(res, true) });
     } catch (error) {
       const apiErr = /** @type {import('../types/domain').ApiErrorShape} */ (error);
-      const errorsList = Array.isArray(apiErr?.response?.data?.errors)
-        ? /** @type {Array<{ msg?: string }>} */ (apiErr.response.data.errors)
-        : [];
       if (apiErr?.response?.status === 428) {
         setPendingAttempt({ transferData: normalized, idempotencyKey });
         setStepUpError('');
@@ -189,7 +123,7 @@ export default function TransferAid({ onAuthReset }) {
       }
       setStatusMsg({
         type: 'error',
-        text: `Transfer failed: ${errorsList[0]?.msg || apiErr?.response?.data?.error || apiErr?.message || 'Unknown error'}`
+        text: `Transfer failed: ${extractApiErrorMessage(error, 'Unknown error')}`
       });
     } finally {
       setIsSubmitting(false);
@@ -218,28 +152,18 @@ export default function TransferAid({ onAuthReset }) {
         return;
       }
       const res = await executeTransferRequest(
-        pendingAttempt?.transferData || buildNormalized(formData),
+        pendingAttempt?.transferData || buildNormalizedTransfer(formData),
         pendingAttempt?.idempotencyKey || activeKeyRef.current || createIdempotencyKey()
       );
       activeKeyRef.current = null;
       setStepUpOpen(false);
       setPendingAttempt(null);
       setTotpCode('');
-      setFormData(emptyForm());
+      setFormData(emptyTransferForm());
       setBankNote({ type: '', text: '' });
-      const txId = res?.data?.transactionId ? ` (Ref: ${res.data.transactionId})` : '';
-      setStatusMsg({
-        type: 'success',
-        text: `Disbursement recorded and confirmation email triggered${txId}.`
-      });
+      setStatusMsg({ type: 'success', text: formatTransferSuccessMessage(res, false) });
     } catch (error) {
-      const apiErr = /** @type {import('../types/domain').ApiErrorShape} */ (error);
-      const errorsList = Array.isArray(apiErr?.response?.data?.errors)
-        ? /** @type {Array<{ msg?: string }>} */ (apiErr.response.data.errors)
-        : [];
-      setStepUpError(
-        errorsList[0]?.msg || apiErr?.response?.data?.error || 'Invalid or expired TOTP code.'
-      );
+      setStepUpError(extractApiErrorMessage(error, 'Invalid or expired TOTP code.'));
     } finally {
       setIsVerifyingStepUp(false);
     }
