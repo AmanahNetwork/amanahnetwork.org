@@ -17,73 +17,63 @@ const parseCsv = (val) =>
 
 const escapeRegExp = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const pickStr = (envVal, fileVal, fallback = '') =>
+  String(envVal || fileVal || fallback).trim();
+
+const resolveAllowedDomains = (envVal, fileDomains) => {
+  const fromFile = Array.isArray(fileDomains)
+    ? fileDomains.map((d) => String(d).toLowerCase().trim()).filter(Boolean)
+    : [];
+  return [...new Set([...parseCsv(envVal), ...fromFile])];
+};
+
+const resolveCurrency = (env, fileCfg) => {
+  const currency = pickStr(env.ORG_CURRENCY, fileCfg.currency, 'INR').toUpperCase();
+  const defaultSymbol = currency === 'INR' ? '₹' : `${currency} `;
+  return {
+    currency,
+    currencySymbol: env.ORG_CURRENCY_SYMBOL || fileCfg.currencySymbol || defaultSymbol,
+    reserveId: pickStr(env.ORG_RESERVE_ID, fileCfg.reserveId, `MAIN_${currency}`)
+  };
+};
+
+const resolveEmails = (env, fileCfg) => {
+  const contactEmail = pickStr(
+    env.CONTACT_RECEIVER_EMAIL || env.EMAIL_USER,
+    fileCfg.contactEmail,
+    ''
+  );
+  return {
+    contactEmail,
+    governanceEmail: pickStr(env.GOVERNANCE_EMAIL, fileCfg.governanceEmail, contactEmail)
+  };
+};
+
 export const getOrgConfig = () => {
+  const env = process.env;
   const fileCfg = readJsonIfConfigured();
-  const orgName = (process.env.ORG_NAME || fileCfg.name || 'Charity Platform').trim();
-  const orgShortName = (process.env.ORG_SHORT_NAME || fileCfg.shortName || orgName).trim();
-  const tagline = (
-    process.env.ORG_TAGLINE ||
-    fileCfg.tagline ||
-    'Transparent Community Aid Platform'
-  ).trim();
-  const currency = (process.env.ORG_CURRENCY || fileCfg.currency || 'INR').trim().toUpperCase();
-  const currencySymbol =
-    process.env.ORG_CURRENCY_SYMBOL ||
-    fileCfg.currencySymbol ||
-    (currency === 'INR' ? '₹' : `${currency} `);
-  const reserveId = (process.env.ORG_RESERVE_ID || fileCfg.reserveId || `MAIN_${currency}`).trim();
-  const locale = (process.env.ORG_LOCALE || fileCfg.locale || 'en-IN').trim();
-  const timeZone = (process.env.ORG_TIMEZONE || fileCfg.timeZone || 'Asia/Kolkata').trim();
-  const primaryColor = (process.env.ORG_PRIMARY_COLOR || fileCfg.primaryColor || '#284D3D').trim();
-  const accentColor = (process.env.ORG_ACCENT_COLOR || fileCfg.accentColor || '#C5A059').trim();
-  const logoUrl = (process.env.PUBLIC_LOGO_URL || fileCfg.logoUrl || '').trim();
-  const contactEmail = (
-    process.env.CONTACT_RECEIVER_EMAIL ||
-    process.env.EMAIL_USER ||
-    fileCfg.contactEmail ||
-    ''
-  ).trim();
-  const governanceEmail = (
-    process.env.GOVERNANCE_EMAIL ||
-    fileCfg.governanceEmail ||
-    contactEmail
-  ).trim();
-  const totpIssuer = (process.env.TOTP_ISSUER || fileCfg.totpIssuer || `${orgName} Vault`).trim();
-  const serviceName = (
-    process.env.SERVICE_NAME ||
-    fileCfg.serviceName ||
-    'aid-platform-backend'
-  ).trim();
-  const allowedDomains = [
-    ...parseCsv(process.env.ALLOWED_ORIGIN_DOMAINS),
-    ...(Array.isArray(fileCfg.allowedDomains)
-      ? fileCfg.allowedDomains.map((d) => String(d).toLowerCase().trim()).filter(Boolean)
-      : [])
-  ];
-  const vercelPreviewPrefix = (
-    process.env.VERCEL_PREVIEW_PREFIX ||
-    fileCfg.vercelPreviewPrefix ||
-    ''
-  ).trim();
+  const name = pickStr(env.ORG_NAME, fileCfg.name, 'Charity Platform');
+  const { currency, currencySymbol, reserveId } = resolveCurrency(env, fileCfg);
+  const { contactEmail, governanceEmail } = resolveEmails(env, fileCfg);
 
   return {
-    name: orgName,
-    shortName: orgShortName,
-    tagline,
+    name,
+    shortName: pickStr(env.ORG_SHORT_NAME, fileCfg.shortName, name),
+    tagline: pickStr(env.ORG_TAGLINE, fileCfg.tagline, 'Transparent Community Aid Platform'),
     currency,
     currencySymbol,
     reserveId,
-    locale,
-    timeZone,
-    primaryColor,
-    accentColor,
-    logoUrl,
+    locale: pickStr(env.ORG_LOCALE, fileCfg.locale, 'en-IN'),
+    timeZone: pickStr(env.ORG_TIMEZONE, fileCfg.timeZone, 'Asia/Kolkata'),
+    primaryColor: pickStr(env.ORG_PRIMARY_COLOR, fileCfg.primaryColor, '#284D3D'),
+    accentColor: pickStr(env.ORG_ACCENT_COLOR, fileCfg.accentColor, '#C5A059'),
+    logoUrl: pickStr(env.PUBLIC_LOGO_URL, fileCfg.logoUrl, ''),
     contactEmail,
     governanceEmail,
-    totpIssuer,
-    serviceName,
-    allowedDomains: [...new Set(allowedDomains)],
-    vercelPreviewPrefix,
+    totpIssuer: pickStr(env.TOTP_ISSUER, fileCfg.totpIssuer, `${name} Vault`),
+    serviceName: pickStr(env.SERVICE_NAME, fileCfg.serviceName, 'aid-platform-backend'),
+    allowedDomains: resolveAllowedDomains(env.ALLOWED_ORIGIN_DOMAINS, fileCfg.allowedDomains),
+    vercelPreviewPrefix: pickStr(env.VERCEL_PREVIEW_PREFIX, fileCfg.vercelPreviewPrefix, ''),
     buildAllowedDomainPattern() {
       if (!this.allowedDomains.length) return null;
       const body = this.allowedDomains.map(escapeRegExp).join('|');
