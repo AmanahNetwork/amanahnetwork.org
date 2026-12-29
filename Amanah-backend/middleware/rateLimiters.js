@@ -19,6 +19,7 @@ const extractNormalizedEmail = (req, field = 'email') => {
  *   keyGenerator?: (req: HttpRequest) => string;
  *   skipSuccessfulRequests?: boolean;
  *   failurePolicy?: 'fail-closed' | 'local-fallback';
+ *   tier?: 'redis' | 'l1-read';
  * }} options
  */
 const createRedisLimiter = ({
@@ -28,10 +29,11 @@ const createRedisLimiter = ({
   message,
   keyGenerator,
   skipSuccessfulRequests = false,
-  failurePolicy = 'local-fallback'
+  failurePolicy = 'local-fallback',
+  tier = 'redis'
 }) =>
   rateLimit({
-    store: createRedisRateLimitStore(windowMs, { prefix, failurePolicy }),
+    store: createRedisRateLimitStore(windowMs, { prefix, failurePolicy, tier }),
     windowMs,
     max,
     standardHeaders: true,
@@ -183,6 +185,7 @@ export const healthLimiter = createRedisLimiter({
   windowMs: 60 * 1000,
   max: 600,
   failurePolicy: 'local-fallback',
+  tier: 'l1-read',
   message: { error: 'Too many readiness checks. Please slow down.' }
 });
 
@@ -192,6 +195,7 @@ export const adminEdgeLimiter = createRedisLimiter({
   windowMs: 60 * 1000,
   max: 600,
   failurePolicy: 'local-fallback',
+  tier: 'l1-read',
   message: { error: 'Too many requests from this network. Please wait a moment.' }
 });
 
@@ -200,6 +204,7 @@ export const adminReadLimiter = createRedisLimiter({
   windowMs: 60 * 1000,
   max: 120,
   failurePolicy: 'local-fallback',
+  tier: 'l1-read',
   keyGenerator: (req) =>
     `admin_read:${(req.user?._id ? String(req.user._id) : '') || req.user?.id || req.user?.email || ipKeyGenerator(req.ip || '')}`,
   message: { error: 'Too many dashboard requests. Please wait a moment.' }

@@ -9,6 +9,7 @@ import { getAllowedOrigins, getSecretTransferPath, validateStartupEnv } from '..
 import { connectDB, isMongoCircuitOpen } from '../config/db.js';
 import { getOrgConfig } from '../config/orgConfig.js';
 import { dbGuard } from '../middleware/dbGuard.js';
+import { serverTimingMiddleware } from '../middleware/serverTiming.js';
 import { httpsRedirect, nosqlSanitizer } from '../middleware/security.js';
 import { createCsrfProtection, issueCsrfToken } from '../middleware/csrf.js';
 import { apiLimiter, healthLimiter } from '../middleware/rateLimiters.js';
@@ -42,6 +43,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Request-Id', requestId);
   next();
 });
+app.use(serverTimingMiddleware);
 
 const orgConfig = getOrgConfig();
 const allowedOrigins = new Set(getAllowedOrigins());
@@ -231,6 +233,7 @@ app.get('/api/ready', healthLimiter, async (req, res) => {
 });
 
 app.get('/', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
   res.send(`${orgConfig.name} API is running. Use /api/ for endpoints.`);
 });
 

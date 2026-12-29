@@ -113,25 +113,63 @@ const parseRedisIncrementResult = (result, windowMs) => {
 };
 
 /**
- * Create an Upstash Redis store for express-rate-limit with a tiered failure policy:
- * - 'fail-closed' (vault, transfers): blocks requests on Redis failure so security gates cannot be bypassed.
- * - 'local-fallback' (auth, otp, payments, api, contact): degrades to a bounded per-instance memory limiter
- *   so legitimate traffic survives brief Redis outages while emitting error logs for alerting.
- * @param {number} windowMs
- * @param {{ prefix?: string, failurePolicy?: 'local-fallback' | 'fail-closed' }} [options]
+ * @param {string} tier
+ * @returns {boolean}
  */
-export const createRedisRateLimitStore = (
-  windowMs,
-  { prefix = 'rl', failurePolicy = 'local-fallback' } = {}
-) => {
-  const localFallback = createBoundedMemoryFallback(windowMs);
-  const hasRedisConfig = Boolean(
+const shouldUseL1Memory = (tier) =>
+  tier === 'l1-read' && process.env.TWO_TIER_RATE_LIMIT === 'true';
+
+/**
+ * @param {string} prefix
+ * @param {ReturnType<typeof createBoundedMemoryFallback>} localFallback
+ */
+const createL1ReadStore = (prefix, localFallback) => ({
+  localKeys: true,
+  prefix: `${prefix}:l1:`,
+  /** @param {string} key */
+  async increment(key) {
+    return localFallback.increment(`l1:${prefix}:${key}`);
+  },
+  /** @param {string} key */
+  async decrement(key) {
+    localFallback.decrement(`l1:${prefix}:${key}`);
+  },
+  /** @param {string} key */
+  async resetKey(key) {
+    localFallback.resetKey(`l1:${prefix}:${key}`);
+  }
+});
+
+/** @returns {boolean} */
+const hasUpstashConfig = () =>
+  Boolean(
     (process.env.UPSTASH_REDIS_REST_URL || '').trim() &&
     (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
   );
 
+/**
+ * Create an Upstash Redis store for express-rate-limit with a tiered failure policy:
+ * - 'fail-closed' (vault, transfers): blocks requests on Redis failure so security gates cannot be bypassed.
+ * - 'local-fallback' (auth, otp, payments, api, contact): degrades to a bounded per-instance memory limiter
+ *   so legitimate traffic survives brief Redis outages while emitting error logs for alerting.
+ * - tier 'l1-read' + TWO_TIER_RATE_LIMIT=true: uses bounded in-memory L1 for low-risk read/health limiters
+ *   to avoid Redis round trips and save Upstash quota. Rollback: unset TWO_TIER_RATE_LIMIT or set to 'false'.
+ * @param {number} windowMs
+ * @param {{
+ *   prefix?: string,
+ *   failurePolicy?: 'local-fallback' | 'fail-closed',
+ *   tier?: 'redis' | 'l1-read'
+ * }} [options]
+ */
+export const createRedisRateLimitStore = (
+  windowMs,
+  { prefix = 'rl', failurePolicy = 'local-fallback', tier = 'redis' } = {}
+) => {
+  const localFallback = createBoundedMemoryFallback(windowMs);
+  if (shouldUseL1Memory(tier)) return createL1ReadStore(prefix, localFallback);
+
   // In non-production without Redis configured, use express-rate-limit's default MemoryStore cleanly
-  if (!hasRedisConfig && process.env.NODE_ENV !== 'production') {
+  if (!hasUpstashConfig() && process.env.NODE_ENV !== 'production') {
     return undefined;
   }
 
