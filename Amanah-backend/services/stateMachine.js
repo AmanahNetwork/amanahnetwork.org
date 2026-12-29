@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Declarative finite state machines for core workflows (zero external dependencies).
  * Enforces explicit states, role-checked transitions, and SLA deadlines.
@@ -96,19 +97,39 @@ export const AGENT_WORKFLOW = Object.freeze({
   }
 });
 
+/**
+ * @typedef {{
+ *   name: string,
+ *   initial: string,
+ *   states: readonly string[],
+ *   terminal: readonly string[],
+ *   slaHours?: Record<string, number>,
+ *   transitions: Record<string, Record<string, readonly string[]>>
+ * }} WorkflowDefinition
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
+const normalizeToken = (value) =>
+  String(value || '')
+    .trim()
+    .toUpperCase();
+
+/**
+ * @param {WorkflowDefinition} workflow
+ * @param {string} fromState
+ * @param {string} toState
+ * @param {string} actorRole
+ */
 export function assertTransition(workflow, fromState, toState, actorRole) {
   if (!workflow || !workflow.transitions) {
     return { ok: false, code: 'INVALID_WORKFLOW', error: 'Unknown workflow definition.' };
   }
-  const from = String(fromState || '')
-    .trim()
-    .toUpperCase();
-  const to = String(toState || '')
-    .trim()
-    .toUpperCase();
-  const role = String(actorRole || '')
-    .trim()
-    .toUpperCase();
+  const from = normalizeToken(fromState);
+  const to = normalizeToken(toState);
+  const role = normalizeToken(actorRole);
 
   if (!workflow.states.includes(from)) {
     return { ok: false, code: 'INVALID_FROM_STATE', error: `Invalid current state: ${from}` };
@@ -136,29 +157,44 @@ export function assertTransition(workflow, fromState, toState, actorRole) {
   return { ok: true, from, to, role };
 }
 
+/**
+ * @param {Record<string, unknown>} record
+ * @param {Record<string, number>} slaMap
+ * @param {number} nowMs
+ */
+const evaluateSlaBreach = (record, slaMap, nowMs) => {
+  const state = normalizeToken(record?.status);
+  const limitHours = slaMap[state];
+  if (!limitHours || record.slaEscalatedAt) return null;
+
+  const enteredAtRaw = record.statusChangedAt || record.updatedAt || record.createdAt;
+  const enteredAtMs = new Date(String(enteredAtRaw || '')).getTime();
+  if (!Number.isFinite(enteredAtMs)) return null;
+
+  const ageHours = (nowMs - enteredAtMs) / (60 * 60 * 1000);
+  if (ageHours < limitHours) return null;
+
+  return {
+    id: String(record._id),
+    status: state,
+    ageHours: Math.round(ageHours * 10) / 10,
+    slaHours: limitHours
+  };
+};
+
+/**
+ * @param {Array<Record<string, unknown>>} [records]
+ * @param {WorkflowDefinition} [workflow]
+ * @param {number} [nowMs]
+ */
 export function findSlaBreaches(records = [], workflow = AID_REQUEST_WORKFLOW, nowMs = Date.now()) {
+  /** @type {Array<{ id: string, status: string, ageHours: number, slaHours: number }>} */
   const breaches = [];
   const slaMap = workflow.slaHours || {};
 
   for (const record of records) {
-    const state = String(record?.status || '').toUpperCase();
-    const limitHours = slaMap[state];
-    if (!limitHours) continue;
-    if (record.slaEscalatedAt) continue;
-
-    const enteredAtRaw = record.statusChangedAt || record.updatedAt || record.createdAt;
-    const enteredAtMs = new Date(enteredAtRaw).getTime();
-    if (!Number.isFinite(enteredAtMs)) continue;
-
-    const ageHours = (nowMs - enteredAtMs) / (60 * 60 * 1000);
-    if (ageHours >= limitHours) {
-      breaches.push({
-        id: String(record._id),
-        status: state,
-        ageHours: Math.round(ageHours * 10) / 10,
-        slaHours: limitHours
-      });
-    }
+    const breach = evaluateSlaBreach(record, slaMap, nowMs);
+    if (breach) breaches.push(breach);
   }
 
   return breaches;
