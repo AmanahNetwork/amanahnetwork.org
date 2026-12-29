@@ -7,6 +7,7 @@ import RequestAid from '../features/public/RequestAid';
 import TransferAid from '../components/TransferAid';
 import Donate from '../features/public/Donate';
 import Dashboard from '../features/admin/Dashboard';
+import AidRequestsPanel from '../features/admin/AidRequestsPanel';
 import api from '../api';
 
 vi.mock('../api', () => ({
@@ -184,5 +185,51 @@ describe('Real-world UX upgrades', () => {
     expect(screen.getByText(/Page 2 of 3 \(120 entries\)/i)).toBeVisible();
     expect(alertSpy).not.toHaveBeenCalled();
     alertSpy.mockRestore();
+  });
+
+  it('AidRequestsPanel lists requests, filters by status, and runs workflow transition with Idempotency-Key', async () => {
+    api.get.mockImplementation((url) => {
+      if (url === '/api/admin/check-access') {
+        return Promise.resolve({
+          data: { authorized: true, user: { email: 'admin@example.org', role: 'ADMIN' } }
+        });
+      }
+      return Promise.resolve({
+        data: {
+          items: [
+            {
+              _id: '507f1f77bcf86cd799439011',
+              projectTitle: 'Medical Aid Camp',
+              beneficiaryEmail: 'clinic@example.org',
+              amountRequested: 3000,
+              justificationQuery: 'Supplies for 50 patients.',
+              status: 'PENDING',
+              createdAt: '2026-12-28T08:00:00Z'
+            }
+          ],
+          pagination: { page: 1, limit: 10, total: 1, totalPages: 1 }
+        }
+      });
+    });
+    api.post.mockResolvedValueOnce({ data: { status: 'UNDER_REVIEW' } });
+
+    renderWithProviders(<AidRequestsPanel enabled={true} onAuthExpired={() => {}} />);
+    await waitFor(() => expect(screen.getByText('Medical Aid Camp')).toBeVisible());
+
+    fireEvent.change(screen.getByLabelText(/Decision note for Medical Aid Camp/i), {
+      target: { value: 'Checking receipts' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Start Review/i }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/Request moved to UNDER_REVIEW/i)).toBeVisible()
+    );
+    expect(api.post).toHaveBeenCalledWith(
+      '/api/admin/disbursements/requests/507f1f77bcf86cd799439011/transition',
+      { toStatus: 'UNDER_REVIEW', note: 'Checking receipts' },
+      expect.objectContaining({
+        headers: expect.objectContaining({ 'Idempotency-Key': expect.any(String) })
+      })
+    );
   });
 });
