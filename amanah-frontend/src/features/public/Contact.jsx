@@ -73,7 +73,7 @@ export default function Contact() {
     <div className="py-24 px-6 md:px-12 lg:px-24">
       <header className="mb-12 text-left">
         <h2 className="text-4xl md:text-6xl font-black uppercase tracking-tighter mb-6">
-          Let's <span className="text-[#C5A059]">Talk.</span>
+          Let's <span className="text-[#8a6a26]">Talk.</span>
         </h2>
         <p className="text-lg text-gray-600 leading-relaxed max-w-2xl">
           We are currently expanding our reach and seeking dedicated individuals to join our mission

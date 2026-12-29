@@ -28,7 +28,7 @@ export default function Council() {
         </span>
         <h2 className="text-4xl md:text-6xl font-black uppercase tracking-tighter">
           <span className="text-[#284D3D]">Executive</span>
-          <span className="text-[#C5A059] ml-3">Council.</span>
+          <span className="text-[#8a6a26] ml-3">Council.</span>
         </h2>
       </header>
 

@@ -21,7 +21,7 @@ export default function Terms() {
         </div>
         <h1 className="text-4xl md:text-6xl font-black uppercase tracking-tighter leading-none mb-6">
           <span className="text-[#284D3D]">Terms &</span>{' '}
-          <span className="text-[#C5A059]">Conditions</span>
+          <span className="text-[#8a6a26]">Conditions</span>
         </h1>
         <p className="text-sm font-mono uppercase tracking-widest text-gray-500">
           Last Updated: {legal?.lastUpdated || 'Pending Review'}
