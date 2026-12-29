@@ -51,9 +51,9 @@ export default function CookiePreferencesModal({
         <div className="space-y-4 divide-y divide-gray-100">
           <div className="pt-3 first:pt-0 flex items-center justify-between gap-4">
             <div>
-              <h4 className="text-sm font-bold text-gray-900 uppercase tracking-tight">
+              <h3 className="text-sm font-bold text-gray-900 uppercase tracking-tight">
                 1. Strictly Necessary Cookies
-              </h4>
+              </h3>
               <p className="text-xs text-gray-600 mt-1">
                 Required for session verification, CSRF defense, and secure cryptographic ledger
                 access.
@@ -66,9 +66,9 @@ export default function CookiePreferencesModal({
 
           <div className="pt-4 flex items-center justify-between gap-4">
             <div>
-              <h4 className="text-sm font-bold text-gray-900 uppercase tracking-tight">
+              <h3 className="text-sm font-bold text-gray-900 uppercase tracking-tight">
                 2. Analytics &amp; Performance
-              </h4>
+              </h3>
               <p className="text-xs text-gray-600 mt-1">
                 Helps us understand platform usage to optimize aid verification and donor
                 experiences.
@@ -90,9 +90,9 @@ export default function CookiePreferencesModal({
 
           <div className="pt-4 flex items-center justify-between gap-4">
             <div>
-              <h4 className="text-sm font-bold text-gray-900 uppercase tracking-tight">
+              <h3 className="text-sm font-bold text-gray-900 uppercase tracking-tight">
                 3. Functional &amp; UI Preferences
-              </h4>
+              </h3>
               <p className="text-xs text-gray-600 mt-1">
                 Retains accessibility choices and UI state across platform interactions.
               </p>

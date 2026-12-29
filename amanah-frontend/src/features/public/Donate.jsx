@@ -53,8 +53,8 @@ export default function Donate() {
 
       {message.text && (
         <div
-          role="status"
-          aria-live="polite"
+          role={message.type === 'error' ? 'alert' : 'status'}
+          aria-live={message.type === 'error' ? 'assertive' : 'polite'}
           className={`mb-8 font-bold uppercase tracking-widest text-xs max-w-xl ${
             message.type === 'success'
               ? 'text-green-800 py-1'

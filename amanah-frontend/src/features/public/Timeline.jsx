@@ -17,7 +17,7 @@ export default function Timeline() {
         </div>
         <h1 className="text-4xl md:text-6xl font-black uppercase tracking-tighter leading-none mb-6">
           <span className="text-[#284D3D]">Achievements &</span>{' '}
-          <span className="text-[#C5A059]">Milestones</span>
+          <span className="text-[#8a6a26]">Milestones</span>
         </h1>
         <p className="text-sm font-mono uppercase tracking-widest text-gray-500">
           Documenting the historical progress and foundational declarations of {orgConfig.name}.

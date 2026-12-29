@@ -85,10 +85,15 @@ export function extractDonateError(err, fallback) {
  *   donorEmail: string;
  *   mobileNumber: string;
  *   donorName: string;
+ *   donorVerificationToken?: string;
  * }} details
  */
-export function buildGeneralDonationPayload(details) {
-  return { ...details, projectTitle: 'General Donation' };
+export function buildGeneralDonationPayload({ donorVerificationToken, ...details }) {
+  return {
+    ...details,
+    projectTitle: 'General Donation',
+    ...(donorVerificationToken ? { donorVerificationToken } : {})
+  };
 }
 
 /**

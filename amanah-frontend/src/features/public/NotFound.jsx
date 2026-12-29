@@ -27,7 +27,7 @@ export default function NotFound() {
         {/* Primary Typography */}
         <h1 className="text-6xl sm:text-7xl md:text-9xl font-black uppercase tracking-tighter leading-[0.85] mb-6">
           <span className="text-[#284D3D] block">404</span>
-          <span className="text-[#C5A059]">Unlocated.</span>
+          <span className="text-[#8a6a26]">Unlocated.</span>
         </h1>
 
         <p className="text-xl md:text-2xl text-gray-700 font-medium max-w-2xl leading-relaxed mb-10">

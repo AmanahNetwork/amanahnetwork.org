@@ -11,7 +11,7 @@ export default function Associates() {
           </span>
           <h1 className="text-4xl md:text-6xl font-black uppercase tracking-tighter leading-none mb-6">
             <span className="text-[#284D3D]">Our</span>{' '}
-            <span className="text-[#C5A059]">Associates</span>
+            <span className="text-[#8a6a26]">Associates</span>
           </h1>
         </header>
 

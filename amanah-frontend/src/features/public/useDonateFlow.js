@@ -24,6 +24,7 @@ export function useDonateFlow() {
 
   const [otpSent, setOtpSent] = useState(false);
   const [isEmailVerified, setIsEmailVerified] = useState(false);
+  const [donorVerificationToken, setDonorVerificationToken] = useState('');
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -90,6 +91,11 @@ export function useDonateFlow() {
       });
       if (res.data.verified) {
         setIsEmailVerified(true);
+        setDonorVerificationToken(
+          typeof res.data.donationVerificationToken === 'string'
+            ? res.data.donationVerificationToken
+            : ''
+        );
         setMessage({ type: 'success', text: 'Email successfully verified!' });
       } else {
         setMessage({ type: 'error', text: 'Invalid or expired OTP code.' });
@@ -115,10 +121,20 @@ export function useDonateFlow() {
     }
     const idempotencyKey = orderKeyRef.current || createIdempotencyKey();
     orderKeyRef.current = idempotencyKey;
+    const orderHeaders = {
+      'Idempotency-Key': idempotencyKey,
+      ...(donorVerificationToken ? { 'X-Donor-Verification-Token': donorVerificationToken } : {})
+    };
     const { data: order } = await api.post(
       '/api/payment/create-order',
-      buildGeneralDonationPayload({ amount: donationAmount, donorEmail, mobileNumber, donorName }),
-      { headers: { 'Idempotency-Key': idempotencyKey } }
+      buildGeneralDonationPayload({
+        amount: donationAmount,
+        donorEmail,
+        mobileNumber,
+        donorName,
+        donorVerificationToken
+      }),
+      { headers: orderHeaders }
     );
     const options = {
       key: import.meta.env.VITE_RAZORPAY_KEY_ID,
@@ -153,6 +169,7 @@ export function useDonateFlow() {
             setAgreed(false);
             setOtpSent(false);
             setIsEmailVerified(false);
+            setDonorVerificationToken('');
             orderKeyRef.current = null;
             setMessage({ type: '', text: '' });
             navigate('/payment-success', { state: receiptState, replace: true });
@@ -219,10 +236,16 @@ export function useDonateFlow() {
     }
   };
 
+  const handleSetEmailVerified = (/** @type {boolean} */ value) => {
+    setIsEmailVerified(value);
+    if (!value) setDonorVerificationToken('');
+  };
+
   return {
     donorName, setDonorName, mobileNumber, setMobileNumber, donorEmail, setDonorEmail,
     otp, setOtp, amount, setAmount, agreed, setAgreed, otpSent, setOtpSent,
-    isEmailVerified, setIsEmailVerified, isSendingOtp, isVerifyingOtp,
+    isEmailVerified, setIsEmailVerified: handleSetEmailVerified, donorVerificationToken,
+    isSendingOtp, isVerifyingOtp,
     resendCooldown, setResendCooldown, isLoading, message,
     handleSendOtp, handleVerifyOtp, handleDonation
   };

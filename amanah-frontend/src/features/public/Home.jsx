@@ -13,7 +13,7 @@ export default function Home() {
           {(hero?.titleLines || []).map((line, idx) => (
             <span
               key={idx}
-              className={idx === hero.accentLineIndex ? 'text-[#C5A059] block' : 'block'}
+              className={idx === hero.accentLineIndex ? 'text-[#8a6a26] block' : 'block'}
             >
               {line}
             </span>
