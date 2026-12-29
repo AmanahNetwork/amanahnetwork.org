@@ -16,11 +16,19 @@ const getRecoveryHmacKey = () => {
   return raw;
 };
 
+/**
+ * @param {unknown} code
+ * @returns {string}
+ */
 const normalizeRecoveryCode = (code) =>
   String(code || '')
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '');
 
+/**
+ * @param {unknown} code
+ * @returns {string}
+ */
 const hashRecoveryCode = (code) => {
   const normalized = normalizeRecoveryCode(code);
   return crypto
@@ -45,6 +53,10 @@ const generateRecoveryCodes = (count = DEFAULT_CODE_COUNT) => {
   return Array.from(codes);
 };
 
+/**
+ * @param {{ adminId?: unknown, email?: string }} params
+ * @returns {Record<string, string> | null}
+ */
 const resolveAgentQuery = ({ adminId, email }) => {
   if (adminId && OBJECT_ID_REGEX.test(String(adminId).trim())) {
     return { _id: String(adminId).trim() };
@@ -55,6 +67,11 @@ const resolveAgentQuery = ({ adminId, email }) => {
   return null;
 };
 
+/**
+ * @param {string} a
+ * @param {string} b
+ * @returns {boolean}
+ */
 const constantTimeHexEqual = (a, b) => {
   const bufA = Buffer.from(String(a || ''), 'utf8');
   const bufB = Buffer.from(String(b || ''), 'utf8');
@@ -62,6 +79,9 @@ const constantTimeHexEqual = (a, b) => {
   return crypto.timingSafeEqual(bufA, bufB);
 };
 
+/**
+ * @param {{ adminId?: unknown, email?: string, count?: number }} params
+ */
 export const issueAgentRecoveryCodes = async ({ adminId, email, count = DEFAULT_CODE_COUNT }) => {
   const filter = resolveAgentQuery({ adminId, email });
   if (!filter) {
@@ -82,6 +102,9 @@ export const issueAgentRecoveryCodes = async ({ adminId, email, count = DEFAULT_
   return { ok: true, adminId: updated._id, recoveryCodes: codes, count: codes.length };
 };
 
+/**
+ * @param {{ adminId?: unknown, email?: string, recoveryCode: string }} params
+ */
 export const consumeRecoveryCode = async ({ adminId, email, recoveryCode }) => {
   const filter = resolveAgentQuery({ adminId, email });
   if (!filter) {

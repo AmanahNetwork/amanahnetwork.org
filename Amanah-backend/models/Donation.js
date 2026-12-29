@@ -16,7 +16,8 @@ const DonationSchema = new mongoose.Schema(
       type: Number,
       default: null,
       validate: {
-        validator: (v) => v === null || v === undefined || (Number.isSafeInteger(v) && v >= 0),
+        /** @param {unknown} v */
+        validator: (v) => v === null || v === undefined || (Number.isSafeInteger(v) && Number(v) >= 0),
         message: 'amountMinor must be a non-negative safe integer'
       }
     },

@@ -46,6 +46,7 @@ const allowedOrigins = new Set(getAllowedOrigins());
 const allowedDomainPattern = orgConfig.buildAllowedDomainPattern();
 const previewOriginPattern = orgConfig.buildPreviewOriginPattern();
 
+/** @param {string | undefined} origin */
 const isAllowedOrigin = (origin) =>
   Boolean(
     origin &&
@@ -89,7 +90,7 @@ app.use(
       if (!origin || isAllowedOrigin(origin)) {
         return callback(null, true);
       }
-      const err = new Error('Not allowed by CORS');
+      const err = /** @type {Error & { status?: number }} */ (new Error('Not allowed by CORS'));
       err.status = 403;
       return callback(err);
     },
@@ -134,6 +135,7 @@ app.use(createTransferRouter(secretTransferPath));
 app.get('/api/health', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const dbState = mongoose.connection.readyState;
+  /** @type {Record<number, string>} */
   const statusMap = { 0: 'disconnected', 1: 'connected', 2: 'connecting', 3: 'disconnecting' };
   res.status(200).json({
     status: dbState === 1 ? 'healthy' : 'degraded',
@@ -145,6 +147,10 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+/**
+ * @param {boolean} dbReady
+ * @param {{ ok: boolean, missing: string[] }} indexCheck
+ */
 const getIndexCheckStatus = (dbReady, indexCheck) => {
   if (!dbReady) return 'skipped';
   return indexCheck.ok ? 'ok' : 'missing';
@@ -156,6 +162,7 @@ const isRedisConfigured = () =>
     (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
   );
 
+/** @param {string | undefined} requestId */
 const ensureDbConnectedForReady = async (requestId) => {
   if (mongoose.connection.readyState === 1 || !(process.env.MONGO_URI || '').trim()) {
     return;
@@ -163,7 +170,10 @@ const ensureDbConnectedForReady = async (requestId) => {
   try {
     await connectDB();
   } catch (err) {
-    logger.warn({ requestId, err: err.message }, 'Readiness DB connect attempt failed');
+    logger.warn(
+      { requestId, err: err instanceof Error ? err.message : String(err) },
+      'Readiness DB connect attempt failed'
+    );
   }
 };
 
@@ -190,18 +200,22 @@ app.get('/', (req, res) => {
   res.send(`${orgConfig.name} API is running. Use /api/ for endpoints.`);
 });
 
-app.use((err, req, res, _next) => {
-  const status = err.status || 500;
-  logger.error({ requestId: req.id, err: err.message, status, path: req.path }, 'Global API error');
+/** @type {ErrorRequestHandler} */
+const globalErrorHandler = (err, req, res, _next) => {
+  const errObj = /** @type {{ status?: number, message?: string } | null | undefined} */ (err);
+  const status = errObj?.status || 500;
+  const message = errObj?.message || 'Internal Server Error';
+  logger.error({ requestId: req.id, err: message, status, path: req.path }, 'Global API error');
   if (status >= 500) {
     captureExceptionSafe(err, { path: req.path, status });
   }
   const isProd = process.env.NODE_ENV === 'production';
-  res.status(status).json({
-    error:
-      isProd && status >= 500 ? 'Internal Server Error' : err.message || 'Internal Server Error'
+  return res.status(status).json({
+    error: isProd && status >= 500 ? 'Internal Server Error' : message
   });
-});
+};
+
+app.use(globalErrorHandler);
 
 const PORT = process.env.PORT || 5000;
 if (

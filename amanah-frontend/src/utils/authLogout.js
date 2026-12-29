@@ -1,7 +1,12 @@
 import { clearCsrfToken, ensureCsrfToken } from './csrf';
 
+/** @type {Promise<void> | null} */
 let logoutInFlight = null;
 
+/**
+ * @param {(path: string, opts?: { replace?: boolean }) => void} navigate
+ * @param {{ onReset?: () => void }} [options]
+ */
 export async function logoutAndRedirect(navigate, { onReset } = {}) {
   if (logoutInFlight) return logoutInFlight;
 

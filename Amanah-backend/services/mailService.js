@@ -11,10 +11,18 @@ const resendBreaker = new CircuitBreaker({
 });
 const RESEND_TIMEOUT_MS = 8000;
 
+/**
+ * @param {unknown} err
+ * @returns {boolean}
+ */
 const isTransientMailError = (err) => {
-  const status = err?.statusCode ?? err?.status;
+  const e = /** @type {{ statusCode?: unknown, status?: unknown, code?: unknown } | null} */ (err);
+  const status = e?.statusCode ?? e?.status;
   if (status === 429 || (typeof status === 'number' && status >= 500)) return true;
-  return ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND'].includes(err?.code);
+  return (
+    typeof e?.code === 'string' &&
+    ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND'].includes(e.code)
+  );
 };
 
 const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
@@ -26,6 +34,10 @@ if (resend) {
   logger.warn('RESEND_API_KEY is not configured in environment variables');
 }
 
+/**
+ * @param {{ title?: string, preheader?: string, contentHtml: string, footerNote?: string }} params
+ * @returns {string}
+ */
 export const renderOfficialEmailHtml = ({ title, preheader, contentHtml, footerNote }) => {
   const org = getOrgConfig();
   const currentYear = new Date().getFullYear();
@@ -98,9 +110,32 @@ export const renderOfficialEmailHtml = ({ title, preheader, contentHtml, footerN
   `.trim();
 };
 
+/**
+ * @typedef {{
+ *   from: string,
+ *   to: string[],
+ *   subject: string,
+ *   html: string,
+ *   text: string,
+ *   reply_to?: string
+ * }} ResendPayload
+ */
+
+/**
+ * @param {{
+ *   cleanTo: string,
+ *   subject: string,
+ *   html?: string,
+ *   text?: string,
+ *   replyTo?: string,
+ *   fromName: string
+ * }} params
+ * @returns {ResendPayload}
+ */
 const buildResendPayload = ({ cleanTo, subject, html, text, replyTo, fromName }) => {
   const fromEmail =
     (process.env.RESEND_FROM_EMAIL || '').trim() || `${fromName} <onboarding@resend.dev>`;
+  /** @type {ResendPayload} */
   const payload = {
     from: fromEmail,
     to: [cleanTo],
@@ -112,16 +147,29 @@ const buildResendPayload = ({ cleanTo, subject, html, text, replyTo, fromName })
   return payload;
 };
 
+/**
+ * @param {unknown} err
+ * @param {string} fallback
+ * @returns {{ success: false, error: string }}
+ */
 const formatSendFailure = (err, fallback) => ({
   success: false,
-  error: err?.message || fallback
+  error: (err instanceof Error ? err.message : /** @type {{ message?: string } | null} */ (err)?.message) || fallback
 });
 
+/**
+ * @param {ResendPayload} payload
+ * @returns {Promise<{ success: true, provider: 'resend', id?: string } | { success: false, error: string }>}
+ */
 const deliverViaResend = async (payload) => {
+  if (!resend) {
+    return { success: false, error: 'Resend API key is not configured' };
+  }
+  const client = resend;
   const { data, error } = await resendBreaker.exec(() =>
     withRetryJitter(
       () =>
-        withTimeout(() => resend.emails.send(payload), RESEND_TIMEOUT_MS, 'resend.emails.send'),
+        withTimeout(() => client.emails.send(payload), RESEND_TIMEOUT_MS, 'resend.emails.send'),
       { retries: 1, baseDelayMs: 200, shouldRetry: isTransientMailError }
     )
   );
@@ -133,6 +181,17 @@ const deliverViaResend = async (payload) => {
   return { success: true, provider: 'resend', id: data?.id };
 };
 
+/**
+ * @param {{
+ *   to: string,
+ *   subject: string,
+ *   html?: string,
+ *   text?: string,
+ *   replyTo?: string,
+ *   fromName?: string
+ * }} params
+ * @returns {Promise<{ success: true, provider: 'resend', id?: string } | { success: false, error: string }>}
+ */
 export const sendMailHelper = async ({ to, subject, html, text, replyTo, fromName }) => {
   const cleanTo = String(to).toLowerCase().trim();
   if (!cleanTo || !cleanTo.includes('@')) {
@@ -155,11 +214,20 @@ export const sendMailHelper = async ({ to, subject, html, text, replyTo, fromNam
     });
     return await deliverViaResend(payload);
   } catch (resendErr) {
-    logger.error({ err: resendErr.message }, 'Resend delivery exception');
+    logger.error(
+      { err: resendErr instanceof Error ? resendErr.message : String(resendErr) },
+      'Resend delivery exception'
+    );
     return formatSendFailure(resendErr, 'Resend delivery exception');
   }
 };
 
+/**
+ * @param {string} donorEmail
+ * @param {string | null | undefined} donorName
+ * @param {number} amount
+ * @param {string} paymentId
+ */
 export const sendDonationEmail = async (donorEmail, donorName, amount, paymentId) => {
   const org = getOrgConfig();
   const safeName = escapeHtml(String(donorName || 'Valued Donor'));

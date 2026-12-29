@@ -20,6 +20,7 @@ import logger from '../utils/logger.js';
 
 const router = express.Router();
 
+/** @param {unknown} input */
 function stripTrailingEquals(input) {
   const str = String(input || '');
   let end = str.length;
@@ -27,6 +28,7 @@ function stripTrailingEquals(input) {
   return str.slice(0, end);
 }
 
+/** @param {unknown} token */
 const decodeJwtParts = (token) => {
   const parts = String(token || '').split('.');
   if (parts.length !== 3) return null;
@@ -43,6 +45,11 @@ const decodeJwtParts = (token) => {
   }
 };
 
+/**
+ * @param {Record<string, unknown> | null | undefined} header
+ * @param {Record<string, unknown> | null | undefined} payload
+ * @param {NodeBuffer | string} rawBody
+ */
 const hasValidJwtClaims = (header, payload, rawBody) => {
   if (header?.alg !== 'HS256' || payload?.iss !== 'Upstash') return false;
   const nowSec = Math.floor(Date.now() / 1000);
@@ -56,6 +63,11 @@ const hasValidJwtClaims = (header, payload, rawBody) => {
   return safeCompare(bodyHash, stripTrailingEquals(payload.body));
 };
 
+/**
+ * @param {unknown} token
+ * @param {string[]} signingKeys
+ * @param {NodeBuffer | string} rawBody
+ */
 function verifyQStashJwt(token, signingKeys, rawBody) {
   const decoded = decodeJwtParts(token);
   if (!decoded || !hasValidJwtClaims(decoded.header, decoded.payload, rawBody)) return false;
@@ -69,12 +81,14 @@ function verifyQStashJwt(token, signingKeys, rawBody) {
   });
 }
 
+/** @param {HttpRequest} req */
 const extractJobSecret = (req) => {
   const authHeader = String(req.headers.authorization || '');
   const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   return String(req.headers['x-job-secret'] || bearer || '').trim();
 };
 
+/** @type {RequestHandler} */
 export function verifyJobRequest(req, res, next) {
   const cronSecret = (process.env.CRON_JOB_SECRET || '').trim();
   const qstashKeys = [process.env.QSTASH_CURRENT_SIGNING_KEY, process.env.QSTASH_NEXT_SIGNING_KEY]
@@ -97,6 +111,10 @@ export function verifyJobRequest(req, res, next) {
   });
 }
 
+/**
+ * @param {Date} windowStart
+ * @param {Date} windowEnd
+ */
 const fetchGatewayPayments = async (windowStart, windowEnd) => {
   if (!getRazorpayClient()) return { gatewayPayments: [], gatewayError: 'Razorpay not configured' };
   try {
@@ -107,15 +125,21 @@ const fetchGatewayPayments = async (windowStart, windowEnd) => {
     });
     return { gatewayPayments: Array.isArray(resp?.items) ? resp.items : [], gatewayError: null };
   } catch (err) {
-    const msg = err?.message || 'Razorpay payments.all failed';
+    const msg = (err instanceof Error && err.message) || 'Razorpay payments.all failed';
     logger.error({ err: msg }, 'Reconciliation gateway fetch failed');
     return { gatewayPayments: [], gatewayError: msg };
   }
 };
 
+/** @param {ReturnType<typeof getOrgConfig>} org */
 const getAlertRecipient = (org) =>
   (process.env.ALERT_EMAIL || org.governanceEmail || org.contactEmail || '').trim();
 
+/**
+ * @param {ReturnType<typeof getOrgConfig>} org
+ * @param {{ ok: boolean, discrepancies: Array<Record<string, unknown>> }} report
+ * @param {string | null} gatewayError
+ */
 const sendReconcileAlert = async (org, report, gatewayError) => {
   const alertTo = getAlertRecipient(org);
   if ((report.ok && !gatewayError) || !alertTo) return false;
@@ -132,13 +156,20 @@ const sendReconcileAlert = async (org, report, gatewayError) => {
   return Boolean(mailRes?.success);
 };
 
+/**
+ * @param {string} jobName
+ * @param {HttpRequest} req
+ * @param {unknown} err
+ * @param {Record<string, unknown>} payloadSummary
+ */
 const recordDeadLetter = async (jobName, req, err, payloadSummary) => {
-  logger.error({ requestId: req.id, err: err?.message || err }, `${jobName} job error`);
+  const errMsg = err instanceof Error ? err.message : String(err);
+  logger.error({ requestId: req.id, err: errMsg }, `${jobName} job error`);
   recordMetric('job_dead_lettered', 1, { jobName }, req.id);
   await DeadLetterJob.create({
     jobName,
     requestId: req.id || null,
-    errorMessage: String(err?.message || err).slice(0, 1000),
+    errorMessage: errMsg.slice(0, 1000),
     payloadSummary
   }).catch(() => {});
 };
@@ -163,7 +194,7 @@ router.post('/api/jobs/reconcile', apiLimiter, verifyJobRequest, async (req, res
       totalReceived: totalsMap.RECEIVED || 0,
       totalSpent: totalsMap.SPENT || 0,
       reserveBalance: reserveDoc?.balance ?? 0,
-      gatewayPayments: gateway.gatewayPayments,
+      gatewayPayments: /** @type {Array<Record<string, unknown>>} */ (gateway.gatewayPayments),
       dbDonations
     });
     const alertSent = await sendReconcileAlert(org, report, gateway.gatewayError);
@@ -211,6 +242,10 @@ router.post('/api/jobs/reconcile', apiLimiter, verifyJobRequest, async (req, res
   }
 });
 
+/**
+ * @param {HttpRequest} req
+ * @param {Array<{ id: string, status: string, ageHours: number, slaHours: number }>} breaches
+ */
 const claimEscalatedBreaches = async (req, breaches) => {
   const escalated = [];
   const now = new Date();

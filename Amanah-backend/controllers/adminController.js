@@ -23,6 +23,7 @@ export {
 const VAULT_STEP_UP_MS = 10 * 60 * 1000;
 const PASSWORD_POLICY = /^(?=.*[A-Z])(?=.*[@$!%*?&#^()_+\-=[\]{};':"\\|,.<>/?]).{12,}$/;
 
+/** @param {unknown} rawEmail */
 const normalizeEmail = (rawEmail) => {
   if (typeof rawEmail !== 'string') return '';
   const emailCheck = validateEmailAddress(rawEmail.trim());
@@ -31,6 +32,12 @@ const normalizeEmail = (rawEmail) => {
     : rawEmail.trim().toLowerCase();
 };
 
+/**
+ * @param {HttpResponse} res
+ * @param {unknown} adminId
+ * @param {string} method
+ * @param {number} [tokenVersion]
+ */
 const mintVaultCookies = (res, adminId, method, tokenVersion = 0) => {
   const jwtSecret = process.env.JWT_SECRET;
   if (!jwtSecret) {
@@ -60,13 +67,17 @@ const mintVaultCookies = (res, adminId, method, tokenVersion = 0) => {
   return { ok: true, stepUpExp };
 };
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function enrollAgent(req, res) {
   const { name, email, password, kyc } = req.validatedBody || req.body || {};
   const emailCheck = validateEmailAddress(email);
   if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
   const cleanEmail = normalizeEmail(emailCheck.email);
 
-  if (!password || !PASSWORD_POLICY.test(password)) {
+  if (typeof password !== 'string' || !password || !PASSWORD_POLICY.test(password)) {
     return res.status(400).json({
       error:
         'Password must be at least 12 characters long, contain at least 1 uppercase letter (A-Z), and 1 special character (e.g. @, #, !).'
@@ -99,8 +110,12 @@ export async function enrollAgent(req, res) {
     });
     return res.status(201).json({ message: 'Agent enrolled successfully.' });
   } catch (error) {
-    logger.error({ err: error?.message || error }, 'Agent enrollment error');
-    if (error?.code === 11000)
+    const errObj =
+      error && typeof error === 'object'
+        ? /** @type {{ message?: unknown; code?: unknown }} */ (error)
+        : null;
+    logger.error({ err: errObj?.message || error }, 'Agent enrollment error');
+    if (errObj?.code === 11000)
       return res
         .status(409)
         .json({ error: 'Enrollment failed. Email already exists in the system.' });
@@ -108,6 +123,7 @@ export async function enrollAgent(req, res) {
   }
 }
 
+/** @param {{ agentId?: unknown; email?: unknown }} input */
 const resolveApproveTarget = ({ agentId, email }) => {
   const validAgentId =
     typeof agentId === 'string' && /^[0-9a-fA-F]{24}$/.test(agentId.trim()) ? agentId.trim() : '';
@@ -118,6 +134,10 @@ const resolveApproveTarget = ({ agentId, email }) => {
   return { ok: true, filter: { email: { $eq: normalizeEmail(emailCheck.email) } } };
 };
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function approveAgent(req, res) {
   const target = resolveApproveTarget(req.validatedBody || req.body || {});
   if (!target.ok) return res.status(400).json({ error: target.error });
@@ -146,11 +166,21 @@ export async function approveAgent(req, res) {
       .status(200)
       .json({ message: 'Agent account verified and approved for login.', agent: summary });
   } catch (error) {
-    logger.error({ err: error?.message || error }, 'Approve agent error');
+    logger.error(
+      { err: error instanceof Error ? error.message : error },
+      'Approve agent error'
+    );
     return res.status(500).json({ error: 'Failed to approve agent account.' });
   }
 }
 
+/**
+ * @param {{
+ *   identity: { adminId?: unknown; email?: string | undefined };
+ *   totpCode: string;
+ *   recoveryCode: string;
+ * }} input
+ */
 const verifyVaultFactor = async ({ identity, totpCode, recoveryCode }) => {
   if (recoveryCode) {
     const res = await consumeRecoveryCode({ ...identity, recoveryCode });
@@ -160,19 +190,25 @@ const verifyVaultFactor = async ({ identity, totpCode, recoveryCode }) => {
   return { ...res, failureMsg: 'Invalid or expired TOTP code.' };
 };
 
+/** @param {Record<string, unknown>} [body] */
 const parseVaultFactors = (body = {}) => {
   const totpCode = typeof body.totpCode === 'string' ? body.totpCode.replace(/\s+/g, '') : '';
   const recoveryCode = typeof body.recoveryCode === 'string' ? body.recoveryCode.trim() : '';
   return { totpCode, recoveryCode, hasFactor: Boolean(totpCode || recoveryCode) };
 };
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ * @param {{ ok: boolean; adminId?: unknown; method?: string; remainingCodes?: number }} verified
+ */
 const finalizeVaultUnlock = async (req, res, verified) => {
   const method = verified.method || 'totp';
   const agentRecord = await AuthorizedAgent.findById(verified.adminId)
     .select('tokenVersion')
     .lean();
   const minted = mintVaultCookies(res, verified.adminId, method, agentRecord?.tokenVersion ?? 0);
-  if (!minted.ok) return res.status(minted.status).json({ error: minted.error });
+  if (!minted.ok) return res.status(minted.status ?? 500).json({ error: minted.error });
   const csrfToken = issueCsrfToken(req, res, { rotate: true });
   const extra = method === 'recovery_code' ? { remainingCodes: verified.remainingCodes } : {};
   await recordAudit({
@@ -187,6 +223,10 @@ const finalizeVaultUnlock = async (req, res, verified) => {
     .json({ unlocked: true, method, stepUpExp: minted.stepUpExp, csrfToken, ...extra });
 };
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function verifyVault(req, res) {
   const { totpCode, recoveryCode, hasFactor } = parseVaultFactors(req.body);
   if (!hasFactor)
@@ -195,9 +235,11 @@ export async function verifyVault(req, res) {
       .json({ error: 'A valid 6-digit TOTP code or recovery code is required.' });
   try {
     await connectDB();
+    const email =
+      typeof req.body?.email === 'string' && req.body.email ? req.body.email : req.user?.email;
     const identity = {
       adminId: req.user?._id || req.admin?.id,
-      email: req.body?.email || req.user?.email
+      email
     };
     const verified = await verifyVaultFactor({ identity, totpCode, recoveryCode });
     if (!verified?.ok || !verified?.adminId) {
@@ -211,11 +253,18 @@ export async function verifyVault(req, res) {
     }
     return finalizeVaultUnlock(req, res, verified);
   } catch (error) {
-    logger.error({ err: error?.message || error }, 'Verify vault error');
+    logger.error(
+      { err: error instanceof Error ? error.message : error },
+      'Verify vault error'
+    );
     return res.status(500).json({ error: 'Failed to verify vault step-up.' });
   }
 }
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function regenerateRecoveryCodes(req, res) {
   try {
     await connectDB();
@@ -237,11 +286,18 @@ export async function regenerateRecoveryCodes(req, res) {
       warning: 'Store these single-use recovery codes securely. They will not be shown again.'
     });
   } catch (error) {
-    logger.error({ err: error?.message || error }, 'Recovery code rotation error');
+    logger.error(
+      { err: error instanceof Error ? error.message : error },
+      'Recovery code rotation error'
+    );
     return res.status(500).json({ error: 'Failed to generate recovery codes.' });
   }
 }
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export function checkAccess(req, res) {
   res.status(200).json({ authorized: true, user: { id: req.user?._id, role: req.user?.role } });
 }

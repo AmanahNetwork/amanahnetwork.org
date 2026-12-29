@@ -1,3 +1,16 @@
+/**
+ * @param {{
+ *   stepUpEmail: string;
+ *   setStepUpEmail: (val: string) => void;
+ *   totpCode: string;
+ *   setTotpCode: (val: string) => void;
+ *   stepUpError: string;
+ *   isVerifyingStepUp: boolean;
+ *   loggingOut: boolean;
+ *   onSubmit: (e: import('react').FormEvent<HTMLFormElement>) => void;
+ *   onCancel: () => void;
+ * }} props
+ */
 export default function VaultStepUpModal({
   stepUpEmail,
   setStepUpEmail,

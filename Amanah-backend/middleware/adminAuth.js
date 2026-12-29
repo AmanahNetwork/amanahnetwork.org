@@ -5,28 +5,69 @@ import { getSystemAdminId } from '../config/env.js';
 import { getOrgConfig } from '../config/orgConfig.js';
 import logger from '../utils/logger.js';
 
+/**
+ * @typedef {import('jsonwebtoken').JwtPayload & {
+ *   id?: unknown;
+ *   role?: string;
+ *   purpose?: string;
+ *   vaultUnlocked?: boolean;
+ *   authMethod?: string;
+ *   stepUpExp?: number;
+ *   tv?: number;
+ * }} AppJwtPayload
+ *
+ * @typedef {{
+ *   _id?: unknown;
+ *   name?: string;
+ *   email?: string;
+ *   isVerified?: boolean;
+ *   lockUntil?: Date | string | number | null;
+ *   tokenVersion?: number;
+ *   permissions?: string[];
+ * }} AgentRecord
+ *
+ * @typedef {HttpRequest & {
+ *   authClaims?: AppJwtPayload & { stepUpVerified?: boolean };
+ * }} AuthenticatedHttpRequest
+ */
+
+/** @param {HttpRequest} req */
 const extractClientIp = (req) => String(req.ip || req.socket?.remoteAddress || '').trim();
 
+/** @param {HttpRequest} req */
 const extractBearerOrCookieToken = (req) => {
   if (req.cookies?.token) return req.cookies.token;
-  if (req.headers.authorization?.startsWith('Bearer '))
-    return req.headers.authorization.split(' ')[1];
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer '))
+    return authHeader.split(' ')[1];
   return '';
 };
 
+/**
+ * @param {HttpRequest} req
+ * @param {string | undefined} jwtSecret
+ * @param {unknown} expectedSubjectId
+ * @returns {AppJwtPayload | null}
+ */
 const verifyStepUpCookie = (req, jwtSecret, expectedSubjectId) => {
   const stepUpToken = req.cookies?.stepUpToken;
   if (!stepUpToken || !jwtSecret) return null;
   try {
     const claims = jwt.verify(stepUpToken, jwtSecret);
-    if (claims?.purpose !== 'vault_step_up') return null;
+    if (!claims || typeof claims === 'string') return null;
+    if (claims.purpose !== 'vault_step_up') return null;
     if (expectedSubjectId && String(claims.sub) !== String(expectedSubjectId)) return null;
-    return claims;
+    return /** @type {AppJwtPayload} */ (claims);
   } catch {
     return null;
   }
 };
 
+/**
+ * @param {AgentRecord | null | undefined} agent
+ * @param {AppJwtPayload} decoded
+ * @param {string} deniedMessage
+ */
 const checkAgentStatus = (agent, decoded, deniedMessage) => {
   if (!agent || !agent.isVerified) return { status: 403, error: deniedMessage };
   if (agent.lockUntil && new Date(agent.lockUntil).getTime() > Date.now()) {
@@ -42,11 +83,20 @@ const checkAgentStatus = (agent, decoded, deniedMessage) => {
   return null;
 };
 
+/**
+ * @param {AppJwtPayload | null} stepUpCookie
+ * @param {AppJwtPayload} decoded
+ */
 const resolveStepUpExp = (stepUpCookie, decoded) => {
   if (typeof stepUpCookie?.exp === 'number') return stepUpCookie.exp;
   return typeof decoded.stepUpExp === 'number' ? decoded.stepUpExp : 0;
 };
 
+/**
+ * @param {AgentRecord | null | undefined} agent
+ * @param {string} systemAdminId
+ * @returns {AuthPrincipal}
+ */
 const buildAdminUser = (agent, systemAdminId) => {
   if (agent) {
     return {
@@ -66,13 +116,21 @@ const buildAdminUser = (agent, systemAdminId) => {
   return { _id: systemAdminId, role: 'ADMIN', email, vaultUnlocked: true };
 };
 
+/**
+ * @param {AuthenticatedHttpRequest} req
+ * @param {HttpResponse} res
+ * @param {NextFunction} next
+ * @param {{ decoded: AppJwtPayload; jwtSecret: string; systemAdminId: string }} ctx
+ */
 const authorizeAdminToken = async (req, res, next, { decoded, jwtSecret, systemAdminId }) => {
   const subjectId = String(decoded.id);
   const stepUpCookie = verifyStepUpCookie(req, jwtSecret, subjectId);
   const isSystemAdmin = subjectId === String(systemAdminId);
   const agent = isSystemAdmin
     ? null
-    : await AuthorizedAgent.findById(subjectId).select('-password').lean();
+    : /** @type {AgentRecord | null} */ (
+        await AuthorizedAgent.findById(subjectId).select('-password').lean()
+      );
   if (!isSystemAdmin) {
     const failure = checkAgentStatus(
       agent,
@@ -94,14 +152,23 @@ const authorizeAdminToken = async (req, res, next, { decoded, jwtSecret, systemA
   return next();
 };
 
+/**
+ * @param {AuthenticatedHttpRequest} req
+ * @param {HttpResponse} res
+ * @param {NextFunction} next
+ * @param {AppJwtPayload} decoded
+ */
 const authorizeAgentToken = async (req, res, next, decoded) => {
-  const agent = await AuthorizedAgent.findById(decoded.id).select('-password');
+  const agent = /** @type {AgentRecord | null} */ (
+    await AuthorizedAgent.findById(decoded.id).select('-password')
+  );
   const failure = checkAgentStatus(
     agent,
     decoded,
     'Access Denied. Verified agent account required.'
   );
   if (failure) return res.status(failure.status).json({ error: failure.error });
+  if (!agent) return res.status(403).json({ error: 'Access Denied. Verified agent account required.' });
   req.user = {
     _id: agent._id,
     name: agent.name,
@@ -113,6 +180,11 @@ const authorizeAgentToken = async (req, res, next, decoded) => {
   return next();
 };
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ * @param {NextFunction} next
+ */
 export const enforceAdminIpAllowlist = (req, res, next) => {
   const allowlist = (process.env.ADMIN_ALLOWED_IPS || '')
     .split(',')
@@ -125,6 +197,11 @@ export const enforceAdminIpAllowlist = (req, res, next) => {
   return next();
 };
 
+/**
+ * @param {AuthenticatedHttpRequest} req
+ * @param {HttpResponse} res
+ * @param {NextFunction} next
+ */
 const adminAuth = async (req, res, next) => {
   const token = extractBearerOrCookieToken(req);
   if (!token)
@@ -134,7 +211,11 @@ const adminAuth = async (req, res, next) => {
     return res.status(500).json({ error: 'Server Configuration Error: JWT_SECRET missing' });
 
   try {
-    const decoded = jwt.verify(token, jwtSecret);
+    const rawDecoded = jwt.verify(token, jwtSecret);
+    if (!rawDecoded || typeof rawDecoded === 'string') {
+      return res.status(401).json({ error: 'Invalid or expired session token.' });
+    }
+    const decoded = /** @type {AppJwtPayload} */ (rawDecoded);
     await connectDB();
     if (decoded.vaultUnlocked && decoded.role === 'ADMIN' && decoded.id) {
       return authorizeAdminToken(req, res, next, {
@@ -148,11 +229,17 @@ const adminAuth = async (req, res, next) => {
     }
     return res.status(403).json({ error: 'Access Denied. Insufficient permissions.' });
   } catch (err) {
-    logger.error({ err: err.message }, 'Auth middleware JWT verification error');
+    const errMessage = err instanceof Error ? err.message : String(err);
+    logger.error({ err: errMessage }, 'Auth middleware JWT verification error');
     return res.status(401).json({ error: 'Invalid or expired session token.' });
   }
 };
 
+/**
+ * @param {AuthenticatedHttpRequest} req
+ * @param {HttpResponse} res
+ * @param {NextFunction} next
+ */
 export const requireVaultStepUp = (req, res, next) => {
   const auth = req.authClaims;
   if (!auth || auth.role !== 'ADMIN')
@@ -172,15 +259,23 @@ export const requireVaultStepUp = (req, res, next) => {
   return next();
 };
 
+/**
+ * @param {...string} roles
+ * @returns {RequestHandler}
+ */
 export const requireRole =
   (...roles) =>
   (req, res, next) => {
-    if (!req.user || !roles.includes(req.user.role)) {
+    if (!req.user || !req.user.role || !roles.includes(req.user.role)) {
       return res.status(403).json({ error: 'Access Denied. Insufficient role privileges.' });
     }
     return next();
   };
 
+/**
+ * @param {string} permission
+ * @returns {RequestHandler}
+ */
 export const requirePermission = (permission) => (req, res, next) => {
   if (req.user?.role === 'ADMIN') return next();
   const perms = Array.isArray(req.user?.permissions) ? req.user.permissions : [];

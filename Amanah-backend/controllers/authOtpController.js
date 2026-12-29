@@ -16,10 +16,14 @@ import logger from '../utils/logger.js';
 
 const OTP_COOLDOWN_MS = 30 * 1000;
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function sendOtp(req, res) {
   const { email } = req.validatedBody || req.body || {};
   const emailCheck = validateEmailAddress(email);
-  if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
+  if (!emailCheck.valid || !emailCheck.email) return res.status(400).json({ error: emailCheck.error });
 
   const cleanEmail = emailCheck.email;
   const otp = crypto.randomInt(100000, 1000000).toString();
@@ -51,7 +55,10 @@ export async function sendOtp(req, res) {
       { upsert: true, returnDocument: 'after' }
     );
   } catch (err) {
-    logger.error({ err: err?.message || err }, 'OTP persistence error');
+    logger.error(
+      { err: err instanceof Error ? err.message : err },
+      'OTP persistence error'
+    );
     return res.status(500).json({ error: 'Unable to generate OTP at this time.' });
   }
 
@@ -75,6 +82,7 @@ export async function sendOtp(req, res) {
       to: cleanEmail,
       subject: `${org.name} Verification Code`,
       fromName: `${org.shortName} Verification`,
+      replyTo: undefined,
       html: otpHtml,
       text: `Your verification code is: ${otp}. It is valid for 5 minutes.`
     });
@@ -93,6 +101,10 @@ export async function sendOtp(req, res) {
   });
 }
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function verifyOtp(req, res) {
   const { email, otp } = req.validatedBody || req.body || {};
   if (!email || !otp) return res.status(400).json({ error: 'Email and OTP are required' });
@@ -119,11 +131,15 @@ export async function verifyOtp(req, res) {
     await record.save();
     return res.status(400).json({ error: 'Invalid OTP' });
   } catch (err) {
-    logger.error({ err: err?.message || err }, 'OTP verify error');
+    logger.error({ err: err instanceof Error ? err.message : err }, 'OTP verify error');
     return res.status(500).json({ error: 'Failed to verify OTP. Please try again.' });
   }
 }
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function forgotPassword(req, res) {
   const genericResponse = {
     message: 'If an account with that email exists, a password reset token has been sent.'
@@ -131,7 +147,7 @@ export async function forgotPassword(req, res) {
   try {
     await connectDB();
     const emailCheck = validateEmailAddress(req.body?.email);
-    if (!emailCheck.valid) return res.status(200).json(genericResponse);
+    if (!emailCheck.valid || !emailCheck.email) return res.status(200).json(genericResponse);
     const agent = await AuthorizedAgent.findOne({ email: emailCheck.email });
     if (!agent) {
       await recordAudit({
@@ -154,17 +170,27 @@ export async function forgotPassword(req, res) {
     });
     return res.status(200).json(genericResponse);
   } catch (error) {
-    logger.error({ err: error?.message || error }, 'Forgot password error');
+    logger.error(
+      { err: error instanceof Error ? error.message : error },
+      'Forgot password error'
+    );
     return res.status(200).json(genericResponse);
   }
 }
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function resetPassword(req, res) {
   try {
-    const { token, newPassword, totpCode } = req.validatedBody || req.body || {};
+    const body = req.validatedBody || req.body || {};
+    const token = typeof body.token === 'string' ? body.token : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    const totpCode = typeof body.totpCode === 'string' ? body.totpCode : undefined;
     await connectDB();
     const result = await verifyAndApplyPasswordReset({ token, newPassword, totpCode });
-    if (!result.ok) return res.status(result.status).json({ error: result.error });
+    if (!result.ok) return res.status(result.status ?? 400).json({ error: result.error });
 
     const { maxAge: _maxAge, ...clearOptions } = getSecureCookieOptions(0);
     res.clearCookie('token', clearOptions);
@@ -180,7 +206,10 @@ export async function resetPassword(req, res) {
     });
     return res.status(200).json({ message: 'Password updated successfully. Please log in again.' });
   } catch (error) {
-    logger.error({ err: error?.message || error }, 'Reset password error');
+    logger.error(
+      { err: error instanceof Error ? error.message : error },
+      'Reset password error'
+    );
     return res.status(500).json({ error: 'Failed to reset password.' });
   }
 }

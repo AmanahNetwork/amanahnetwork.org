@@ -1,9 +1,14 @@
 import { Component } from 'react';
 import * as Sentry from '@sentry/react';
 
+/** @typedef {{ children: import('react').ReactNode }} ErrorBoundaryProps */
+/** @typedef {{ hasError: boolean }} ErrorBoundaryState */
+/** @extends {Component<ErrorBoundaryProps, ErrorBoundaryState>} */
 export default class ErrorBoundary extends Component {
+  /** @param {ErrorBoundaryProps} props */
   constructor(props) {
     super(props);
+    /** @type {ErrorBoundaryState} */
     this.state = { hasError: false };
   }
 
@@ -11,6 +16,10 @@ export default class ErrorBoundary extends Component {
     return { hasError: true };
   }
 
+  /**
+   * @param {Error} error
+   * @param {import('react').ErrorInfo} info
+   */
   componentDidCatch(error, info) {
     console.error('UI ErrorBoundary caught:', error?.message || error, info?.componentStack);
     Sentry.captureException(error, {

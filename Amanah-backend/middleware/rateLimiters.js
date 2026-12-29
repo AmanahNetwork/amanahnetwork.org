@@ -1,11 +1,26 @@
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { createRedisRateLimitStore } from '../services/rateLimitStore.js';
 
+/**
+ * @param {HttpRequest} req
+ * @param {string} [field]
+ */
 const extractNormalizedEmail = (req, field = 'email') => {
   const raw = req.body?.[field] ?? req.body?.email;
   return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
 };
 
+/**
+ * @param {{
+ *   prefix: string;
+ *   windowMs: number;
+ *   max: number;
+ *   message: { error: string };
+ *   keyGenerator?: (req: HttpRequest) => string;
+ *   skipSuccessfulRequests?: boolean;
+ *   failurePolicy?: 'fail-closed' | 'local-fallback';
+ * }} options
+ */
 const createRedisLimiter = ({
   prefix,
   windowMs,
@@ -22,7 +37,9 @@ const createRedisLimiter = ({
     standardHeaders: true,
     legacyHeaders: false,
     skipSuccessfulRequests,
-    keyGenerator: keyGenerator || ((req) => `${prefix}:${ipKeyGenerator(req.ip)}`),
+    keyGenerator:
+      keyGenerator ||
+      ((/** @type {HttpRequest} */ req) => `${prefix}:${ipKeyGenerator(req.ip || '')}`),
     message
   });
 
@@ -41,7 +58,7 @@ const authEmailLimiter = createRedisLimiter({
   max: 5,
   skipSuccessfulRequests: true,
   failurePolicy: 'local-fallback',
-  keyGenerator: (req) => `auth_email:${extractNormalizedEmail(req) || ipKeyGenerator(req.ip)}`,
+  keyGenerator: (req) => `auth_email:${extractNormalizedEmail(req) || ipKeyGenerator(req.ip || '')}`,
   message: {
     error: 'Too many authentication attempts for this account. Please try again in 15 minutes.'
   }
@@ -57,9 +74,12 @@ export const verifyVaultLimiter = createRedisLimiter({
   skipSuccessfulRequests: true,
   failurePolicy: 'fail-closed',
   keyGenerator: (req) => {
-    const ipKey = ipKeyGenerator(req.ip);
+    const ipKey = ipKeyGenerator(req.ip || '');
     const actor =
-      req.user?._id?.toString() || req.user?.id || req.user?.email?.toLowerCase().trim() || 'anon';
+      (req.user?._id ? String(req.user._id) : '') ||
+      req.user?.id ||
+      req.user?.email?.toLowerCase().trim() ||
+      'anon';
     return `verify_vault:${ipKey}:${actor}`;
   },
   message: { error: 'Too many vault verification attempts. Try again in 15 minutes.' }
@@ -79,7 +99,7 @@ const otpEmailLimiter = createRedisLimiter({
   windowMs: 10 * 60 * 1000,
   max: 3,
   failurePolicy: 'local-fallback',
-  keyGenerator: (req) => `otp_email:${extractNormalizedEmail(req) || ipKeyGenerator(req.ip)}`,
+  keyGenerator: (req) => `otp_email:${extractNormalizedEmail(req) || ipKeyGenerator(req.ip || '')}`,
   message: { error: 'Too many OTP requests for this email. Please wait 10 minutes.' }
 });
 
@@ -107,7 +127,7 @@ const paymentEmailLimiter = createRedisLimiter({
   max: 10,
   failurePolicy: 'local-fallback',
   keyGenerator: (req) =>
-    `payment_email:${extractNormalizedEmail(req, 'donorEmail') || ipKeyGenerator(req.ip)}`,
+    `payment_email:${extractNormalizedEmail(req, 'donorEmail') || ipKeyGenerator(req.ip || '')}`,
   message: { error: 'Too many payment operations for this email. Please try again in 15 minutes.' }
 });
 
@@ -136,7 +156,7 @@ export const transferUserLimiter = createRedisLimiter({
   max: 10,
   failurePolicy: 'fail-closed',
   keyGenerator: (req) =>
-    `transfer_user:${req.user?._id || req.user?.id || req.user?.email || ipKeyGenerator(req.ip)}`,
+    `transfer_user:${(req.user?._id ? String(req.user._id) : '') || req.user?.id || req.user?.email || ipKeyGenerator(req.ip || '')}`,
   message: { error: 'Too many transfer attempts, please try again later.' }
 });
 
@@ -146,7 +166,7 @@ export const ledgerEmailLimiter = createRedisLimiter({
   max: 10,
   failurePolicy: 'local-fallback',
   keyGenerator: (req) =>
-    `ledger_email:${req.user?._id || req.user?.email || ipKeyGenerator(req.ip)}`,
+    `ledger_email:${(req.user?._id ? String(req.user._id) : '') || req.user?.email || ipKeyGenerator(req.ip || '')}`,
   message: { error: 'Too many ledger email requests. Please try again later.' }
 });
 
@@ -167,12 +187,20 @@ export const healthLimiter = createRedisLimiter({
 });
 
 // Per-admin read limiter so multiple admins on one office IP never hit 429 during polling.
+export const adminEdgeLimiter = createRedisLimiter({
+  prefix: 'admin_edge',
+  windowMs: 60 * 1000,
+  max: 600,
+  failurePolicy: 'local-fallback',
+  message: { error: 'Too many requests from this network. Please wait a moment.' }
+});
+
 export const adminReadLimiter = createRedisLimiter({
   prefix: 'admin_read',
   windowMs: 60 * 1000,
   max: 120,
   failurePolicy: 'local-fallback',
   keyGenerator: (req) =>
-    `admin_read:${req.user?._id || req.user?.id || req.user?.email || ipKeyGenerator(req.ip)}`,
+    `admin_read:${(req.user?._id ? String(req.user._id) : '') || req.user?.id || req.user?.email || ipKeyGenerator(req.ip || '')}`,
   message: { error: 'Too many dashboard requests. Please wait a moment.' }
 });

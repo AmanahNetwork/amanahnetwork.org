@@ -5,7 +5,7 @@
     "moduleResolution": "NodeNext",
     "strict": true,
     "allowJs": true,
-    "checkJs": false,
+    "checkJs": true,
     "noEmit": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
@@ -14,8 +14,11 @@
   "include": [
     "api/**/*.js",
     "config/**/*.js",
-    "services/**/*.js",
+    "controllers/**/*.js",
     "middleware/**/*.js",
+    "models/**/*.js",
+    "routes/**/*.js",
+    "services/**/*.js",
     "utils/**/*.js",
     "**/*.ts"
   ],

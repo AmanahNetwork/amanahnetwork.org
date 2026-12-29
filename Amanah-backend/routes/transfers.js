@@ -7,11 +7,14 @@ import { connectDB } from '../config/db.js';
 import { validateEmailAddress } from '../utils/security.js';
 import { executeAidTransfer } from '../services/transferService.js';
 
+/** @param {HttpRequest} req */
 const resolveIdempotencyKey = (req) =>
   String(req.headers['idempotency-key'] || req.validatedBody?.idempotencyKey || '').trim();
 
+/** @param {string} key */
 const isValidIdempotencyKey = (key) => key.length >= 8 && key.length <= 128;
 
+/** @param {string} secretTransferPath */
 export function createTransferRouter(secretTransferPath) {
   if (
     !secretTransferPath ||
@@ -50,7 +53,10 @@ export function createTransferRouter(secretTransferPath) {
         });
       }
 
-      const { email, transferData } = req.validatedBody;
+      const { email, transferData } =
+        /** @type {{ email?: string, transferData: { orgName: string, amount: number, accountNumber: string, ifscCode: string, address?: string, ciaNumber?: string, email?: string } }} */ (
+          req.validatedBody
+        );
       if (transferData.email) {
         const recipientCheck = validateEmailAddress(transferData.email);
         if (!recipientCheck.valid) return res.status(400).json({ error: recipientCheck.error });

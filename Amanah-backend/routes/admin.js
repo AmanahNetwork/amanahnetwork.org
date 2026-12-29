@@ -14,6 +14,7 @@ import adminAuth, {
   requireVaultStepUp
 } from '../middleware/adminAuth.js';
 import {
+  adminEdgeLimiter,
   adminReadLimiter,
   apiLimiter,
   authLimiter,
@@ -37,23 +38,25 @@ import {
 
 const router = express.Router();
 
+/** @type {RequestHandler} */
 const attachOptionalSessionUser = (req, _res, next) => {
   const jwtSecret = process.env.JWT_SECRET;
   if (!jwtSecret) return next();
 
   let token = req.cookies?.token;
-  if (!token && req.headers.authorization?.startsWith('Bearer ')) {
-    token = req.headers.authorization.split(' ')[1];
+  const authHeader = req.headers.authorization;
+  if (!token && typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    token = authHeader.split(' ')[1];
   }
   if (!token) return next();
 
   try {
     const decoded = jwt.verify(token, jwtSecret);
-    if (decoded?.id) {
+    if (decoded && typeof decoded === 'object' && decoded.id) {
       req.user = {
         _id: decoded.id,
-        role: decoded.role,
-        email: decoded.email
+        role: typeof decoded.role === 'string' ? decoded.role : undefined,
+        email: typeof decoded.email === 'string' ? decoded.email : undefined
       };
     }
   } catch {
@@ -107,6 +110,7 @@ router.get('/api/admin/check-access', apiLimiter, enforceAdminIpAllowlist, admin
 
 router.get(
   '/api/admin/reserve',
+  adminEdgeLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   adminReadLimiter,
@@ -117,6 +121,7 @@ router.get(
 
 router.get(
   '/api/admin/ledger',
+  adminEdgeLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   adminReadLimiter,
@@ -139,6 +144,7 @@ router.post(
 
 router.get(
   ['/api/donations', '/api/admin/donations'],
+  adminEdgeLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   adminReadLimiter,
@@ -149,6 +155,7 @@ router.get(
 
 router.get(
   '/api/admin/analytics',
+  adminEdgeLimiter,
   enforceAdminIpAllowlist,
   adminAuth,
   adminReadLimiter,

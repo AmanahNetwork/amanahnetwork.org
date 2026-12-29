@@ -7,6 +7,10 @@ const TOTP_DIGITS = 6;
 const TOTP_WINDOW = 1; // ±1 step (~90s total tolerance)
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 
+/**
+ * @param {unknown} input
+ * @returns {Uint8Array | null}
+ */
 const decodeBase32 = (input) => {
   const cleaned = String(input || '')
     .toUpperCase()
@@ -33,6 +37,11 @@ const decodeBase32 = (input) => {
   return Buffer.from(bytes);
 };
 
+/**
+ * @param {Uint8Array} secretBuffer
+ * @param {number} counter
+ * @returns {string}
+ */
 const generateHotp = (secretBuffer, counter) => {
   const buf = Buffer.alloc(8);
   buf.writeBigUInt64BE(BigInt(counter), 0);
@@ -60,7 +69,9 @@ const getEncryptionKey = () => {
 };
 
 /**
-- Expected format: "<ivHex>:<authTagHex>:<cipherTextHex>"
+ * Expected format: "<ivHex>:<authTagHex>:<cipherTextHex>"
+ * @param {unknown} payload
+ * @returns {string | null}
  */
 export const decryptTotpSecret = (payload) => {
   if (!payload || typeof payload !== 'string') return null;
@@ -82,6 +93,10 @@ export const decryptTotpSecret = (payload) => {
   return plain.trim();
 };
 
+/**
+ * @param {string} base32Secret
+ * @returns {string}
+ */
 export const encryptTotpSecret = (base32Secret) => {
   const key = getEncryptionKey();
   if (!key) {
@@ -97,6 +112,11 @@ export const encryptTotpSecret = (base32Secret) => {
   return `${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`;
 };
 
+/**
+ * @param {string} a
+ * @param {string} b
+ * @returns {boolean}
+ */
 const constantTimeEqualText = (a, b) => {
   const bufA = Buffer.from(String(a || ''), 'utf8');
   const bufB = Buffer.from(String(b || ''), 'utf8');
@@ -104,6 +124,13 @@ const constantTimeEqualText = (a, b) => {
   return crypto.timingSafeEqual(bufA, bufB);
 };
 
+/**
+ * @param {string} secretBase32
+ * @param {string} code
+ * @param {number | null | undefined} lastUsedStep
+ * @param {number} [nowMs]
+ * @returns {{ valid: true, step: number } | { valid: false, reason: string }}
+ */
 const verifyTotpAgainstSecret = (secretBase32, code, lastUsedStep, nowMs = Date.now()) => {
   const normalizedCode = String(code || '').replace(/\s+/g, '');
   if (!/^\d{6}$/.test(normalizedCode)) {
@@ -132,6 +159,10 @@ const verifyTotpAgainstSecret = (secretBase32, code, lastUsedStep, nowMs = Date.
   return { valid: false, reason: 'TOTP mismatch or replayed code' };
 };
 
+/**
+ * @param {{ adminId?: unknown, email?: string }} params
+ * @returns {Record<string, string> | null}
+ */
 const resolveAgentQuery = ({ adminId, email }) => {
   if (adminId && OBJECT_ID_REGEX.test(String(adminId).trim())) {
     return { _id: String(adminId).trim() };
@@ -143,8 +174,9 @@ const resolveAgentQuery = ({ adminId, email }) => {
 };
 
 /**
-- Verifies TOTP step-up for an AuthorizedAgent.
-- Returns { ok: true, adminId, method } or { ok: false, reason }.
+ * Verifies TOTP step-up for an AuthorizedAgent.
+ * Returns { ok: true, adminId, method } or { ok: false, reason }.
+ * @param {{ adminId?: unknown, email?: string, totpCode?: string }} params
  */
 export const verifyAdminStepUp = async ({ adminId, email, totpCode }) => {
   const filter = resolveAgentQuery({ adminId, email });

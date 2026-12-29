@@ -11,44 +11,81 @@ import {
 
 const router = express.Router();
 
+/**
+ * @param {HttpRequest} req
+ * @param {{
+ *   secret: string,
+ *   signature: string | string[] | undefined,
+ *   missingMsg: string,
+ *   invalidMsg: string
+ * }} opts
+ * @returns {{ ok: true, payload: Record<string, unknown> } | { ok: false, status: number, error: string }}
+ */
 const parseSignedJsonWebhook = (req, { secret, signature, missingMsg, invalidMsg }) => {
   if (!secret || !signature) return { ok: false, status: 400, error: missingMsg };
   const rawBody = getRawBodyBuffer(req);
   if (!verifyHmacHex(rawBody, signature, secret))
     return { ok: false, status: 401, error: invalidMsg };
   try {
-    return { ok: true, payload: JSON.parse(rawBody.toString('utf8')) };
+    return {
+      ok: true,
+      payload: JSON.parse(/** @type {NodeBuffer} */ (rawBody).toString('utf8'))
+    };
   } catch {
     return { ok: false, status: 400, error: 'Invalid JSON payload.' };
   }
 };
 
+/** @param {string} event */
 const resolvePayoutStatusFlags = (event) => ({
   isSettled: event.includes('processed') || event === 'payout.settled',
   isFailed: event.includes('failed') || event.includes('reversed') || event === 'payout.rejected'
 });
 
+/**
+ * @param {Record<string, unknown>} payout
+ * @param {Record<string, unknown>} payload
+ * @returns {string}
+ */
 const extractFailureReason = (payout, payload) =>
-  payout.error_description || payout.failure_reason || payload.failureReason || 'PAYOUT_FAILED';
+  String(
+    payout.error_description || payout.failure_reason || payload.failureReason || 'PAYOUT_FAILED'
+  );
 
+/** @param {...unknown} values */
 const pickFirst = (...values) => values.find((v) => v !== undefined && v !== null && v !== '');
 
+/** @param {Record<string, unknown>} [payload] */
 const extractPayoutFields = (payload = {}) => {
-  const event = payload.event || '';
-  const payout = payload.payload?.payout?.entity || payload.payout || {};
+  const event = typeof payload.event === 'string' ? payload.event : '';
+  const nestedPayload = /** @type {{ payout?: { entity?: Record<string, unknown> } } | undefined} */ (
+    payload.payload
+  );
+  const payout =
+    nestedPayload?.payout?.entity ||
+    /** @type {Record<string, unknown> | undefined} */ (payload.payout) ||
+    {};
+  const providerPayoutId = pickFirst(payout.id, payload.providerPayoutId);
+  const referenceId = pickFirst(payout.reference_id, payload.referenceId, payload.transactionId);
   return {
     event,
-    providerPayoutId: pickFirst(payout.id, payload.providerPayoutId) || null,
-    referenceId: pickFirst(payout.reference_id, payload.referenceId, payload.transactionId) || null,
+    providerPayoutId: providerPayoutId ? String(providerPayoutId) : null,
+    referenceId: referenceId ? String(referenceId) : null,
     failureReason: extractFailureReason(payout, payload),
     ...resolvePayoutStatusFlags(event)
   };
 };
 
-const resolvePayoutEventId = (req, { event, providerPayoutId, referenceId }) =>
-  req.headers['x-payout-event-id'] ||
-  req.headers['x-razorpay-event-id'] ||
-  `${event}:${providerPayoutId || referenceId}`;
+/**
+ * @param {HttpRequest} req
+ * @param {{ event: string, providerPayoutId: string | null, referenceId: string | null }} info
+ * @returns {string}
+ */
+const resolvePayoutEventId = (req, { event, providerPayoutId, referenceId }) => {
+  const hdr = req.headers['x-payout-event-id'] || req.headers['x-razorpay-event-id'];
+  const headerStr = Array.isArray(hdr) ? hdr[0] : hdr;
+  return headerStr || `${event}:${providerPayoutId || referenceId}`;
+};
 
 router.post(
   '/api/webhooks/razorpay',
@@ -63,12 +100,15 @@ router.post(
     });
     if (!parsed.ok) return res.status(parsed.status).json({ error: parsed.error });
 
-    const eventId =
-      req.headers['x-razorpay-event-id'] || parsed.payload?.payload?.payment?.entity?.id;
+    const nestedPayload = /** @type {{ payment?: { entity?: { id?: unknown } } } | undefined} */ (
+      parsed.payload?.payload
+    );
+    const eventIdHdr = req.headers['x-razorpay-event-id'] || nestedPayload?.payment?.entity?.id;
+    const eventId = Array.isArray(eventIdHdr) ? eventIdHdr[0] : eventIdHdr;
     if (!eventId) return res.status(400).json({ error: 'Missing event identifier.' });
 
     await connectDB();
-    const result = await processRazorpayWebhookEvent({ eventId, event: parsed.payload });
+    const result = await processRazorpayWebhookEvent({ eventId: String(eventId), event: parsed.payload });
     return res.status(result.status).json(result.body);
   }
 );

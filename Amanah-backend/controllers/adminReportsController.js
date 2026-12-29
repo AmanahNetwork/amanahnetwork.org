@@ -15,6 +15,10 @@ import {
 } from '../services/adminReportService.js';
 import logger from '../utils/logger.js';
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function getReserve(req, res) {
   try {
     await connectDB();
@@ -27,11 +31,18 @@ export async function getReserve(req, res) {
       updatedAt: reserve?.updatedAt || null
     });
   } catch (error) {
-    logger.error({ err: error?.message || error }, 'Reserve fetch error');
+    logger.error(
+      { err: error instanceof Error ? error.message : error },
+      'Reserve fetch error'
+    );
     return res.status(500).json({ error: 'Failed to load treasury reserve.' });
   }
 }
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function getLedger(req, res) {
   try {
     await connectDB();
@@ -46,11 +57,15 @@ export async function getLedger(req, res) {
       pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
     });
   } catch (error) {
-    logger.error({ err: error?.message || error }, 'Ledger fetch error');
+    logger.error(
+      { err: error instanceof Error ? error.message : error },
+      'Ledger fetch error'
+    );
     return res.status(500).json({ error: 'Error fetching ledger.' });
   }
 }
 
+/** @param {Record<string, unknown>} [matchQuery] */
 const aggregateLedgerTotalsMinor = async (matchQuery = {}) => {
   const pipeline = [];
   if (Object.keys(matchQuery).length > 0) pipeline.push({ $match: matchQuery });
@@ -65,10 +80,14 @@ const aggregateLedgerTotalsMinor = async (matchQuery = {}) => {
   return { receivedMinor: totalsMap.RECEIVED || 0, spentMinor: totalsMap.SPENT || 0 };
 };
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function sendLedgerEmail(req, res) {
   const { recipientEmail, from, to, actionType } = req.body || {};
   const emailCheck = validateEmailAddress(recipientEmail);
-  if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.error });
+  if (!emailCheck.valid || !emailCheck.email) return res.status(400).json({ error: emailCheck.error });
 
   try {
     await connectDB();
@@ -87,11 +106,18 @@ export async function sendLedgerEmail(req, res) {
       totalSpent,
       totalCount
     });
-    const mailRes = await sendMailHelper({ to: emailCheck.email, ...emailPayload });
+    const mailRes = await sendMailHelper({
+      to: emailCheck.email,
+      replyTo: undefined,
+      ...emailPayload
+    });
     if (!mailRes.success) {
       return res
         .status(502)
-        .json({ error: mailRes.error || 'Failed to send ledger email via Resend.' });
+        .json({
+          error:
+            ('error' in mailRes && mailRes.error) || 'Failed to send ledger email via Resend.'
+        });
     }
     return res.status(200).json({
       message: truncated
@@ -102,11 +128,18 @@ export async function sendLedgerEmail(req, res) {
       totalCount
     });
   } catch (error) {
-    logger.error({ err: error?.message || error }, 'Send ledger email error');
+    logger.error(
+      { err: error instanceof Error ? error.message : error },
+      'Send ledger email error'
+    );
     return res.status(500).json({ error: 'Failed to send ledger email.' });
   }
 }
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function getDonations(req, res) {
   try {
     await connectDB();
@@ -124,6 +157,7 @@ export async function getDonations(req, res) {
   }
 }
 
+/** @type {{ expiresAt: number; payload: Record<string, unknown> | null }} */
 let analyticsCache = { expiresAt: 0, payload: null };
 const ANALYTICS_CACHE_TTL_MS = 15000;
 
@@ -131,6 +165,10 @@ export const invalidateAnalyticsCache = () => {
   analyticsCache = { expiresAt: 0, payload: null };
 };
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function getAnalytics(req, res) {
   try {
     res.setHeader('Cache-Control', 'private, max-age=15');
@@ -155,11 +193,18 @@ export async function getAnalytics(req, res) {
     res.setHeader('X-Cache', 'MISS');
     return res.json(payload);
   } catch (error) {
-    logger.error({ err: error?.message || error }, 'Analytics route error');
+    logger.error(
+      { err: error instanceof Error ? error.message : error },
+      'Analytics route error'
+    );
     return res.status(500).json({ error: 'Failed to load analytics data' });
   }
 }
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function getAuditChainHealth(req, res) {
   try {
     await connectDB();
@@ -172,11 +217,18 @@ export async function getAuditChainHealth(req, res) {
       errors: result.errors
     });
   } catch (err) {
-    logger.error({ err: err?.message || err }, 'Audit chain health check failed');
+    logger.error(
+      { err: err instanceof Error ? err.message : err },
+      'Audit chain health check failed'
+    );
     return res.status(500).json({ ok: false, error: 'Failed to verify audit chain integrity.' });
   }
 }
 
+/**
+ * @param {HttpRequest} req
+ * @param {HttpResponse} res
+ */
 export async function exportCustomerData(req, res) {
   try {
     await connectDB();
@@ -195,7 +247,10 @@ export async function exportCustomerData(req, res) {
     );
     return res.status(200).json(payload);
   } catch (error) {
-    logger.error({ err: error?.message || error }, 'Customer data export failed');
+    logger.error(
+      { err: error instanceof Error ? error.message : error },
+      'Customer data export failed'
+    );
     return res.status(500).json({ error: 'Failed to export organization data.' });
   }
 }

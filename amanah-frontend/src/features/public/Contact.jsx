@@ -10,8 +10,9 @@ export default function Contact() {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState(/** @type {string | null} */ (null));
 
+  /** @param {import('react').FormEvent<HTMLFormElement>} e */
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
@@ -37,8 +38,9 @@ export default function Contact() {
       await api.post('/api/contact', formData);
       setIsSubmitted(true);
     } catch (err) {
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
       console.error('Contact Form Error:', err);
-      setError(err.response?.data?.error || 'Failed to send message. Please try again.');
+      setError(apiErr?.response?.data?.error || 'Failed to send message. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -154,7 +156,7 @@ export default function Contact() {
             value={formData.message}
             onChange={(e) => setFormData({ ...formData, message: e.target.value.slice(0, 500) })}
             required
-            rows="4"
+            rows={4}
             placeholder="Tell us about your background and motivation (Max 500 characters)..."
             className="w-full p-4 border-2 border-black focus:border-[#284D3D] outline-none transition-colors"
           />

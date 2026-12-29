@@ -27,6 +27,10 @@ export const generateBase32Secret = (byteLength = 20) => {
   return output;
 };
 
+/**
+ * @param {{ secretBase32: string, email: string, issuer?: string }} params
+ * @returns {string}
+ */
 export const buildOtpAuthUri = ({ secretBase32, email, issuer = getOrgConfig().totpIssuer }) => {
   const cleanEmail = String(email || '')
     .trim()
@@ -42,6 +46,9 @@ export const buildOtpAuthUri = ({ secretBase32, email, issuer = getOrgConfig().t
   return `otpauth://totp/${label}?${params.toString()}`;
 };
 
+/**
+ * @param {{ email: string, secretBase32?: string, issuer?: string }} params
+ */
 export const enrollAgentTotp = async ({
   email,
   secretBase32,

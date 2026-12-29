@@ -1,3 +1,11 @@
+/**
+ * @param {{
+ *   vaultForm: { email: string; totpCode: string };
+ *   setVaultForm: import('react').Dispatch<import('react').SetStateAction<{ email: string; totpCode: string }>>;
+ *   isUnlocking: boolean;
+ *   onSubmit: (e: import('react').FormEvent<HTMLFormElement>) => void;
+ * }} props
+ */
 export default function VaultUnlockForm({ vaultForm, setVaultForm, isUnlocking, onSubmit }) {
   return (
     <div className="flex flex-col items-center justify-center h-screen font-mono p-4">

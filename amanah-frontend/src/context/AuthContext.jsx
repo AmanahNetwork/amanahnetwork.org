@@ -21,10 +21,15 @@ const clearLegacyAuthStorage = () => {
   }
 };
 
-const AuthContext = createContext(null);
+const AuthContext = createContext(
+  /** @type {import('../types/domain').AuthContextValue | null} */ (null)
+);
 
+/** @param {{ children: import('react').ReactNode }} props */
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(
+    /** @type {import('../types/domain').AuthUser | null} */ (null)
+  );
   const [vaultUnlocked, setVaultUnlocked] = useState(false);
   const [gatePassed, setGatePassed] = useState(false);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
@@ -75,16 +80,24 @@ export function AuthProvider({ children }) {
     setGatePassed(true);
   }, []);
 
-  const markVaultUnlocked = useCallback((unlockedUser = null) => {
-    clearLegacyAuthStorage();
-    setVaultUnlocked(true);
-    if (unlockedUser) setUser(unlockedUser);
-  }, []);
+  const markVaultUnlocked = useCallback(
+    /** @param {import('../types/domain').AuthUser | null} [unlockedUser] */
+    (unlockedUser = null) => {
+      clearLegacyAuthStorage();
+      setVaultUnlocked(true);
+      if (unlockedUser) setUser(unlockedUser);
+    },
+    []
+  );
 
-  const markLoggedIn = useCallback((loggedInUser) => {
-    clearLegacyAuthStorage();
-    setUser(loggedInUser || null);
-  }, []);
+  const markLoggedIn = useCallback(
+    /** @param {import('../types/domain').AuthUser | null} loggedInUser */
+    (loggedInUser) => {
+      clearLegacyAuthStorage();
+      setUser(loggedInUser || null);
+    },
+    []
+  );
 
   useEffect(() => {
     let active = true;

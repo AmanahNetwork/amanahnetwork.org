@@ -27,7 +27,8 @@ export default function AdminEntryPortal() {
       markLoggedIn(res.data?.user || { email: creds.email.trim().toLowerCase() });
       navigate('/transferaid');
     } catch (err) {
-      alert(err.response?.data?.error || 'Access Denied: Invalid Credentials');
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
+      alert(apiErr?.response?.data?.error || 'Access Denied: Invalid Credentials');
     }
   };
 

@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 
+/** @returns {Record<string, unknown>} */
 const readJsonIfConfigured = () => {
   const configPath = (process.env.ORG_CONFIG_PATH || '').trim();
   if (!configPath) return {};
@@ -9,17 +10,28 @@ const readJsonIfConfigured = () => {
   return JSON.parse(raw);
 };
 
+/** @param {unknown} val */
 const parseCsv = (val) =>
   String(val || '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 
+/** @param {unknown} str */
 const escapeRegExp = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/**
+ * @param {unknown} envVal
+ * @param {unknown} fileVal
+ * @param {string} [fallback]
+ */
 const pickStr = (envVal, fileVal, fallback = '') =>
   String(envVal || fileVal || fallback).trim();
 
+/**
+ * @param {unknown} envVal
+ * @param {unknown} fileDomains
+ */
 const resolveAllowedDomains = (envVal, fileDomains) => {
   const fromFile = Array.isArray(fileDomains)
     ? fileDomains.map((d) => String(d).toLowerCase().trim()).filter(Boolean)
@@ -27,16 +39,24 @@ const resolveAllowedDomains = (envVal, fileDomains) => {
   return [...new Set([...parseCsv(envVal), ...fromFile])];
 };
 
+/**
+ * @param {Record<string, string | undefined>} env
+ * @param {Record<string, unknown>} fileCfg
+ */
 const resolveCurrency = (env, fileCfg) => {
   const currency = pickStr(env.ORG_CURRENCY, fileCfg.currency, 'INR').toUpperCase();
   const defaultSymbol = currency === 'INR' ? '₹' : `${currency} `;
   return {
     currency,
-    currencySymbol: env.ORG_CURRENCY_SYMBOL || fileCfg.currencySymbol || defaultSymbol,
+    currencySymbol: env.ORG_CURRENCY_SYMBOL || String(fileCfg.currencySymbol || '') || defaultSymbol,
     reserveId: pickStr(env.ORG_RESERVE_ID, fileCfg.reserveId, `MAIN_${currency}`)
   };
 };
 
+/**
+ * @param {Record<string, string | undefined>} env
+ * @param {Record<string, unknown>} fileCfg
+ */
 const resolveEmails = (env, fileCfg) => {
   const contactEmail = pickStr(
     env.CONTACT_RECEIVER_EMAIL || env.EMAIL_USER,
@@ -89,15 +109,18 @@ export const getOrgConfig = () => {
       }
       return /^https:\/\/[a-z0-9-]+\.vercel\.app$/i;
     },
+    /** @param {number | string | null | undefined} value */
     formatAmount(value) {
       return Number(value || 0).toLocaleString(this.locale);
     },
+    /** @param {string | number | Date} value */
     formatDateTime(value) {
       return new Date(value).toLocaleString(this.locale, {
         timeZone: this.timeZone,
         timeZoneName: 'short'
       });
     },
+    /** @param {string | number | Date} value */
     formatDate(value) {
       return new Date(value).toLocaleDateString(this.locale, {
         timeZone: this.timeZone

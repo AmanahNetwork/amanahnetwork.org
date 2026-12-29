@@ -7,10 +7,14 @@ const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
+/** @param {NodeBuffer} b */
 const hasJpegSig = (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+/** @param {NodeBuffer} b */
 const hasPngSig = (b) => b.length >= 8 && PNG_SIG.every((byte, idx) => b[idx] === byte);
+/** @param {NodeBuffer} b */
 const hasWebpSig = (b) =>
   b.length >= 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP';
+/** @param {NodeBuffer} b */
 const hasPdfSig = (b) => b.toString('ascii', 0, 5) === '%PDF-';
 
 const MAGIC_CHECKERS = new Map([
@@ -21,12 +25,21 @@ const MAGIC_CHECKERS = new Map([
   ['.pdf', hasPdfSig]
 ]);
 
+/**
+ * @param {string} ext
+ * @param {unknown} buffer
+ * @returns {boolean}
+ */
 const hasValidMagicBytes = (ext, buffer) => {
   if (!Buffer.isBuffer(buffer) || buffer.length < 4) return true;
   const check = MAGIC_CHECKERS.get(ext);
   return check ? check(buffer) : false;
 };
 
+/**
+ * @param {{ originalname?: unknown, mimetype?: string, size?: number }} params
+ * @returns {string}
+ */
 const assertAllowedFileMetadata = ({ originalname, mimetype, size }) => {
   if (!originalname || typeof originalname !== 'string') throw new Error('Invalid file name.');
   if (size && size > MAX_FILE_SIZE_BYTES) {
@@ -47,6 +60,9 @@ const assertAllowedFileMetadata = ({ originalname, mimetype, size }) => {
   return ext;
 };
 
+/**
+ * @param {{ originalname?: unknown, mimetype?: string, size?: number, buffer?: unknown }} params
+ */
 export const validateFileUpload = ({ originalname, mimetype, size, buffer }) => {
   const ext = assertAllowedFileMetadata({ originalname, mimetype, size });
   if (!hasValidMagicBytes(ext, buffer)) {

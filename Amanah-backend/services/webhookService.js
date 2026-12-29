@@ -12,19 +12,74 @@ import { safeCompare } from '../utils/security.js';
 import { shouldUseMinorUnits, toMinorUnits } from '../utils/money.js';
 import logger from '../utils/logger.js';
 
+/**
+ * @typedef {{
+ *   id?: unknown,
+ *   email?: unknown,
+ *   contact?: unknown,
+ *   order_id?: unknown,
+ *   currency?: unknown,
+ *   amount?: unknown,
+ *   notes?: { donorName?: unknown, projectTitle?: unknown }
+ * }} RazorpayPaymentEntity
+ *
+ * @typedef {{
+ *   event?: string,
+ *   payload?: {
+ *     payment?: { entity?: RazorpayPaymentEntity },
+ *     refund?: { entity?: { id?: unknown, payment_id?: unknown, amount?: unknown } }
+ *   }
+ * }} RazorpayWebhookEvent
+ *
+ * @typedef {{
+ *   headers?: Record<string, string | string[] | undefined>,
+ *   socket?: { remoteAddress?: string },
+ *   ip?: string,
+ *   body?: unknown,
+ *   rawBody?: unknown,
+ *   user?: { _id?: unknown, email?: string, role?: string }
+ * }} WebhookRequest
+ *
+ * @typedef {{
+ *   ok: boolean,
+ *   idempotent?: boolean,
+ *   status?: string,
+ *   refunded?: boolean,
+ *   transactionId?: unknown
+ * }} PayoutOutcome
+ *
+ * @typedef {{ code?: unknown, status?: unknown, message?: string }} ErrorLike
+ */
+
+/**
+ * @param {string | Uint8Array | null | undefined} rawBody
+ * @param {unknown} signatureHeader
+ * @param {string | null | undefined} secret
+ * @returns {boolean}
+ */
 export function verifyHmacHex(rawBody, signatureHeader, secret) {
   if (!rawBody || !signatureHeader || !secret) return false;
   const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
   return safeCompare(expected, String(signatureHeader).trim());
 }
 
+/**
+ * @param {{ body?: unknown, rawBody?: unknown }} req
+ * @returns {Uint8Array}
+ */
 export function getRawBodyBuffer(req) {
   if (Buffer.isBuffer(req.body)) return req.body;
   if (Buffer.isBuffer(req.rawBody)) return req.rawBody;
   return Buffer.from(JSON.stringify(req.body || ''));
 }
 
+/**
+ * @param {string | null | undefined} referenceId
+ * @param {string | null | undefined} providerPayoutId
+ * @returns {Record<string, unknown> | null}
+ */
 export function buildTransferLookup(referenceId, providerPayoutId) {
+  /** @type {Array<Record<string, unknown>>} */
   const clauses = [];
   if (referenceId && mongoose.Types.ObjectId.isValid(referenceId)) {
     clauses.push({ _id: referenceId });
@@ -36,9 +91,15 @@ export function buildTransferLookup(referenceId, providerPayoutId) {
   return clauses.length === 1 ? clauses[0] : { $or: clauses };
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} [fallback]
+ * @returns {string}
+ */
 const nonEmptyStr = (value, fallback = '') =>
   typeof value === 'string' && value.trim() ? value.trim() : fallback;
 
+/** @param {RazorpayPaymentEntity} p */
 const buildCapturedDonationInsert = (p) => ({
   donorEmail: nonEmptyStr(p.email, 'webhook@razorpay.invalid'),
   donorName: nonEmptyStr(p.notes?.donorName, 'Razorpay Donor'),
@@ -49,11 +110,15 @@ const buildCapturedDonationInsert = (p) => ({
   currency: nonEmptyStr(p.currency, getOrgConfig().currency)
 });
 
+/**
+ * @param {RazorpayWebhookEvent} event
+ * @param {import('mongoose').ClientSession} session
+ */
 const handleCapturedPaymentEvent = async (event, session) => {
   const p = event.payload?.payment?.entity;
   const amountInr = Number(p?.amount) / 100;
   const paymentId = nonEmptyStr(p?.id);
-  if (!paymentId || !Number.isFinite(amountInr) || amountInr <= 0) return;
+  if (!p || !paymentId || !Number.isFinite(amountInr) || amountInr <= 0) return;
 
   await Donation.findOneAndUpdate(
     { paymentId: { $eq: paymentId } },
@@ -77,11 +142,16 @@ const handleCapturedPaymentEvent = async (event, session) => {
   );
 };
 
+/**
+ * @param {number} refundInr
+ * @param {number} refundMinor
+ */
 const buildRefundDebitFilter = (refundInr, refundMinor) =>
   shouldUseMinorUnits()
     ? { _id: getOrgConfig().reserveId, balanceMinor: { $gte: refundMinor } }
     : { _id: getOrgConfig().reserveId, balance: { $gte: refundInr } };
 
+/** @param {RazorpayWebhookEvent} event */
 const parseRefundEntity = (event) => {
   const r = event.payload?.refund?.entity;
   const refundInr = Number(r?.amount) / 100;
@@ -91,6 +161,10 @@ const parseRefundEntity = (event) => {
   return { refundInr, refundId, refundPaymentId };
 };
 
+/**
+ * @param {RazorpayWebhookEvent} event
+ * @param {import('mongoose').ClientSession} session
+ */
 const handleRefundProcessedEvent = async (event, session) => {
   const parsed = parseRefundEntity(event);
   if (!parsed) return;
@@ -114,6 +188,7 @@ const handleRefundProcessedEvent = async (event, session) => {
     { returnDocument: 'after', session }
   );
   if (!debited) {
+    /** @type {Error & { status?: number }} */
     const err = new Error('Insufficient treasury reserve for refund.');
     err.status = 409;
     throw err;
@@ -121,6 +196,9 @@ const handleRefundProcessedEvent = async (event, session) => {
   await createLedgerEntry('SPENT', `REFUND:${refundPaymentId}`, refundInr, refundId, session);
 };
 
+/**
+ * @param {{ eventId: string, event: RazorpayWebhookEvent }} params
+ */
 export async function processRazorpayWebhookEvent({ eventId, event }) {
   const session = await mongoose.startSession();
   try {
@@ -136,14 +214,26 @@ export async function processRazorpayWebhookEvent({ eventId, event }) {
     });
     return { status: 200, body: { received: true } };
   } catch (err) {
-    if (err?.code === 11000) return { status: 200, body: { received: true, duplicate: true } };
-    if (err?.status === 409) return { status: 409, body: { error: err.message } };
+    const e = /** @type {ErrorLike | null} */ (err);
+    if (e?.code === 11000) return { status: 200, body: { received: true, duplicate: true } };
+    if (e?.status === 409) return { status: 409, body: { error: e.message } };
     return { status: 500, body: { error: 'Webhook processing failed.' } };
   } finally {
     await session.endSession();
   }
 }
 
+/**
+ * @param {{
+ *   req: WebhookRequest,
+ *   eventId: string,
+ *   event: string,
+ *   lookup: Record<string, unknown>,
+ *   providerPayoutId?: string | null,
+ *   failureReason?: string | null,
+ *   isSettled: boolean
+ * }} params
+ */
 export async function processPayoutWebhookEvent({
   req,
   eventId,
@@ -155,6 +245,7 @@ export async function processPayoutWebhookEvent({
 }) {
   const session = await mongoose.startSession();
   try {
+    /** @type {PayoutOutcome} */
     let outcome = { ok: true, idempotent: true };
     await session.withTransaction(async () => {
       await mongoose.connection
@@ -163,6 +254,7 @@ export async function processPayoutWebhookEvent({
 
       const transfer = await TransferAid.findOne(lookup).session(session).lean();
       if (!transfer) {
+        /** @type {Error & { status?: number }} */
         const notFoundErr = new Error('TransferAid record not found for reconciliation.');
         notFoundErr.status = 404;
         throw notFoundErr;
@@ -246,10 +338,11 @@ export async function processPayoutWebhookEvent({
     }
     return { status: 200, body: outcome };
   } catch (err) {
-    if (err?.code === 11000)
+    const e = /** @type {ErrorLike | null} */ (err);
+    if (e?.code === 11000)
       return { status: 200, body: { ok: true, idempotent: true, duplicate: true } };
-    if (err?.status === 404) return { status: 404, body: { error: err.message } };
-    logger.error({ err: err?.message || err }, 'Payout webhook reconciliation error');
+    if (e?.status === 404) return { status: 404, body: { error: e.message } };
+    logger.error({ err: e?.message || e }, 'Payout webhook reconciliation error');
     return { status: 500, body: { error: 'Payout reconciliation failed.' } };
   } finally {
     await session.endSession();

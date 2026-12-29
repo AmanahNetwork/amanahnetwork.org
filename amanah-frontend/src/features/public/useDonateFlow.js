@@ -39,6 +39,7 @@ export function useDonateFlow() {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
+  /** @type {import('react').MutableRefObject<string | null>} */
   const orderKeyRef = useRef(null);
 
   useEffect(() => {
@@ -47,12 +48,13 @@ export function useDonateFlow() {
     return () => clearTimeout(timer);
   }, [resendCooldown]);
 
+  /** @param {import('react').MouseEvent<HTMLButtonElement> | import('react').FormEvent<HTMLFormElement>} [e] */
   const handleSendOtp = async (e) => {
     if (e?.preventDefault) e.preventDefault();
     if (resendCooldown > 0) return;
     const emailCheck = validateEmailAddress(donorEmail);
     if (!emailCheck.valid) {
-      setMessage({ type: 'error', text: emailCheck.error });
+      setMessage({ type: 'error', text: emailCheck.error || 'Invalid email address.' });
       return;
     }
     setDonorEmail(emailCheck.email);
@@ -72,10 +74,12 @@ export function useDonateFlow() {
         setMessage({ type: 'success', text: 'OTP sent to your email address!' });
       }
     } catch (err) {
-      if (err.response?.data?.retryAfter) setResendCooldown(Number(err.response.data.retryAfter));
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
+      const retryAfter = apiErr?.response?.data?.retryAfter;
+      if (retryAfter) setResendCooldown(Number(retryAfter));
       setMessage({
         type: 'error',
-        text: err.response?.data?.error || err.message || 'Failed to send verification OTP.'
+        text: apiErr?.response?.data?.error || apiErr?.message || 'Failed to send verification OTP.'
       });
     } finally {
       setIsSendingOtp(false);
@@ -101,15 +105,17 @@ export function useDonateFlow() {
         setMessage({ type: 'error', text: 'Invalid or expired OTP code.' });
       }
     } catch (err) {
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
       setMessage({
         type: 'error',
-        text: err.response?.data?.error || 'Invalid OTP verification code.'
+        text: apiErr?.response?.data?.error || 'Invalid OTP verification code.'
       });
     } finally {
       setIsVerifyingOtp(false);
     }
   };
 
+  /** @param {number} donationAmount */
   const handlePayment = async (donationAmount) => {
     const isLoaded = await loadRazorpayScript();
     if (!isLoaded) {
@@ -135,6 +141,7 @@ export function useDonateFlow() {
       amount: order.amount,
       currency: orgConfig.currency,
       order_id: order.id,
+      /** @param {import('../../types/domain').RazorpaySuccessResponse} response */
       handler: async (response) => {
         try {
           const verifyRes = await api.post('/api/payment/verify', {
@@ -169,8 +176,9 @@ export function useDonateFlow() {
             setMessage({ type: 'error', text: 'Payment verification failed.' });
           }
         } catch (err) {
-          const status = err.response?.status;
-          const isRecoverable = !err.response || status >= 500 || err.code === 'ECONNABORTED';
+          const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
+          const status = apiErr?.response?.status ?? 0;
+          const isRecoverable = !apiErr?.response || status >= 500 || apiErr?.code === 'ECONNABORTED';
           if (isRecoverable && response.razorpay_payment_id) {
             setMessage({
               type: 'success',
@@ -179,7 +187,7 @@ export function useDonateFlow() {
           } else {
             setMessage({
               type: 'error',
-              text: `Verification error: ${err.response?.data?.error || err.message || 'Verification error.'}`
+              text: `Verification error: ${apiErr?.response?.data?.error || apiErr?.message || 'Verification error.'}`
             });
           }
         } finally {
@@ -191,10 +199,18 @@ export function useDonateFlow() {
     };
 
     try {
+      if (!window.Razorpay) {
+        setIsLoading(false);
+        setMessage({ type: 'error', text: 'Payment gateway unavailable.' });
+        return;
+      }
       const rzp = new window.Razorpay(options);
       rzp.on('payment.failed', (response) => {
         setIsLoading(false);
-        setMessage({ type: 'error', text: `Payment Failed: ${response.error.description}` });
+        setMessage({
+          type: 'error',
+          text: `Payment Failed: ${response.error?.description || 'Transaction failed.'}`
+        });
       });
       rzp.open();
     } catch {
@@ -203,6 +219,7 @@ export function useDonateFlow() {
     }
   };
 
+  /** @param {import('react').FormEvent<HTMLFormElement>} e */
   const handleDonation = async (e) => {
     e.preventDefault();
     if (!donorName.trim()) {
@@ -215,7 +232,7 @@ export function useDonateFlow() {
     }
     const emailCheck = validateEmailAddress(donorEmail);
     if (!emailCheck.valid) {
-      setMessage({ type: 'error', text: emailCheck.error });
+      setMessage({ type: 'error', text: emailCheck.error || 'Invalid email address.' });
       return;
     }
     if (!isEmailVerified) {
@@ -227,7 +244,7 @@ export function useDonateFlow() {
     }
     const phoneCheck = validatePhoneNumber(mobileNumber);
     if (!phoneCheck.valid) {
-      setMessage({ type: 'error', text: phoneCheck.error });
+      setMessage({ type: 'error', text: phoneCheck.error || 'Invalid phone number.' });
       return;
     }
     if (Number(amount) <= 0) {
@@ -239,10 +256,11 @@ export function useDonateFlow() {
     try {
       await handlePayment(Number(amount));
     } catch (err) {
+      const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
       setIsLoading(false);
       setMessage({
         type: 'error',
-        text: err?.response?.data?.error || err?.message || 'Payment network error.'
+        text: apiErr?.response?.data?.error || apiErr?.message || 'Payment network error.'
       });
     }
   };

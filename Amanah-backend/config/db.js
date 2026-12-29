@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import logger from '../utils/logger.js';
 
+/** @type {Promise<import('mongoose').Connection> | null} */
 let connectPromise = null;
 
 export const connectDB = async () => {
@@ -17,8 +18,9 @@ export const connectDB = async () => {
     const maxPoolSize = Number(process.env.MONGO_MAX_POOL_SIZE || 5);
     const isProd = process.env.NODE_ENV === 'production';
 
-    connectPromise = mongoose
-      .connect(mongoUri, {
+    /** @type {import('mongoose').ConnectOptions} */
+    const connectOptions = /** @type {import('mongoose').ConnectOptions} */ (
+      /** @type {unknown} */ ({
         serverSelectionTimeoutMS: 15000,
         socketTimeoutMS: 45000,
         maxIdleTimeMS: 30000,
@@ -27,6 +29,10 @@ export const connectDB = async () => {
         // Disable automatic index builds in production; run scripts/migrate-indexes.mjs manually
         autoIndex: !isProd
       })
+    );
+
+    connectPromise = mongoose
+      .connect(mongoUri, connectOptions)
       .then(() => {
         logger.info('Connected to MongoDB Atlas');
         return mongoose.connection;

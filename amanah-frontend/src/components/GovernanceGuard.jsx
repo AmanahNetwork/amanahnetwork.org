@@ -1,6 +1,7 @@
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
+/** @param {{ children: import('react').ReactNode }} props */
 export const GovernanceGuard = ({ children }) => {
   const { gatePassed, isCheckingSession } = useAuth();
 

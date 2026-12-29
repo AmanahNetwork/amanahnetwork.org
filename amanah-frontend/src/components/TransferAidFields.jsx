@@ -1,3 +1,15 @@
+/**
+ * @param {{
+ *   formData: import('../types/domain').TransferFormData & { date?: string };
+ *   updateField: (key: string, value: string | number) => void;
+ *   verifyBankDetails: () => void;
+ *   bankNote: { type: string; text: string };
+ *   isSubmitting: boolean;
+ *   isVerifyingStepUp: boolean;
+ *   loggingOut: boolean;
+ *   onSubmit: () => void;
+ * }} props
+ */
 export default function TransferAidFields({
   formData,
   updateField,

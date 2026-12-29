@@ -2,19 +2,58 @@ import crypto from 'crypto';
 
 export const GENESIS_HASH = 'GENESIS';
 
+/**
+ * @typedef {{
+ *   _id?: unknown,
+ *   seq?: number | null,
+ *   action?: string,
+ *   actorId?: unknown,
+ *   status?: string,
+ *   timestamp?: Date | string | number,
+ *   details?: unknown,
+ *   previousHash?: string | null,
+ *   entryHash?: string | null
+ * }} AuditLogEntry
+ *
+ * @typedef {{
+ *   code: string,
+ *   seq: number | null | undefined,
+ *   id: string,
+ *   message: string,
+ *   expectedSeq?: number,
+ *   actualSeq?: number | null | undefined,
+ *   previousSeq?: number | null | undefined,
+ *   expected?: string | null | undefined,
+ *   actual?: string | null | undefined
+ * }} AuditChainError
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
 export function stableStringify(value) {
   if (value === null || value === undefined || typeof value !== 'object')
     return JSON.stringify(value ?? null);
   if (value instanceof Date) return JSON.stringify(value.toISOString());
   if (Array.isArray(value)) return `[${value.map((item) => stableStringify(item)).join(',')}]`;
-  const keys = Object.keys(value).sort();
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`;
+  const record = /** @type {Record<string, unknown>} */ (value);
+  const keys = Object.keys(record).sort();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(',')}}`;
 }
 
+/**
+ * @param {unknown} actorId
+ * @returns {string}
+ */
 const normalizeActorId = (actorId) => (actorId == null ? '' : String(actorId));
 
+/**
+ * @param {AuditLogEntry} entry
+ * @returns {string}
+ */
 export function computeAuditEntryHash(entry) {
-  const ts = entry.timestamp instanceof Date ? entry.timestamp : new Date(entry.timestamp);
+  const ts = entry.timestamp instanceof Date ? entry.timestamp : new Date(entry.timestamp ?? NaN);
   if (Number.isNaN(ts.getTime()))
     throw new Error(`Invalid timestamp on audit entry seq=${entry.seq ?? 'unknown'}`);
   const content = [
@@ -29,14 +68,30 @@ export function computeAuditEntryHash(entry) {
   return crypto.createHash('sha256').update(content).digest('hex');
 }
 
+/**
+ * @param {unknown} a
+ * @param {unknown} b
+ * @returns {boolean}
+ */
 const timingSafeHexEqual = (a, b) => {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   if (a.length !== b.length || a.length === 0) return false;
   return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
 };
 
+/**
+ * @param {{
+ *   entry: AuditLogEntry,
+ *   label: string,
+ *   previousRecord: AuditLogEntry | null,
+ *   allowSequenceGaps: boolean,
+ *   errors: AuditChainError[]
+ * }} params
+ */
 const checkSequence = ({ entry, label, previousRecord, allowSequenceGaps, errors }) => {
-  const expectedPrevSeq = previousRecord.seq + 1;
+  const prevSeq = previousRecord?.seq ?? 0;
+  const entrySeq = entry.seq ?? 0;
+  const expectedPrevSeq = prevSeq + 1;
   if (!allowSequenceGaps && entry.seq !== expectedPrevSeq) {
     errors.push({
       code: 'SEQ_GAP_OR_DUPLICATE',
@@ -46,27 +101,32 @@ const checkSequence = ({ entry, label, previousRecord, allowSequenceGaps, errors
       actualSeq: entry.seq,
       message: `Sequence discontinuity: expected ${expectedPrevSeq}, got ${entry.seq}.`
     });
-  } else if (entry.seq <= previousRecord.seq) {
+  } else if (entrySeq <= prevSeq) {
     errors.push({
       code: 'SEQ_NOT_MONOTONIC',
       seq: entry.seq,
       id: label,
-      previousSeq: previousRecord.seq,
-      message: `Sequence ${entry.seq} is not greater than previous ${previousRecord.seq}.`
+      previousSeq: previousRecord?.seq,
+      message: `Sequence ${entry.seq} is not greater than previous ${previousRecord?.seq}.`
     });
   }
-  if (entry.previousHash !== previousRecord.entryHash) {
+  if (entry.previousHash !== previousRecord?.entryHash) {
     errors.push({
       code: 'CHAIN_BREAK',
       seq: entry.seq,
       id: label,
-      expected: previousRecord.entryHash,
+      expected: previousRecord?.entryHash,
       actual: entry.previousHash,
-      message: `previousHash does not match entryHash of seq ${previousRecord.seq}.`
+      message: `previousHash does not match entryHash of seq ${previousRecord?.seq}.`
     });
   }
 };
 
+/**
+ * @param {AuditLogEntry} entry
+ * @param {string} label
+ * @param {AuditChainError[]} errors
+ */
 const checkEntryHash = (entry, label, errors) => {
   try {
     const expectedHash = computeAuditEntryHash(entry);
@@ -81,10 +141,21 @@ const checkEntryHash = (entry, label, errors) => {
       });
     }
   } catch (err) {
-    errors.push({ code: 'HASH_INPUT_ERROR', seq: entry.seq, id: label, message: err.message });
+    errors.push({
+      code: 'HASH_INPUT_ERROR',
+      seq: entry.seq,
+      id: label,
+      message: err instanceof Error ? err.message : String(err)
+    });
   }
 };
 
+/**
+ * @param {AuditLogEntry} entry
+ * @param {string} label
+ * @param {string} genesisHash
+ * @param {AuditChainError[]} errors
+ */
 const checkFirstEntry = (entry, label, genesisHash, errors) => {
   if (entry.previousHash !== genesisHash) {
     errors.push({
@@ -98,6 +169,16 @@ const checkFirstEntry = (entry, label, genesisHash, errors) => {
   }
 };
 
+/**
+ * @param {{
+ *   entry: AuditLogEntry,
+ *   index: number,
+ *   previousRecord: AuditLogEntry | null,
+ *   allowSequenceGaps: boolean,
+ *   genesisHash: string,
+ *   errors: AuditChainError[]
+ * }} params
+ */
 export function validateAuditEntry({
   entry,
   index,
@@ -123,9 +204,15 @@ export function validateAuditEntry({
   checkEntryHash(entry, label, errors);
 }
 
+/**
+ * @param {AuditLogEntry[]} logs
+ * @param {{ allowSequenceGaps?: boolean, genesisHash?: string }} [options]
+ */
 export function verifyAuditChain(logs, options = {}) {
   const { allowSequenceGaps = false, genesisHash = GENESIS_HASH } = options;
+  /** @type {AuditChainError[]} */
   const errors = [];
+  /** @type {AuditLogEntry | null} */
   let previousRecord = null;
   for (let i = 0; i < logs.length; i += 1) {
     validateAuditEntry({
