@@ -200,6 +200,26 @@ export const OPENAPI_SCHEMAS = Object.freeze({
 });
 
 /**
+ * Single-source-of-truth request types inferred directly from Zod schemas.
+ * @typedef {z.infer<typeof createOrderSchema>} CreateOrderInput
+ * @typedef {z.infer<typeof verifyPaymentSchema>} VerifyPaymentInput
+ * @typedef {z.infer<typeof verifyBankSchema>} VerifyBankInput
+ * @typedef {z.infer<typeof transferRequestSchema>} TransferRequestInput
+ * @typedef {z.infer<typeof aidRequestSchema>} AidRequestInput
+ * @typedef {z.infer<typeof aidTransitionSchema>} AidTransitionInput
+ * @typedef {z.infer<typeof contactSchema>} ContactInput
+ * @typedef {z.infer<typeof loginSchema>} LoginInput
+ * @typedef {z.infer<typeof sendOtpSchema>} SendOtpInput
+ * @typedef {z.infer<typeof verifyOtpSchema>} VerifyOtpInput
+ * @typedef {z.infer<typeof resetPasswordSchema>} ResetPasswordInput
+ * @typedef {z.infer<typeof enrollAgentSchema>} EnrollAgentInput
+ * @typedef {z.infer<typeof approveAgentSchema>} ApproveAgentInput
+ * @typedef {z.infer<typeof verifyVaultSchema>} VerifyVaultInput
+ * @typedef {z.infer<typeof sendLedgerEmailSchema>} SendLedgerEmailInput
+ * @typedef {z.infer<typeof ledgerQuerySchema>} LedgerQueryInput
+ */
+
+/**
  * @template T
  * @param {import('zod').ZodType<T>} schema
  * @param {unknown} payload

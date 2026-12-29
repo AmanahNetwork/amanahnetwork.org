@@ -15,10 +15,7 @@ import {
 } from '../services/adminReportService.js';
 import logger from '../utils/logger.js';
 
-/**
- * @param {HttpRequest} req
- * @param {HttpResponse} res
- */
+/** @param {HttpRequest} req @param {HttpResponse} res */
 export async function getReserve(req, res) {
   try {
     await connectDB();
@@ -39,10 +36,7 @@ export async function getReserve(req, res) {
   }
 }
 
-/**
- * @param {HttpRequest} req
- * @param {HttpResponse} res
- */
+/** @param {HttpRequest} req @param {HttpResponse} res */
 export async function getLedger(req, res) {
   try {
     await connectDB();
@@ -80,10 +74,7 @@ const aggregateLedgerTotalsMinor = async (matchQuery = {}) => {
   return { receivedMinor: totalsMap.RECEIVED || 0, spentMinor: totalsMap.SPENT || 0 };
 };
 
-/**
- * @param {HttpRequest} req
- * @param {HttpResponse} res
- */
+/** @param {HttpRequest} req @param {HttpResponse} res */
 export async function sendLedgerEmail(req, res) {
   const { recipientEmail, from, to, actionType } = req.body || {};
   const emailCheck = validateEmailAddress(recipientEmail);
@@ -136,10 +127,7 @@ export async function sendLedgerEmail(req, res) {
   }
 }
 
-/**
- * @param {HttpRequest} req
- * @param {HttpResponse} res
- */
+/** @param {HttpRequest} req @param {HttpResponse} res */
 export async function getDonations(req, res) {
   try {
     await connectDB();
@@ -165,10 +153,7 @@ export const invalidateAnalyticsCache = () => {
   analyticsCache = { expiresAt: 0, payload: null };
 };
 
-/**
- * @param {HttpRequest} req
- * @param {HttpResponse} res
- */
+/** @param {HttpRequest} req @param {HttpResponse} res */
 export async function getAnalytics(req, res) {
   try {
     res.setHeader('Cache-Control', 'private, max-age=15');
@@ -201,10 +186,7 @@ export async function getAnalytics(req, res) {
   }
 }
 
-/**
- * @param {HttpRequest} req
- * @param {HttpResponse} res
- */
+/** @param {HttpRequest} req @param {HttpResponse} res */
 export async function getAuditChainHealth(req, res) {
   try {
     await connectDB();
@@ -225,10 +207,7 @@ export async function getAuditChainHealth(req, res) {
   }
 }
 
-/**
- * @param {HttpRequest} req
- * @param {HttpResponse} res
- */
+/** @param {HttpRequest} req @param {HttpResponse} res */
 export async function exportCustomerData(req, res) {
   try {
     await connectDB();
