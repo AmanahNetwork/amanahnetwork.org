@@ -8,7 +8,7 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
 const JWT_SECRET = 'test_jwt_auth_mfa_branches_32chars';
 const OTP_SECRET = 'test_otp_auth_mfa_branches_32chars';
-const MFA_HEX_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+const MFA_HEX_KEY = '0123456789abcdef'.repeat(4);
 const CRON_SECRET = 'test_cron_auth_mfa_branches_32ch';
 const QSTASH_KEY = 'test_qstash_signing_key_32chars!';
 const ORIGIN = 'http://localhost:5173';
@@ -37,7 +37,7 @@ let fetchHandler = async () =>
 
 global.fetch = async (url, init) => {
   const target = String(url);
-  if (target.includes('api.resend.com')) return fetchHandler(target, init);
+  if (new URL(target).hostname === 'api.resend.com') return fetchHandler(target, init);
   throw new Error(`Unexpected network call in test: ${target}`);
 };
 
@@ -465,7 +465,7 @@ test('admin routes, reports, privacy, disbursements, transfer guards, and adminA
     .set('Origin', ORIGIN)
     .set('Cookie', cookies)
     .set('X-CSRF-Token', CSRF)
-    .set('Idempotency-Key', 'valid-idem-key-1234')
+    .set('Idempotency-Key', `idem-${'a'.repeat(12)}`)
     .send({
       transferData: {
         orgName: 'Hope',

@@ -38,7 +38,7 @@ let fetchHandler = async () =>
 
 global.fetch = async (url, init) => {
   const target = String(url);
-  if (target.includes('api.resend.com')) {
+  if (new URL(target).hostname === 'api.resend.com') {
     return fetchHandler(target, init);
   }
   throw new Error(`Unexpected network call in test: ${target}`);
@@ -337,7 +337,7 @@ test('payments routes cover create-order, verify full flow, duplicate replay, re
     async () => {
       const withKey = await request(app)
         .post('/api/payment/create-order')
-        .set('Idempotency-Key', 'idem-route-order-1234')
+        .set('Idempotency-Key', `order-${'b'.repeat(12)}`)
         .send({
           amount: 250,
           donorEmail: 'donor@example.org',
@@ -703,7 +703,7 @@ test('transferService and transferHelpers cover refunds, pending/duplicate 409, 
         accountNumber: '123456789012',
         ifscCode: 'SBIN0001234'
       },
-      idempotencyKey: 'idem-bank-fail-001'
+      idempotencyKey: `bank-${'c'.repeat(12)}`
     });
     assert.equal(bankFail.status, 400);
   } finally {
