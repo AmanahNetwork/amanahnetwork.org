@@ -39,25 +39,26 @@ export function buildTransferLookup(referenceId, providerPayoutId) {
 const nonEmptyStr = (value, fallback = '') =>
   typeof value === 'string' && value.trim() ? value.trim() : fallback;
 
+const buildCapturedDonationInsert = (p) => ({
+  donorEmail: nonEmptyStr(p.email, 'webhook@razorpay.invalid'),
+  donorName: nonEmptyStr(p.notes?.donorName, 'Razorpay Donor'),
+  mobileNumber: nonEmptyStr(p.contact, '0000000000'),
+  projectTitle: nonEmptyStr(p.notes?.projectTitle, 'General Donation'),
+  orderId: nonEmptyStr(p.order_id),
+  paymentId: nonEmptyStr(p.id),
+  currency: nonEmptyStr(p.currency, getOrgConfig().currency)
+});
+
 const handleCapturedPaymentEvent = async (event, session) => {
   const p = event.payload?.payment?.entity;
   const amountInr = Number(p?.amount) / 100;
   const paymentId = nonEmptyStr(p?.id);
   if (!paymentId || !Number.isFinite(amountInr) || amountInr <= 0) return;
 
-  const donorName = nonEmptyStr(p.notes?.donorName, 'Razorpay Donor');
   await Donation.findOneAndUpdate(
     { paymentId: { $eq: paymentId } },
     {
-      $setOnInsert: {
-        donorEmail: nonEmptyStr(p.email, 'webhook@razorpay.invalid'),
-        donorName,
-        mobileNumber: nonEmptyStr(p.contact, '0000000000'),
-        projectTitle: nonEmptyStr(p.notes?.projectTitle, 'General Donation'),
-        orderId: nonEmptyStr(p.order_id),
-        paymentId,
-        currency: nonEmptyStr(p.currency, getOrgConfig().currency)
-      },
+      $setOnInsert: buildCapturedDonationInsert(p),
       $set: { status: 'CAPTURED', amount: amountInr, amountMinor: toMinorUnits(amountInr) }
     },
     { upsert: true, session }
@@ -76,12 +77,24 @@ const handleCapturedPaymentEvent = async (event, session) => {
   );
 };
 
-const handleRefundProcessedEvent = async (event, session) => {
+const buildRefundDebitFilter = (refundInr, refundMinor) =>
+  shouldUseMinorUnits()
+    ? { _id: getOrgConfig().reserveId, balanceMinor: { $gte: refundMinor } }
+    : { _id: getOrgConfig().reserveId, balance: { $gte: refundInr } };
+
+const parseRefundEntity = (event) => {
   const r = event.payload?.refund?.entity;
   const refundInr = Number(r?.amount) / 100;
   const refundId = nonEmptyStr(r?.id);
   const refundPaymentId = nonEmptyStr(r?.payment_id);
-  if (!refundId || !refundPaymentId || !Number.isFinite(refundInr) || refundInr <= 0) return;
+  if (!refundId || !refundPaymentId || !Number.isFinite(refundInr) || refundInr <= 0) return null;
+  return { refundInr, refundId, refundPaymentId };
+};
+
+const handleRefundProcessedEvent = async (event, session) => {
+  const parsed = parseRefundEntity(event);
+  if (!parsed) return;
+  const { refundInr, refundId, refundPaymentId } = parsed;
 
   const existingRefund = await Ledger.findOne({
     actionType: 'SPENT',
@@ -95,11 +108,8 @@ const handleRefundProcessedEvent = async (event, session) => {
     { session }
   );
   const refundMinor = toMinorUnits(refundInr);
-  const debitFilter = shouldUseMinorUnits()
-    ? { _id: getOrgConfig().reserveId, balanceMinor: { $gte: refundMinor } }
-    : { _id: getOrgConfig().reserveId, balance: { $gte: refundInr } };
   const debited = await TreasuryReserve.findOneAndUpdate(
-    debitFilter,
+    buildRefundDebitFilter(refundInr, refundMinor),
     { $inc: { balance: -refundInr, balanceMinor: -refundMinor } },
     { returnDocument: 'after', session }
   );

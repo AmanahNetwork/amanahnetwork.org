@@ -121,43 +121,43 @@ export default function Home() {
               <h4 className="font-black uppercase tracking-widest leading-tight">
                 <span className="text-[#284D3D]">{orgConfig.firstWord}</span>
                 <br />
-                <span className="text-[#C5A059]">{orgConfig.secondWord}</span>
+                <span className="text-[#8a6a26]">{orgConfig.secondWord}</span>
               </h4>
             </div>
-            <p className="text-gray-500 normal-case font-normal leading-relaxed">{footerBlurb}</p>
+            <p className="text-gray-700 normal-case font-normal leading-relaxed">{footerBlurb}</p>
           </div>
           <div>
-            <h5 className="mb-6 text-gray-400">Governance</h5>
+            <h5 className="mb-6 text-gray-700">Governance</h5>
             <div className="flex flex-col gap-4">
-              <Link to="/donate" className="hover:text-[#C5A059] transition">
+              <Link to="/donate" className="hover:text-[#8a6a26] transition">
                 Donate Portal
               </Link>
-              <Link to="/terms" className="hover:text-[#C5A059] transition">
+              <Link to="/terms" className="hover:text-[#8a6a26] transition">
                 Terms & Conditions
               </Link>
-              <Link to="/timeline" className="hover:text-[#C5A059] transition">
+              <Link to="/timeline" className="hover:text-[#8a6a26] transition">
                 Achievements
               </Link>
             </div>
           </div>
           <div>
-            <h5 className="mb-6 text-gray-400">Resources</h5>
+            <h5 className="mb-6 text-gray-700">Resources</h5>
             <div className="flex flex-col gap-4">
-              <Link to="/privacy" className="hover:text-[#C5A059] transition">
+              <Link to="/privacy" className="hover:text-[#8a6a26] transition">
                 Privacy Policy
               </Link>
-              <Link to="/contact" className="hover:text-[#C5A059] transition">
+              <Link to="/contact" className="hover:text-[#8a6a26] transition">
                 Contact
               </Link>
             </div>
           </div>
           <div>
-            <h5 className="mb-6 text-gray-400">About</h5>
-            <Link to="/vision" className="hover:text-[#C5A059] transition">
+            <h5 className="mb-6 text-gray-700">About</h5>
+            <Link to="/vision" className="hover:text-[#8a6a26] transition">
               Our Vision
             </Link>
             <div className="mt-4"></div>
-            <Link to="/council" className="hover:text-[#C5A059] transition">
+            <Link to="/council" className="hover:text-[#8a6a26] transition">
               Council
             </Link>
           </div>

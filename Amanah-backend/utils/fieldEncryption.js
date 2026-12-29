@@ -1,3 +1,4 @@
+// @ts-check
 import crypto from 'crypto';
 
 const PREFIX = 'enc:v1:';
@@ -20,8 +21,10 @@ const getFieldEncryptionKey = () => {
   return crypto.createHash('sha256').update(raw).digest();
 };
 
+/** @param {unknown} value */
 export const isEncryptedField = (value) => typeof value === 'string' && value.startsWith(PREFIX);
 
+/** @param {unknown} plainText */
 export const encryptField = (plainText) => {
   if (plainText === null || plainText === undefined) return plainText;
   const str = String(plainText).trim();
@@ -36,6 +39,7 @@ export const encryptField = (plainText) => {
   return `${PREFIX}${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`;
 };
 
+/** @param {unknown} payload */
 export const decryptField = (payload) => {
   if (!payload || typeof payload !== 'string') return '';
   if (!isEncryptedField(payload)) return payload;
@@ -53,6 +57,7 @@ export const decryptField = (payload) => {
   );
 };
 
+/** @param {unknown} accountNumber */
 export const extractLast4 = (accountNumber) => {
   const digits = String(accountNumber ?? '').replace(/\D/g, '');
   if (digits.length < 4) return '';
