@@ -11,7 +11,7 @@ export default function Timeline() {
           <span className="text-[#284D3D] font-mono tracking-[0.2em] uppercase text-xs font-bold">
             Organizational Milestones
           </span>
-          <span className="text-[#C5A059] font-mono tracking-[0.2em] uppercase text-xs font-bold ml-2">
+          <span className="text-[#8a6a26] font-mono tracking-[0.2em] uppercase text-xs font-bold ml-2">
             / Achievements
           </span>
         </div>
@@ -34,7 +34,7 @@ export default function Timeline() {
               <span className="bg-[#284D3D] text-white px-4 py-1 font-mono text-xs font-bold uppercase tracking-widest">
                 {m.date}
               </span>
-              <span className="text-[#C5A059] font-mono text-xs font-bold uppercase tracking-widest">
+              <span className="text-[#8a6a26] font-mono text-xs font-bold uppercase tracking-widest">
                 {m.badge}
               </span>
             </div>
@@ -49,7 +49,7 @@ export default function Timeline() {
       </div>
 
       <footer className="mt-20 pt-8 border-t border-gray-200 flex flex-wrap justify-between items-center text-xs uppercase font-bold tracking-widest gap-4">
-        <Link to="/vision" className="text-[#C5A059] hover:text-black transition-colors">
+        <Link to="/vision" className="text-[#8a6a26] hover:text-black transition-colors">
           Explore Vision & Mission
         </Link>
         <Link to="/" className="text-[#284D3D] hover:text-black transition-colors">

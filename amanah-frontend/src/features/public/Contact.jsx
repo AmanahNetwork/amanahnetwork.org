@@ -82,7 +82,10 @@ export default function Contact() {
       </header>
 
       {error && (
-        <div className="mb-6 p-4 border-2 border-red-500 bg-red-50 text-red-700 text-sm font-mono max-w-xl">
+        <div
+          role="alert"
+          className="mb-6 p-4 border-2 border-red-700 bg-red-50 text-red-700 text-sm font-mono max-w-xl"
+        >
           {error}
         </div>
       )}
@@ -90,14 +93,20 @@ export default function Contact() {
       <form onSubmit={handleSubmit} className="space-y-6 max-w-xl font-mono">
         <div>
           <div className="flex justify-between items-center mb-2">
-            <label className="block text-xs font-bold uppercase tracking-widest">Full Name</label>
+            <label
+              htmlFor="contact-name"
+              className="block text-xs font-bold uppercase tracking-widest"
+            >
+              Full Name
+            </label>
             <span
-              className={`text-[10px] font-mono ${formData.name.length >= 25 ? 'text-red-500 font-bold' : 'text-gray-500'}`}
+              className={`text-[10px] font-mono ${formData.name.length >= 25 ? 'text-red-700 font-bold' : 'text-gray-600'}`}
             >
               {formData.name.length}/25
             </span>
           </div>
           <input
+            id="contact-name"
             type="text"
             name="name"
             maxLength={25}
@@ -110,10 +119,14 @@ export default function Contact() {
         </div>
 
         <div>
-          <label className="block text-xs font-bold uppercase tracking-widest mb-2">
+          <label
+            htmlFor="contact-mobile"
+            className="block text-xs font-bold uppercase tracking-widest mb-2"
+          >
             Mobile Number
           </label>
           <input
+            id="contact-mobile"
             type="tel"
             name="mobile"
             value={formData.mobile}
@@ -125,10 +138,14 @@ export default function Contact() {
         </div>
 
         <div>
-          <label className="block text-xs font-bold uppercase tracking-widest mb-2">
+          <label
+            htmlFor="contact-email"
+            className="block text-xs font-bold uppercase tracking-widest mb-2"
+          >
             Email Address
           </label>
           <input
+            id="contact-email"
             type="email"
             name="email"
             value={formData.email}
@@ -141,16 +158,20 @@ export default function Contact() {
 
         <div>
           <div className="flex justify-between items-center mb-2">
-            <label className="block text-xs font-bold uppercase tracking-widest">
+            <label
+              htmlFor="contact-message"
+              className="block text-xs font-bold uppercase tracking-widest"
+            >
               Why do you want to join?
             </label>
             <span
-              className={`text-[10px] font-mono ${formData.message.length >= 500 ? 'text-red-500 font-bold' : 'text-gray-500'}`}
+              className={`text-[10px] font-mono ${formData.message.length >= 500 ? 'text-red-700 font-bold' : 'text-gray-600'}`}
             >
               {formData.message.length}/500
             </span>
           </div>
           <textarea
+            id="contact-message"
             name="message"
             maxLength={500}
             value={formData.message}
@@ -165,7 +186,7 @@ export default function Contact() {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="px-10 py-4 bg-[#C5A059] text-white font-bold uppercase tracking-widest border-2 border-black hover:bg-black transition-all duration-300 disabled:opacity-50"
+          className="px-10 py-4 bg-[#8a6a26] text-white font-bold uppercase tracking-widest border-2 border-black hover:bg-black transition-all duration-300 disabled:opacity-50"
         >
           {isSubmitting ? 'Submitting...' : 'Submit Application'}
         </button>

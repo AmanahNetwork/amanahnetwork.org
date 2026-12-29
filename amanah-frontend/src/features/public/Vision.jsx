@@ -8,7 +8,7 @@ export default function Vision() {
     <div className="min-h-screen bg-white text-black font-sans py-24 px-6 md:px-12 lg:px-24">
       <div className="max-w-4xl">
         <header className="mb-20">
-          <span className="text-[#C5A059] font-mono tracking-[0.2em] uppercase text-xs font-bold mb-4 block">
+          <span className="text-[#8a6a26] font-mono tracking-[0.2em] uppercase text-xs font-bold mb-4 block">
             {vision?.badge || 'Our Purpose'}
           </span>
           <h1 className="text-5xl md:text-8xl font-black uppercase tracking-tighter leading-[0.9] mb-10">
@@ -44,7 +44,7 @@ export default function Vision() {
         <footer className="mt-24 pt-12 border-t border-gray-100">
           <Link
             to="/"
-            className="text-[#C5A059] font-bold uppercase tracking-[0.2em] hover:text-[#284D3D] transition-colors"
+            className="text-[#8a6a26] font-bold uppercase tracking-[0.2em] hover:text-[#284D3D] transition-colors"
           >
             Back to Home
           </Link>

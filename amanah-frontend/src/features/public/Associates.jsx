@@ -6,7 +6,7 @@ export default function Associates() {
       <div>
         {/* Header */}
         <header className="mb-16">
-          <span className="text-[#C5A059] font-mono tracking-[0.2em] uppercase text-xs font-bold mb-4 block">
+          <span className="text-[#8a6a26] font-mono tracking-[0.2em] uppercase text-xs font-bold mb-4 block">
             Network
           </span>
           <h1 className="text-4xl md:text-6xl font-black uppercase tracking-tighter leading-none mb-6">
@@ -37,7 +37,7 @@ export default function Associates() {
 
       {/* Navigation Footer */}
       <footer className="mt-16 pt-8 border-t border-gray-200 flex justify-between items-center text-xs uppercase font-bold tracking-widest">
-        <Link to="/" className="text-[#C5A059] hover:text-[#284D3D] transition-colors">
+        <Link to="/" className="text-[#8a6a26] hover:text-[#284D3D] transition-colors">
           Back to Home
         </Link>
       </footer>

@@ -19,7 +19,7 @@ export default function NotFound() {
             Protocol Notice
           </span>
           <span className="text-gray-300">|</span>
-          <span className="text-[#C5A059] font-mono tracking-[0.25em] uppercase text-xs font-bold">
+          <span className="text-[#8a6a26] font-mono tracking-[0.25em] uppercase text-xs font-bold">
             Error Code 404
           </span>
         </div>

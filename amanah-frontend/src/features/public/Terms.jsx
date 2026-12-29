@@ -14,7 +14,7 @@ export default function Terms() {
           <span className="text-[#284D3D] font-mono tracking-[0.2em] uppercase text-xs font-bold">
             {orgConfig.shortName} Governance
           </span>
-          <span className="text-[#C5A059] font-mono tracking-[0.2em] uppercase text-xs font-bold ml-2">
+          <span className="text-[#8a6a26] font-mono tracking-[0.2em] uppercase text-xs font-bold ml-2">
             / Audit & Legal
           </span>
         </div>
@@ -128,7 +128,7 @@ export default function Terms() {
             the charitable objectives of the Organization. Donations are generally non-refundable
             once processed, except in verified cases of duplicate transactions or technical errors,
             which must be reported within 3 business days by contacting us at{' '}
-            <a href={`mailto:${contactEmail}`} className="text-[#C5A059] font-bold underline">
+            <a href={`mailto:${contactEmail}`} className="text-[#8a6a26] font-bold underline">
               {contactEmail}
             </a>
             . Electronic donation receipts will be issued to the email address provided at
@@ -233,7 +233,7 @@ export default function Terms() {
           </h2>
           <p className="leading-relaxed">
             Your use of this Website is additionally governed by our{' '}
-            <Link to="/privacy" className="text-[#C5A059] font-bold underline">
+            <Link to="/privacy" className="text-[#8a6a26] font-bold underline">
               Privacy Policy
             </Link>
             , which details how we collect, handle, and safeguard your personal data submitted for
@@ -280,7 +280,7 @@ export default function Terms() {
 
         {/* Section 16 */}
         <section className="space-y-4 bg-[#284D3D] text-white p-6 md:p-8">
-          <h2 className="text-2xl font-bold uppercase tracking-tight text-[#C5A059]">
+          <h2 className="text-2xl font-bold uppercase tracking-tight text-[#e6c782]">
             16. Contact Us
           </h2>
           <p className="leading-relaxed text-sm font-mono">
@@ -293,7 +293,7 @@ export default function Terms() {
 
       {/* Navigation Footer */}
       <div className="mt-16 pt-8 border-t border-gray-200 flex flex-wrap justify-between items-center text-xs uppercase font-bold tracking-widest gap-4">
-        <Link to="/privacy" className="text-[#C5A059] hover:text-black transition-colors">
+        <Link to="/privacy" className="text-[#8a6a26] hover:text-black transition-colors">
           View Privacy Policy
         </Link>
         <Link to="/contact" className="text-[#284D3D] hover:text-black transition-colors">
