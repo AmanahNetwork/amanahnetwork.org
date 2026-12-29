@@ -189,4 +189,28 @@ router.post('/api/jobs/sla-escalate', apiLimiter, verifyJobRequest, async (req, 
   }
 });
 
+router.post(
+  '/api/jobs/expire-pending-donations',
+  apiLimiter,
+  verifyJobRequest,
+  async (req, res) => {
+    try {
+      await connectDB();
+      const ttlRaw = Number(process.env.PENDING_DONATION_TTL_MINUTES || 60);
+      const ttlMinutes = Number.isFinite(ttlRaw) && ttlRaw >= 5 ? Math.floor(ttlRaw) : 60;
+      const cutoff = new Date(Date.now() - ttlMinutes * 60 * 1000);
+      const result = await Donation.updateMany(
+        { status: 'PENDING', paymentId: /^pending:/, createdAt: { $lte: cutoff } },
+        { $set: { status: 'FAILED' } }
+      );
+      const expiredCount = result.modifiedCount ?? 0;
+      recordMetric('pending_donations_expired', expiredCount, { ttlMinutes }, req.id);
+      return res.status(200).json({ expiredCount, ttlMinutes });
+    } catch (err) {
+      await recordDeadLetter('expire-pending-donations', req, err, {});
+      return res.status(500).json({ error: 'Pending donation expiry job failed.' });
+    }
+  }
+);
+
 export default router;

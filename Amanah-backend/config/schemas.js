@@ -24,7 +24,8 @@ export const createOrderSchema = z.object({
   donorEmail: z.string().trim().email().max(254),
   donorName: z.string().trim().min(1).max(100),
   mobileNumber: z.string().trim().min(7).max(20),
-  projectTitle: z.string().trim().min(1).max(120).optional().default('General Donation')
+  projectTitle: z.string().trim().min(1).max(120).optional().default('General Donation'),
+  donorVerificationToken: z.string().trim().min(1).max(1024).optional()
 });
 
 export const verifyPaymentSchema = z.object({

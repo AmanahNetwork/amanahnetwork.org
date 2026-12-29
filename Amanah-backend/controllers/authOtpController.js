@@ -12,6 +12,7 @@ import {
   issuePasswordResetToken,
   verifyAndApplyPasswordReset
 } from '../services/authPasswordService.js';
+import { issueDonorVerificationToken } from '../services/donorVerificationService.js';
 import logger from '../utils/logger.js';
 
 const OTP_COOLDOWN_MS = 30 * 1000;
@@ -185,7 +186,17 @@ const sendOtpCheckResult = async (res, record, check) => {
     record.verified = true;
     await record.save();
   }
-  return res.json({ verified: true });
+  const email = /** @type {{ email?: string }} */ (record || {}).email || '';
+  const donorToken = email ? await issueDonorVerificationToken(email) : null;
+  return res.json({
+    verified: true,
+    ...(donorToken
+      ? {
+          donationVerificationToken: donorToken.token,
+          donationTokenExpiresIn: donorToken.expiresInSeconds
+        }
+      : {})
+  });
 };
 
 /**
