@@ -99,6 +99,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm run seo:verify
       - run: npm audit --audit-level=high
 
   k6-smoke:
@@ -153,7 +154,26 @@ jobs:
       - run: npm --prefix amanah-frontend ci
       - run: npm --prefix amanah-frontend exec playwright install --with-deps chromium
       - run: npm --prefix amanah-frontend run build
+      - run: npm --prefix amanah-frontend run prerender
+      - run: node amanah-frontend/scripts/verify-prerender.mjs --require-main
       - run: npm --prefix amanah-frontend run test:e2e
+
+  lighthouse:
+    name: Lighthouse CI (accessibility & SEO budgets)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+          cache-dependency-path: amanah-frontend/package-lock.json
+      - run: npm --prefix amanah-frontend ci
+      - run: npm --prefix amanah-frontend run build
+      - run: npm --prefix amanah-frontend run seo:verify
+      - run: npx --yes @lhci/cli@0.15.1 autorun --config=lighthouserc.json
 
   sbom:
     name: CycloneDX SBOM Generation

@@ -1,4 +1,13 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { expect, test } from '@playwright/test';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const axeSource = fs.readFileSync(
+  path.resolve(__dirname, '../node_modules/axe-core/axe.min.js'),
+  'utf8'
+);
 
 /**
  * Critical end-to-end flows (runs against a local preview or test deployment).
@@ -63,4 +72,20 @@ test('6. Admin Vault screen renders TOTP form on configured secret path', async 
   test.skip(!secretPath, 'Set E2E_VAULT_PATH to run vault unlock screen test.');
   await page.goto(secretPath);
   await expect(page.getByPlaceholder('6-Digit TOTP Code')).toBeVisible();
+});
+
+test('7. Public routes pass axe-core with zero serious or critical violations', async ({ page }) => {
+  const routes = ['/', '/donate', '/request-aid', '/contact', '/privacy', '/terms'];
+  for (const route of routes) {
+    await page.goto(route);
+    await expect(page.locator('main')).toBeVisible();
+    await page.addScriptTag({ content: axeSource });
+    const violations = await page.evaluate(async () => {
+      const results = await window.axe.run(document);
+      return results.violations
+        .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+        .map((v) => `${v.id} (${v.impact}): ${v.nodes.length} node(s)`);
+    });
+    expect(violations, `Serious/critical a11y violations on ${route}`).toEqual([]);
+  }
 });
