@@ -84,7 +84,10 @@ test('7. Public routes pass axe-core with zero serious or critical violations', 
       const results = await window.axe.run(document);
       return results.violations
         .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-        .map((v) => `${v.id} (${v.impact}): ${v.nodes.length} node(s)`);
+        .map(
+          (v) =>
+            `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`
+        );
     });
     expect(violations, `Serious/critical a11y violations on ${route}`).toEqual([]);
   }
