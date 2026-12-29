@@ -90,11 +90,13 @@ const sendReceiptBestEffort = async (email, name, amount, paymentId) => {
   }
 };
 
+const isDuplicateKeyError = (error, msg) => error?.code === 11000 || msg.includes('duplicate key');
+
 const handleVerifyError = (res, error) => {
   if (error?.status === 503) return res.status(503).json({ error: error.message });
   const msg = error?.message || '';
   logger.error({ err: msg || error }, 'Payment verification error');
-  if (error?.code === 11000 || msg.includes('duplicate key')) {
+  if (isDuplicateKeyError(error, msg)) {
     return res.status(200).json({ status: 'success', message: 'Donation verified and recorded.' });
   }
   const safeMsg =

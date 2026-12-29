@@ -28,10 +28,18 @@ const extractRequestMeta = (req) => {
   };
 };
 
+const resolveActorId = (actorId, req) => {
+  const id = actorId || req?.user?._id;
+  return id ? String(id) : null;
+};
+
+const resolveActorRole = (actorRole, req) =>
+  actorRole !== 'ANONYMOUS' ? actorRole : req?.user?.role || 'ANONYMOUS';
+
 const resolveActorFields = ({ req, actorId, actorEmail, actorRole }) => ({
-  actorId: actorId || req?.user?._id ? String(actorId || req.user._id) : null,
+  actorId: resolveActorId(actorId, req),
   actorEmail: actorEmail || req?.user?.email || null,
-  actorRole: actorRole !== 'ANONYMOUS' ? actorRole : req?.user?.role || 'ANONYMOUS'
+  actorRole: resolveActorRole(actorRole, req)
 });
 
 const fetchPreviousHash = async (seq) => {

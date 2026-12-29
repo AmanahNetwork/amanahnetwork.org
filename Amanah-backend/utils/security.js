@@ -1,3 +1,4 @@
+// @ts-check
 import crypto from 'crypto';
 import { getOtpSecret } from '../config/env.js';
 
@@ -12,6 +13,11 @@ const DISPOSABLE_DOMAINS = new Set([
   'trashmail.com'
 ]);
 
+/**
+ * @param {unknown} a
+ * @param {unknown} b
+ * @returns {boolean}
+ */
 export function safeCompare(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   if (!a.length || a.length !== b.length) return false;
@@ -20,16 +26,19 @@ export function safeCompare(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+/** @param {unknown} str */
 export function escapeRegex(str) {
   return String(str ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** @param {unknown} accountNumber */
 export function maskAccountNumber(accountNumber) {
   const digits = String(accountNumber ?? '').replace(/\D/g, '');
   if (digits.length <= 4) return '****';
   return `****${digits.slice(-4)}`;
 }
 
+/** @param {unknown} str */
 export function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -39,6 +48,10 @@ export function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+/**
+ * @param {unknown} obj
+ * @returns {unknown}
+ */
 export function sanitizeNoSqlInPlace(obj) {
   if (!obj || typeof obj !== 'object') return obj;
 
@@ -49,12 +62,13 @@ export function sanitizeNoSqlInPlace(obj) {
     return obj;
   }
 
-  for (const key of Object.keys(obj)) {
+  const record = /** @type {Record<string, unknown>} */ (obj);
+  for (const key of Object.keys(record)) {
     if (key.startsWith('$') || key.includes('.')) {
-      delete obj[key];
+      delete record[key];
       continue;
     }
-    const value = obj[key];
+    const value = record[key];
     if (value && typeof value === 'object') {
       sanitizeNoSqlInPlace(value);
     }
@@ -62,6 +76,11 @@ export function sanitizeNoSqlInPlace(obj) {
   return obj;
 }
 
+/**
+ * @param {unknown} email
+ * @param {unknown} otp
+ * @returns {string}
+ */
 export function hashOtp(email, otp) {
   const secret = getOtpSecret();
   const normalizedEmail = String(email ?? '')
@@ -76,12 +95,14 @@ export function hashOtp(email, otp) {
 
 const DOMAIN_LABEL_REGEX = /^[a-z0-9-]+$/;
 
+/** @param {string} domain */
 const isValidDomainName = (domain) => {
   if (!domain || domain.includes('..')) return false;
   const labels = domain.split('.');
   return labels.length >= 2 && labels.every((label) => DOMAIN_LABEL_REGEX.test(label));
 };
 
+/** @param {unknown} email */
 export function validateEmailAddress(email) {
   if (typeof email !== 'string') return { valid: false, error: 'Email address is required.' };
   const normalized = email.trim().toLowerCase();
@@ -99,6 +120,7 @@ export function validateEmailAddress(email) {
   return { valid: true, email: normalized };
 }
 
+/** @param {unknown} phone */
 export function validatePhoneNumber(phone) {
   if (typeof phone !== 'string' && typeof phone !== 'number') {
     return { valid: false, error: 'Phone number is required.' };
