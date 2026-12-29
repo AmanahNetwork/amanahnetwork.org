@@ -36,7 +36,7 @@ export default function Navbar() {
             <span className="text-xl font-black uppercase leading-none text-[#284D3D]">
               {orgConfig.firstWord}
             </span>
-            <span className="text-[#C5A059] text-[10px] font-bold uppercase tracking-[0.2em]">
+            <span className="text-[#8a6a26] text-[10px] font-bold uppercase tracking-[0.2em]">
               {orgConfig.secondWord}
             </span>
           </div>

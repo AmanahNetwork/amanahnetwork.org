@@ -59,7 +59,7 @@ export default function Council() {
               </div>
 
               <h3 className="text-xl font-black uppercase tracking-tighter mb-1">{m.name}</h3>
-              <p className="text-[#C5A059] font-bold text-xs uppercase tracking-widest mb-4">
+              <p className="text-[#8a6a26] font-bold text-xs uppercase tracking-widest mb-4">
                 {m.role}
               </p>
               <p className="text-gray-600 text-sm leading-relaxed">{m.bio}</p>

@@ -12,7 +12,7 @@ export default function PrivacyPolicy() {
           <span className="text-[#284D3D] font-mono tracking-[0.2em] uppercase text-xs font-bold">
             Legal & Governance
           </span>
-          <span className="text-[#C5A059] font-mono tracking-[0.2em] uppercase text-xs font-bold ml-2">
+          <span className="text-[#8a6a26] font-mono tracking-[0.2em] uppercase text-xs font-bold ml-2">
             / Policy
           </span>
         </div>
@@ -142,7 +142,7 @@ export default function PrivacyPolicy() {
 
       {/* Navigation Footer */}
       <div className="mt-16 pt-8 border-t border-gray-200 flex flex-wrap justify-between items-center text-xs uppercase font-bold tracking-widest gap-4">
-        <Link to="/terms" className="text-[#C5A059] hover:text-black transition-colors">
+        <Link to="/terms" className="text-[#8a6a26] hover:text-black transition-colors">
           View Terms & Conditions
         </Link>
         <Link to="/contact" className="text-[#284D3D] hover:text-black transition-colors">
