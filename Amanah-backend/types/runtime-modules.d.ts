@@ -60,6 +60,7 @@ interface HttpResponse {
   end(chunk?: unknown): HttpResponse;
   setHeader(name: string, value: string | string[] | number): HttpResponse;
   getHeader(name: string): string | string[] | number | undefined;
+  writeHead?: (...args: unknown[]) => unknown;
   set(name: string, value: string | string[]): HttpResponse;
   cookie(name: string, val: unknown, options?: CookieOptions): HttpResponse;
   clearCookie(name: string, options?: CookieOptions): HttpResponse;
