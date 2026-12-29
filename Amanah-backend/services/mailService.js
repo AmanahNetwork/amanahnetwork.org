@@ -112,6 +112,27 @@ const buildResendPayload = ({ cleanTo, subject, html, text, replyTo, fromName })
   return payload;
 };
 
+const formatSendFailure = (err, fallback) => ({
+  success: false,
+  error: err?.message || fallback
+});
+
+const deliverViaResend = async (payload) => {
+  const { data, error } = await resendBreaker.exec(() =>
+    withRetryJitter(
+      () =>
+        withTimeout(() => resend.emails.send(payload), RESEND_TIMEOUT_MS, 'resend.emails.send'),
+      { retries: 1, baseDelayMs: 200, shouldRetry: isTransientMailError }
+    )
+  );
+  if (error) {
+    logger.error({ err: error.message || error }, 'Resend API delivery failed');
+    return formatSendFailure(error, 'Resend delivery failed');
+  }
+  logger.info({ emailId: data?.id || 'delivered' }, 'Email delivered via Resend API');
+  return { success: true, provider: 'resend', id: data?.id };
+};
+
 export const sendMailHelper = async ({ to, subject, html, text, replyTo, fromName }) => {
   const cleanTo = String(to).toLowerCase().trim();
   if (!cleanTo || !cleanTo.includes('@')) {
@@ -132,22 +153,10 @@ export const sendMailHelper = async ({ to, subject, html, text, replyTo, fromNam
       replyTo,
       fromName: fromName || getOrgConfig().name
     });
-    const { data, error } = await resendBreaker.exec(() =>
-      withRetryJitter(
-        () =>
-          withTimeout(() => resend.emails.send(payload), RESEND_TIMEOUT_MS, 'resend.emails.send'),
-        { retries: 1, baseDelayMs: 200, shouldRetry: isTransientMailError }
-      )
-    );
-    if (error) {
-      logger.error({ err: error.message || error }, 'Resend API delivery failed');
-      return { success: false, error: error.message || 'Resend delivery failed' };
-    }
-    logger.info({ emailId: data?.id || 'delivered' }, 'Email delivered via Resend API');
-    return { success: true, provider: 'resend', id: data?.id };
+    return await deliverViaResend(payload);
   } catch (resendErr) {
     logger.error({ err: resendErr.message }, 'Resend delivery exception');
-    return { success: false, error: resendErr.message };
+    return formatSendFailure(resendErr, 'Resend delivery exception');
   }
 };
 

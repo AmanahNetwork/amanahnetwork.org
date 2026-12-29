@@ -147,44 +147,55 @@ const debitReserveAndLog = async ({ session, org, payload, transferDoc }) => {
   return reserved;
 };
 
-const handleTransferError = async ({ error, session, transferDoc, org, amount }) => {
-  if (session) await session.abortTransaction().catch(() => {});
-  if (transferDoc && error?.isDefinitiveFailure && amount > 0) {
-    await TreasuryReserve.findOneAndUpdate(
-      { _id: org.reserveId },
-      { $inc: { balance: amount, balanceMinor: toMinorUnits(amount) } }
-    );
-    await markTransferFailed(transferDoc._id, error?.message || 'PAYOUT_REJECTED');
+const refundDefinitiveFailure = async ({ transferDoc, org, amount, error }) => {
+  await TreasuryReserve.findOneAndUpdate(
+    { _id: org.reserveId },
+    { $inc: { balance: amount, balanceMinor: toMinorUnits(amount) } }
+  );
+  await markTransferFailed(transferDoc._id, error?.message || 'PAYOUT_REJECTED');
+  return {
+    status: 502,
+    body: {
+      error: 'Payout rejected by provider; reserve refunded.',
+      status: 'FAILED',
+      transactionId: transferDoc._id
+    }
+  };
+};
+
+const reconcileAbortedTransfer = async (transferDoc, error) => {
+  const current = await TransferAid.findById(transferDoc._id).select('status').lean();
+  if (current?.status === 'INITIATED') {
     return {
-      status: 502,
+      status: 202,
       body: {
-        error: 'Payout rejected by provider; reserve refunded.',
-        status: 'FAILED',
-        transactionId: transferDoc._id
+        ok: false,
+        status: 'INITIATED',
+        transactionId: transferDoc._id,
+        message: 'Payout status is pending confirmation. Retry with the same Idempotency-Key.'
       }
     };
   }
-  if (transferDoc && error?.code !== 11000) {
-    const current = await TransferAid.findById(transferDoc._id).select('status').lean();
-    if (current?.status === 'INITIATED') {
-      return {
-        status: 202,
-        body: {
-          ok: false,
-          status: 'INITIATED',
-          transactionId: transferDoc._id,
-          message: 'Payout status is pending confirmation. Retry with the same Idempotency-Key.'
-        }
-      };
-    }
-    if (current?.status === 'PENDING')
-      await markTransferFailed(transferDoc._id, error?.message || 'TRANSFER_ABORTED');
+  if (current?.status === 'PENDING') {
+    await markTransferFailed(transferDoc._id, error?.message || 'TRANSFER_ABORTED');
   }
-  if (error.status === 503) return { status: 503, body: { error: error.message } };
+  return null;
+};
+
+const handleTransferError = async ({ error, session, transferDoc, org, amount }) => {
+  if (session) await session.abortTransaction().catch(() => {});
+  if (transferDoc && error?.isDefinitiveFailure && amount > 0) {
+    return refundDefinitiveFailure({ transferDoc, org, amount, error });
+  }
+  if (transferDoc && error?.code !== 11000) {
+    const pendingRes = await reconcileAbortedTransfer(transferDoc, error);
+    if (pendingRes) return pendingRes;
+  }
+  if (error?.status === 503) return { status: 503, body: { error: error.message } };
   logger.error({ err: error?.message || error }, 'Transfer transaction aborted');
   return {
     status: 500,
-    body: { error: process.env.NODE_ENV === 'production' ? 'Transfer failed.' : error.message }
+    body: { error: process.env.NODE_ENV === 'production' ? 'Transfer failed.' : error?.message }
   };
 };
 

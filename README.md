@@ -22,7 +22,13 @@ flowchart LR
   API --> Sentry["Sentry (Optional Error Tracking)"]
 ```
 
-*(Screenshots: add fresh screenshots of `/`, `/donate`, and `/dashboard` under `docs/assets/` after finalizing your customer branding.)*
+## Screenshots
+
+| Home Page (`/`) | Donate Portal (`/donate`) |
+| :---: | :---: |
+| ![Amanah Network Home Page](docs/assets/home.jpg) | ![Amanah Network Donate Portal](docs/assets/donate.png) |
+
+> **Disbursement mode note:** Donations are processed and verified via Razorpay Checkout + signed webhooks. Aid transfers currently operate in `MANUAL_BOOKKEEPING` mode (atomic reserve debit, tamper-evident ledger entry, audit hash chain, and confirmation email) until live RazorpayX payout credentials and validation endpoints are enabled.
 
 ## Documentation Index
 
