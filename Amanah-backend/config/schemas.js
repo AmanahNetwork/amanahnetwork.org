@@ -117,6 +117,15 @@ export const verifyOtpSchema = z.object({
   otp: z.string().trim().min(4).max(10)
 });
 
+export const resetPasswordSchema = z.object({
+  token: z
+    .string()
+    .trim()
+    .regex(/^[a-f0-9]{64}$/i, 'Invalid or expired reset token.'),
+  newPassword: z.string().min(12, 'New password must be at least 12 characters.').max(256),
+  totpCode: z.string().trim().max(16).optional()
+});
+
 export const enrollAgentSchema = z.object({
   name: z.string().trim().min(1, 'Full Name must be between 1 and 100 characters.').max(100),
   email: z.string().trim().email('Valid email is required.').max(254),

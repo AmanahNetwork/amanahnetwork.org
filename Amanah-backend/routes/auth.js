@@ -2,7 +2,12 @@ import express from 'express';
 import { botProtection } from '../middleware/security.js';
 import { authLimiter, otpLimiter } from '../middleware/rateLimiters.js';
 import { validateBody } from '../middleware/validate.js';
-import { loginSchema, sendOtpSchema, verifyOtpSchema } from '../config/schemas.js';
+import {
+  loginSchema,
+  resetPasswordSchema,
+  sendOtpSchema,
+  verifyOtpSchema
+} from '../config/schemas.js';
 import {
   forgotPassword,
   login,
@@ -25,6 +30,12 @@ router.post(
   verifyOtp
 );
 router.post('/api/auth/forgot-password', authLimiter, botProtection, forgotPassword);
-router.post('/api/auth/reset-password', authLimiter, botProtection, resetPassword);
+router.post(
+  '/api/auth/reset-password',
+  authLimiter,
+  botProtection,
+  validateBody(resetPasswordSchema),
+  resetPassword
+);
 
 export default router;

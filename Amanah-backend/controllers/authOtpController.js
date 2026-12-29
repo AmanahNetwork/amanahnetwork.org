@@ -10,7 +10,6 @@ import { escapeHtml, hashOtp, safeCompare, validateEmailAddress } from '../utils
 import { renderOfficialEmailHtml, sendMailHelper } from '../services/mailService.js';
 import {
   issuePasswordResetToken,
-  MIN_PASSWORD_LENGTH,
   verifyAndApplyPasswordReset
 } from '../services/authPasswordService.js';
 import logger from '../utils/logger.js';
@@ -162,19 +161,7 @@ export async function forgotPassword(req, res) {
 
 export async function resetPassword(req, res) {
   try {
-    const { token, newPassword, totpCode } = req.body || {};
-    if (!token || typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token.trim())) {
-      return res.status(400).json({ error: 'Invalid or expired reset token.' });
-    }
-    if (
-      !newPassword ||
-      typeof newPassword !== 'string' ||
-      newPassword.length < MIN_PASSWORD_LENGTH
-    ) {
-      return res
-        .status(400)
-        .json({ error: `New password must be at least ${MIN_PASSWORD_LENGTH} characters.` });
-    }
+    const { token, newPassword, totpCode } = req.validatedBody || req.body || {};
     await connectDB();
     const result = await verifyAndApplyPasswordReset({ token, newPassword, totpCode });
     if (!result.ok) return res.status(result.status).json({ error: result.error });
