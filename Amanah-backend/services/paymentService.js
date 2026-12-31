@@ -4,6 +4,7 @@ import { getOrgConfig } from '../config/orgConfig.js';
 import { safeCompare } from '../utils/security.js';
 import { toMinorUnits } from '../utils/money.js';
 import { CircuitBreaker, withRetryJitter, withTimeout } from './resilience.js';
+import { verifyBankWithRazorpayX } from './razorpayXService.js';
 
 /** @type {Razorpay | null} */
 let cachedClient = null;
@@ -16,21 +17,12 @@ const razorpayBreaker = new CircuitBreaker({
 });
 const RAZORPAY_TIMEOUT_MS = 8000;
 
-/**
- * @param {string} message
- * @param {number} status
- * @returns {Error & { status: number }}
- */
-const createHttpError = (message, status) => {
-  return Object.assign(new Error(message), { status });
-};
+/** @param {string} message @param {number} status @returns {Error & { status: number }} */
+const createHttpError = (message, status) => Object.assign(new Error(message), { status });
 
 const TRANSIENT_ERROR_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND']);
 
-/**
- * @param {unknown} err
- * @returns {number | string | undefined}
- */
+/** @param {unknown} err @returns {number | string | undefined} */
 const extractErrorStatus = (err) => {
   if (!err || typeof err !== 'object') return undefined;
   const e = /** @type {{ statusCode?: number | string | null, status?: number | string | null, error?: { code?: number | string } | null }} */ (
@@ -41,10 +33,7 @@ const extractErrorStatus = (err) => {
   return e.error && typeof e.error === 'object' ? e.error.code : undefined;
 };
 
-/**
- * @param {unknown} err
- * @returns {boolean}
- */
+/** @param {unknown} err @returns {boolean} */
 const isTransientGatewayError = (err) => {
   const status = extractErrorStatus(err);
   if (status === 429 || (typeof status === 'number' && status >= 500)) return true;
@@ -69,9 +58,7 @@ export const isRazorpayStubEnabled = () => {
 export const isPaymentGatewayAvailable = () =>
   Boolean(getRazorpayClient()) || isRazorpayStubEnabled();
 
-/**
- * @param {Parameters<Razorpay['orders']['create']>[0]} orderParams
- */
+/** @param {Parameters<Razorpay['orders']['create']>[0]} orderParams */
 export const createRazorpayOrder = async (orderParams) => {
   if (isRazorpayStubEnabled()) {
     const receipt = 'receipt' in orderParams ? orderParams.receipt : undefined;
@@ -245,61 +232,12 @@ export const reconcilePaymentWithGateway = async ({ orderId, paymentId, expected
   return { valid: true, verifiedAmountInr: Number(payment.amount) / 100, currency: payment.currency };
 };
 
-/**
- * @returns {{ keyId: string, keySecret: string, sourceAccountNumber: string } | null}
- */
-const getRazorpayXConfig = () => {
-  const keyId = (process.env.RAZORPAYX_KEY_ID || '').trim();
-  const keySecret = (process.env.RAZORPAYX_KEY_SECRET || '').trim();
-  const sourceAccountNumber = (process.env.RAZORPAYX_ACCOUNT_NUMBER || '').trim();
-  if (!keyId || !keySecret || !sourceAccountNumber) return null;
-  return { keyId, keySecret, sourceAccountNumber };
-};
-
-/**
- * @param {Razorpay} razorpayX
- * @param {{ accountNumber: string, ifsc: string, orgName?: string }} params
- */
-const validateBankWithRazorpayX = async (razorpayX, { accountNumber, ifsc, orgName }) => {
-  const accountsApi =
-    /** @type {{ validate?: (params: { account_number: string, ifsc: string, name: string }) => Promise<{ status?: string }> } | undefined} */ (
-      /** @type {unknown} */ (razorpayX.accounts)
-    );
-  if (!accountsApi || typeof accountsApi.validate !== 'function') {
-    throw createHttpError('RazorpayX fund account validation endpoint not yet wired.', 503);
-  }
-  const validateFn = accountsApi.validate.bind(accountsApi);
-  const response = await razorpayBreaker.exec(() =>
-    withTimeout(
-      () =>
-        validateFn({
-          account_number: accountNumber,
-          ifsc,
-          name: orgName || 'Beneficiary Name'
-        }),
-      RAZORPAY_TIMEOUT_MS,
-      'razorpayx.accounts.validate'
-    )
-  );
-  return { valid: Boolean(response && response.status === 'active') };
-};
-
-/**
- * @param {{ accountNumber: string, ifsc: string, orgName?: string }} params
- */
-export const verifyBankAccountWithGateway = async ({ accountNumber, ifsc, orgName }) => {
-  if (process.env.MOCK_BANK_VERIFICATION === 'true' && process.env.NODE_ENV !== 'production') {
-    return { valid: true, mocked: true, status: 'mock_verified' };
-  }
-
-  const config = getRazorpayXConfig();
-  if (!config) {
-    throw createHttpError(
-      'Live bank verification requires dedicated RazorpayX credentials and source account.',
-      503
-    );
-  }
-
-  const razorpayX = new Razorpay({ key_id: config.keyId, key_secret: config.keySecret });
-  return validateBankWithRazorpayX(razorpayX, { accountNumber, ifsc, orgName });
-};
+/** @param {{ accountNumber: string, ifsc: string, orgName?: string }} params */
+export const verifyBankAccountWithGateway = ({ accountNumber, ifsc, orgName }) =>
+  verifyBankWithRazorpayX({
+    accountNumber,
+    ifsc,
+    orgName,
+    breaker: razorpayBreaker,
+    timeoutMs: RAZORPAY_TIMEOUT_MS
+  });
