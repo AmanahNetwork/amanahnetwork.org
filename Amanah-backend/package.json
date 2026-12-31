@@ -42,7 +42,7 @@
   "devDependencies": {
     "@stryker-mutator/core": "^10.3.0",
     "mongodb-memory-server": "^12.1.0",
-    "nodemon": "^3.1.11",
+    "nodemon": "^3.1.14",
     "supertest": "^7.3.2",
     "typescript": "^7.1.2"
   },
