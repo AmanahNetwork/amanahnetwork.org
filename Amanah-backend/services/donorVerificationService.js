@@ -23,7 +23,12 @@ const signPayload = (data) =>
 /** @param {string} jti */
 const hashJti = (jti) => crypto.createHash('sha256').update(jti).digest('hex');
 
-export const isDonorTokenRequired = () => process.env.REQUIRE_VERIFIED_DONOR_TOKEN === 'true';
+// Fail closed in production: require the verified donor email token unless explicitly rolled back with 'false'.
+export const isDonorTokenRequired = () => {
+  const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production';
+  if (isProd) return process.env.REQUIRE_VERIFIED_DONOR_TOKEN !== 'false';
+  return process.env.REQUIRE_VERIFIED_DONOR_TOKEN === 'true';
+};
 
 /**
  * Issues a single-use, 10-minute, email-scoped verification token after OTP check.
