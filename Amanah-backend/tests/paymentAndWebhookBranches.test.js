@@ -635,18 +635,33 @@ test('transferService and transferHelpers cover refunds, pending/duplicate 409, 
   });
   assert.equal(dupRes.errorResponse.status, 409);
 
-  // handleTransferError: definitive failure refunds reserve (502)
+  // handleTransferError: definitive failure refunds INITIATED reserve once (502), never PENDING
   await TreasuryReserve.create({ _id: 'MAIN_INR', balance: 500, balanceMinor: 50000 });
   const org = { reserveId: 'MAIN_INR' };
   const defErr = Object.assign(new Error('BANK_REJECTED'), { isDefinitiveFailure: true });
-  const refunded = await transferHelpers.handleTransferError({
+  const pendingNoRefund = await transferHelpers.handleTransferError({
     error: defErr,
     session: null,
     transferDoc,
     org,
     amount: 100
   });
+  assert.equal(pendingNoRefund.status, 502);
+  assert.equal(pendingNoRefund.body.refunded, false);
+  assert.equal((await TreasuryReserve.findById('MAIN_INR').lean()).balance, 500);
+
+  const refundDoc = await TransferAid.create(
+    baseTransferDoc({ orgName: 'Refund Org', idempotencyKey: 'idem-refund-key-1', status: 'INITIATED' })
+  );
+  const refunded = await transferHelpers.handleTransferError({
+    error: defErr,
+    session: null,
+    transferDoc: refundDoc,
+    org,
+    amount: 100
+  });
   assert.equal(refunded.status, 502);
+  assert.equal(refunded.body.refunded, true);
   assert.equal((await TreasuryReserve.findById('MAIN_INR').lean()).balance, 600);
 
   // handleTransferError: INITIATED returns 202
