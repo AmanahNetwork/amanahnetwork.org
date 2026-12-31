@@ -6,10 +6,13 @@ import { validateEmailAddress } from '../../utils/validation';
 import {
   buildGeneralDonationPayload,
   buildPaymentVerifyPayload,
+  clearPendingOrderId,
   createIdempotencyKey,
   extractDonateError,
   getPaymentVerifyErrorMessage,
   loadRazorpayScript,
+  readPendingOrderId,
+  savePendingOrderId,
   validateDonationInput
 } from './donateHelpers';
 
@@ -30,8 +33,15 @@ export function useDonateFlow() {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
+  const [pendingOrderId, setPendingOrderId] = useState(() =>
+    readPendingOrderId(orgConfig.storagePrefix)
+  );
   /** @type {import('react').MutableRefObject<string | null>} */
   const orderKeyRef = useRef(null);
+  const clearPendingOrder = () => {
+    clearPendingOrderId(orgConfig.storagePrefix);
+    setPendingOrderId('');
+  };
 
   useEffect(() => {
     if (resendCooldown <= 0) return undefined;
@@ -85,27 +95,17 @@ export function useDonateFlow() {
     setIsVerifyingOtp(true);
     setMessage({ type: '', text: '' });
     try {
-      const res = await api.post('/api/auth/verify-otp', {
-        email: donorEmail.trim(),
-        otp: otp.trim()
-      });
+      const res = await api.post('/api/auth/verify-otp', { email: donorEmail.trim(), otp: otp.trim() });
       if (res.data.verified) {
         setIsEmailVerified(true);
-        setDonorVerificationToken(
-          typeof res.data.donationVerificationToken === 'string'
-            ? res.data.donationVerificationToken
-            : ''
-        );
+        setDonorVerificationToken(typeof res.data.donationVerificationToken === 'string' ? res.data.donationVerificationToken : '');
         setMessage({ type: 'success', text: 'Email successfully verified!' });
       } else {
         setMessage({ type: 'error', text: 'Invalid or expired OTP code.' });
       }
     } catch (err) {
       const apiErr = /** @type {import('../../types/domain').ApiErrorShape} */ (err);
-      setMessage({
-        type: 'error',
-        text: apiErr?.response?.data?.error || 'Invalid OTP verification code.'
-      });
+      setMessage({ type: 'error', text: apiErr?.response?.data?.error || 'Invalid OTP verification code.' });
     } finally {
       setIsVerifyingOtp(false);
     }
@@ -125,17 +125,13 @@ export function useDonateFlow() {
       'Idempotency-Key': idempotencyKey,
       ...(donorVerificationToken ? { 'X-Donor-Verification-Token': donorVerificationToken } : {})
     };
-    const { data: order } = await api.post(
+      const { data: order } = await api.post(
       '/api/payment/create-order',
-      buildGeneralDonationPayload({
-        amount: donationAmount,
-        donorEmail,
-        mobileNumber,
-        donorName,
-        donorVerificationToken
-      }),
+      buildGeneralDonationPayload({ amount: donationAmount, donorEmail, mobileNumber, donorName, donorVerificationToken }),
       { headers: orderHeaders }
     );
+    savePendingOrderId(orgConfig.storagePrefix, String(order.id || ''));
+    setPendingOrderId(String(order.id || ''));
     const options = {
       key: import.meta.env.VITE_RAZORPAY_KEY_ID,
       amount: order.amount,
@@ -155,23 +151,10 @@ export function useDonateFlow() {
             })
           );
           if (verifyRes.data.status === 'success') {
-            const receiptState = {
-              amount: donationAmount,
-              paymentId: response.razorpay_payment_id,
-              orderId: response.razorpay_order_id,
-              donorName: donorName.trim()
-            };
-            setDonorName('');
-            setMobileNumber('');
-            setDonorEmail('');
-            setOtp('');
-            setAmount('');
-            setAgreed(false);
-            setOtpSent(false);
-            setIsEmailVerified(false);
-            setDonorVerificationToken('');
-            orderKeyRef.current = null;
-            setMessage({ type: '', text: '' });
+            const receiptState = { amount: donationAmount, paymentId: response.razorpay_payment_id, orderId: response.razorpay_order_id, donorName: donorName.trim() };
+            setDonorName(''); setMobileNumber(''); setDonorEmail(''); setOtp(''); setAmount('');
+            setAgreed(false); setOtpSent(false); setIsEmailVerified(false); setDonorVerificationToken('');
+            clearPendingOrder(); orderKeyRef.current = null; setMessage({ type: '', text: '' });
             navigate('/payment-success', { state: receiptState, replace: true });
           } else {
             setMessage({ type: 'error', text: 'Payment verification failed.' });
@@ -183,7 +166,7 @@ export function useDonateFlow() {
           setIsLoading(false);
         }
       },
-      modal: { ondismiss: () => setIsLoading(false) },
+      modal: { ondismiss: () => { clearPendingOrder(); setIsLoading(false); } },
       prefill: { name: donorName, email: donorEmail, contact: mobileNumber }
     };
 
@@ -195,6 +178,7 @@ export function useDonateFlow() {
       }
       const rzp = new window.Razorpay(options);
       rzp.on('payment.failed', (response) => {
+        clearPendingOrder();
         setIsLoading(false);
         setMessage({
           type: 'error',
@@ -242,6 +226,6 @@ export function useDonateFlow() {
     otp, setOtp, amount, setAmount, agreed, setAgreed, otpSent, setOtpSent,
     isEmailVerified, setIsEmailVerified: handleSetEmailVerified, donorVerificationToken,
     isSendingOtp, isVerifyingOtp, resendCooldown, setResendCooldown, isLoading, message,
-    handleSendOtp, handleVerifyOtp, handleDonation
+    pendingOrderId, clearPendingOrder, handleSendOtp, handleVerifyOtp, handleDonation
   };
 }

@@ -114,3 +114,33 @@ export function buildPaymentVerifyPayload({ response, ...details }) {
     projectTitle: 'General Donation'
   };
 }
+
+/** @param {string} storagePrefix */
+const pendingOrderKey = (storagePrefix) => `${storagePrefix || 'org_portal'}_pending_order_id`;
+
+/** @param {string} storagePrefix @param {string} orderId */
+export function savePendingOrderId(storagePrefix, orderId) {
+  try {
+    if (orderId) sessionStorage.setItem(pendingOrderKey(storagePrefix), orderId);
+  } catch {
+    // Ignore storage errors in restricted/private browsers.
+  }
+}
+
+/** @param {string} storagePrefix @returns {string} */
+export function readPendingOrderId(storagePrefix) {
+  try {
+    return sessionStorage.getItem(pendingOrderKey(storagePrefix)) || '';
+  } catch {
+    return '';
+  }
+}
+
+/** @param {string} storagePrefix */
+export function clearPendingOrderId(storagePrefix) {
+  try {
+    sessionStorage.removeItem(pendingOrderKey(storagePrefix));
+  } catch {
+    // Ignore storage errors in restricted/private browsers.
+  }
+}

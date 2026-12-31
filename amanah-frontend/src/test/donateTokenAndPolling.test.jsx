@@ -22,6 +22,7 @@ vi.mock('../api', () => ({
 
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   vi.useRealTimers();
   vi.resetAllMocks();
 });
@@ -314,5 +315,20 @@ describe('PaymentSuccess order-status polling', () => {
     expect(screen.getByRole('heading', { name: /Thank You/i })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /Return to Donate Portal/i }));
     expect(screen.getByText('Donate Portal')).toBeVisible();
+  });
+
+  it('shows recovery banner on Donate when sessionStorage has pending orderId and dismisses cleanly', () => {
+    sessionStorage.setItem('org_portal_pending_order_id', 'order_mobile_upi_42');
+    render(
+      <MemoryRouter initialEntries={['/donate']}>
+        <Donate />
+      </MemoryRouter>
+    );
+    expect(screen.getByText(/order_mobile_upi_42/)).toBeVisible();
+    const link = screen.getByRole('link', { name: /Check Status/i });
+    expect(link).toHaveAttribute('href', '/payment-success?orderId=order_mobile_upi_42');
+    fireEvent.click(screen.getByRole('button', { name: /Dismiss/i }));
+    expect(screen.queryByText(/order_mobile_upi_42/)).not.toBeInTheDocument();
+    expect(sessionStorage.getItem('org_portal_pending_order_id')).toBeNull();
   });
 });

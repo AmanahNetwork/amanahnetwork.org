@@ -26,6 +26,8 @@ export default function Donate() {
     setResendCooldown,
     isLoading,
     message,
+    pendingOrderId,
+    clearPendingOrder,
     handleSendOtp,
     handleVerifyOtp,
     handleDonation
@@ -50,6 +52,33 @@ export default function Donate() {
           Your contribution directly drives the high-transparency foundation network.
         </p>
       </header>
+
+      {pendingOrderId && (
+        <div
+          role="status"
+          className="mb-8 max-w-xl p-4 border-2 border-[#8a6a26] bg-amber-50 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+        >
+          <span>
+            Have an unfinished payment (<strong>{pendingOrderId}</strong>)? Check its status before
+            paying again.
+          </span>
+          <div className="flex gap-2 shrink-0">
+            <Link
+              to={`/payment-success?orderId=${encodeURIComponent(pendingOrderId)}`}
+              className="px-3 py-1.5 bg-[#284D3D] text-white font-bold uppercase tracking-wider"
+            >
+              Check Status
+            </Link>
+            <button
+              type="button"
+              onClick={clearPendingOrder}
+              className="px-3 py-1.5 border border-black font-bold uppercase tracking-wider bg-white"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {message.text && (
         <div
