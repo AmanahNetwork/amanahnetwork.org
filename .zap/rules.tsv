@@ -1,0 +1,4 @@
+# ZAP Baseline rule tuning for static Vite frontend preview (Step 7 v2).
+# 10049 = Informational "Storable and Cacheable Content" (expected for static public assets).
+# All other WARN/FAIL rules (including every Medium and High alert) fail CI strictly.
+10049	IGNORE	(Storable and Cacheable Content on static public frontend assets)
