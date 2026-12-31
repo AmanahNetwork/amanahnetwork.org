@@ -6,6 +6,7 @@ import {
 import {
   buildOrderReceipt,
   clearPendingDonation,
+  findIdempotentOrder,
   getPublicOrderStatus,
   recordPendingDonation
 } from './paymentHelpers.js';
@@ -103,16 +104,11 @@ const buildOrderInput = (body, donorEmail, mobileNumber, idempotencyKey) => {
  * @param {unknown} idempotencyKey
  */
 const createAndRecordOrder = async (body, donorEmail, mobileNumber, idempotencyKey) => {
-  const prepared = buildOrderInput(body, donorEmail, mobileNumber, idempotencyKey);
-  const order = await createRazorpayOrder(prepared.orderPayload);
+  const { currency, safeName, safeTitle, orderPayload } = buildOrderInput(body, donorEmail, mobileNumber, idempotencyKey);
+  const order = await createRazorpayOrder(orderPayload);
   await recordPendingDonation({
-    orderId: String(order?.id || ''),
-    donorEmail,
-    donorName: prepared.safeName,
-    mobileNumber: prepared.mobileNumber,
-    projectTitle: prepared.safeTitle,
-    amount: body.amount,
-    currency: prepared.currency
+    orderId: String(order?.id || ''), donorEmail, donorName: safeName, mobileNumber,
+    projectTitle: safeTitle, amount: body.amount, currency, receipt: orderPayload.receipt
   });
   return order;
 };
@@ -131,6 +127,14 @@ router.post(
     const phoneCheck = validatePhoneNumber(body.mobileNumber);
     if (!phoneCheck.valid) return res.status(400).json({ error: phoneCheck.error });
 
+    const idemKey = req.headers['idempotency-key'];
+    const replayed = await findIdempotentOrder({
+      idempotencyKeyHeader: idemKey,
+      donorEmail: emailCheck.email,
+      amount: body.amount
+    });
+    if (replayed) return res.status(replayed.status).json(replayed.body);
+
     const tokenCheck = await enforceOptionalDonorToken(
       req,
       body.donorVerificationToken,
@@ -142,12 +146,7 @@ router.post(
       return res.status(503).json({ error: 'Payment gateway is not configured.' });
 
     try {
-      const order = await createAndRecordOrder(
-        body,
-        emailCheck.email,
-        phoneCheck.phone || body.mobileNumber,
-        req.headers['idempotency-key']
-      );
+      const order = await createAndRecordOrder(body, emailCheck.email, phoneCheck.phone || body.mobileNumber, idemKey);
       return res.status(200).json(order);
     } catch (error) {
       logger.error({ err: error instanceof Error ? error.message : error }, 'Payment creation error');

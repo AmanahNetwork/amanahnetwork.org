@@ -1,6 +1,5 @@
 import TransferAid from '../models/TransferAid.js';
-import TreasuryReserve from '../models/TreasuryReserve.js';
-import { toMinorUnits } from '../utils/money.js';
+import { refundDefinitiveFailure } from './transferRefundHelper.js';
 import logger from '../utils/logger.js';
 
 export { sendDisbursementEmail } from './transferEmailHelper.js';
@@ -140,30 +139,6 @@ export const createPendingTransfer = async (payload) => {
     }
     throw err;
   }
-};
-
-/**
- * @param {{
- *   transferDoc: { _id: unknown },
- *   org: ReturnType<GetOrgConfig>,
- *   amount: number,
- *   error: TransferErrorLike | null | undefined
- * }} params
- */
-const refundDefinitiveFailure = async ({ transferDoc, org, amount, error }) => {
-  await TreasuryReserve.findOneAndUpdate(
-    { _id: org.reserveId },
-    { $inc: { balance: amount, balanceMinor: toMinorUnits(amount) } }
-  );
-  await markTransferFailed(transferDoc._id, error?.message || 'PAYOUT_REJECTED');
-  return {
-    status: 502,
-    body: {
-      error: 'Payout rejected by provider; reserve refunded.',
-      status: 'FAILED',
-      transactionId: transferDoc._id
-    }
-  };
 };
 
 /**

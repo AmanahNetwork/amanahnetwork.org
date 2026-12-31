@@ -52,7 +52,7 @@ const settlePayoutTransfer = async (transfer, providerPayoutId, session) => {
  */
 const failAndRefundPayoutTransfer = async (transfer, providerPayoutId, failureReason, session) => {
   const resolvedPayoutId = providerPayoutId || transfer.providerPayoutId || null;
-  const claimedFailure = await TransferAid.findOneAndUpdate(
+  const prior = await TransferAid.findOneAndUpdate(
     { _id: transfer._id, status: { $in: ['PENDING', 'INITIATED'] } },
     {
       $set: {
@@ -61,17 +61,20 @@ const failAndRefundPayoutTransfer = async (transfer, providerPayoutId, failureRe
         failureReason
       }
     },
-    { returnDocument: 'after', session }
-  );
-  if (!claimedFailure) {
+    { returnDocument: 'before', session }
+  ).lean();
+  if (!prior) {
     return { ok: true, idempotent: true, transactionId: transfer._id };
   }
-  await TreasuryReserve.findOneAndUpdate(
-    { _id: getOrgConfig().reserveId },
-    { $inc: { balance: transfer.amount, balanceMinor: toMinorUnits(transfer.amount) } },
-    { session }
-  );
-  return { ok: true, status: 'FAILED', refunded: true, transactionId: transfer._id };
+  const shouldRefund = prior.status === 'INITIATED';
+  if (shouldRefund) {
+    await TreasuryReserve.findOneAndUpdate(
+      { _id: getOrgConfig().reserveId },
+      { $inc: { balance: transfer.amount, balanceMinor: toMinorUnits(transfer.amount) } },
+      { session }
+    );
+  }
+  return { ok: true, status: 'FAILED', refunded: shouldRefund, transactionId: transfer._id };
 };
 
 /**

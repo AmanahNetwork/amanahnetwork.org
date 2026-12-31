@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import mongoose from 'mongoose';
-import '../models/WebhookEvent.js';
+import WebhookEvent from '../models/WebhookEvent.js';
 import { safeCompare } from '../utils/security.js';
 import logger from '../utils/logger.js';
 import {
@@ -54,6 +54,10 @@ export function buildTransferLookup(referenceId, providerPayoutId) {
  * @param {{ eventId: string, event: import('./webhookHelpers.js').RazorpayWebhookEvent }} params
  */
 export async function processRazorpayWebhookEvent({ eventId, event }) {
+  // Fast-path duplicate check avoids opening a MongoDB transaction on retry storms.
+  if (await WebhookEvent.exists({ eventId, provider: 'razorpay' })) {
+    return { status: 200, body: { received: true, duplicate: true } };
+  }
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
@@ -97,6 +101,10 @@ export async function processPayoutWebhookEvent({
   failureReason,
   isSettled
 }) {
+  // Fast-path duplicate check avoids opening a MongoDB transaction on retry storms.
+  if (await WebhookEvent.exists({ eventId, provider: 'payout' })) {
+    return { status: 200, body: { ok: true, idempotent: true, duplicate: true } };
+  }
   const session = await mongoose.startSession();
   try {
     /** @type {import('./webhookHelpers.js').PayoutOutcome} */

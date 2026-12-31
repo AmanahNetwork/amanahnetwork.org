@@ -6,6 +6,7 @@ import request from 'supertest';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import {
   consumeDonorVerificationToken,
+  isDonorTokenRequired,
   issueDonorVerificationToken
 } from '../services/donorVerificationService.js';
 import { decryptField, encryptField, rotateEncryptedField } from '../utils/fieldEncryption.js';
@@ -55,6 +56,42 @@ test('donor verification token is single-use, email-scoped, and blocks replay', 
 
   const replay = await consumeDonorVerificationToken(token, 'donor@example.org');
   assert.equal(replay.ok, false);
+});
+
+test('isDonorTokenRequired fails closed in production unless explicitly false', () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevVercelEnv = process.env.VERCEL_ENV;
+  const prevFlag = process.env.REQUIRE_VERIFIED_DONOR_TOKEN;
+  try {
+    process.env.NODE_ENV = 'production';
+    delete process.env.VERCEL_ENV;
+    delete process.env.REQUIRE_VERIFIED_DONOR_TOKEN;
+    assert.equal(isDonorTokenRequired(), true);
+
+    process.env.REQUIRE_VERIFIED_DONOR_TOKEN = 'TRUE';
+    assert.equal(isDonorTokenRequired(), true);
+
+    process.env.REQUIRE_VERIFIED_DONOR_TOKEN = 'false';
+    assert.equal(isDonorTokenRequired(), false);
+
+    process.env.NODE_ENV = 'test';
+    process.env.VERCEL_ENV = 'production';
+    delete process.env.REQUIRE_VERIFIED_DONOR_TOKEN;
+    assert.equal(isDonorTokenRequired(), true);
+
+    delete process.env.VERCEL_ENV;
+    delete process.env.REQUIRE_VERIFIED_DONOR_TOKEN;
+    assert.equal(isDonorTokenRequired(), false);
+
+    process.env.REQUIRE_VERIFIED_DONOR_TOKEN = 'true';
+    assert.equal(isDonorTokenRequired(), true);
+  } finally {
+    process.env.NODE_ENV = prevNodeEnv;
+    if (prevVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = prevVercelEnv;
+    if (prevFlag === undefined) delete process.env.REQUIRE_VERIFIED_DONOR_TOKEN;
+    else process.env.REQUIRE_VERIFIED_DONOR_TOKEN = prevFlag;
+  }
 });
 
 test('create-order blocks missing/invalid token when REQUIRE_VERIFIED_DONOR_TOKEN=true', async () => {

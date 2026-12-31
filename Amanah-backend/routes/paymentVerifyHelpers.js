@@ -37,6 +37,12 @@ export const recordVerifiedDonation = async ({
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
+      const pending = await Donation.findOne(
+        { orderId, paymentId: `pending:${orderId}` },
+        { receipt: 1 }
+      )
+        .session(session)
+        .lean();
       await new Donation({
         donorEmail: cleanDonorEmail,
         donorName: metadata.donorName,
@@ -45,6 +51,7 @@ export const recordVerifiedDonation = async ({
         currency: reconciliation.currency,
         projectTitle: metadata.projectTitle,
         orderId,
+        ...(pending?.receipt ? { receipt: pending.receipt } : {}),
         paymentId,
         status: 'SUCCESS'
       }).save({ session });
