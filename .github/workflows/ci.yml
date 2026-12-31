@@ -195,7 +195,6 @@ jobs:
     name: OWASP ZAP Baseline Scan (local preview)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -203,13 +202,13 @@ jobs:
           node-version-file: '.nvmrc'
       - run: npm --prefix amanah-frontend ci
       - run: npm --prefix amanah-frontend run build
-      - name: Run ZAP baseline against built frontend
+      - name: Run ZAP baseline against built frontend (fails on warnings/medium+)
         run: |
-          npx --prefix amanah-frontend vite preview --host 0.0.0.0 --port 4173 &
+          (cd amanah-frontend && npx vite preview --host 127.0.0.1 --port 4173 --strictPort) &
           SRV_PID=$!
-          sleep 3
-          docker run --rm --network host ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t http://127.0.0.1:4173 -I
-          kill $SRV_PID || true
+          trap "kill $SRV_PID 2>/dev/null || true" EXIT
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:4173/ >/dev/null
+          docker run --rm --network host -v "${PWD}/.zap:/zap/wrk:ro" ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t http://127.0.0.1:4173 -c rules.tsv
 
   clean-machine-setup:
     name: Clean-Machine Setup (<30 min proof)

@@ -1,0 +1,9 @@
+# ZAP Baseline rule tuning for static Vite frontend preview (Step 7 v2).
+# Security headers (10020 X-Frame-Options, 10021 nosniff, 10038 CSP, 10063 Permissions-Policy)
+# are ENFORCED strictly in both vercel.json and vite.config.js preview.headers.
+# Only non-actionable informational / third-party-compat rules are ignored below:
+10049	IGNORE	(Storable and Cacheable Content — expected on static public assets)
+10109	IGNORE	(Modern Web Application — informational React SPA fingerprint)
+10027	IGNORE	(Suspicious Comments — false positive in minified React/Vite vendor bundles)
+90004	IGNORE	(COEP require-corp intentionally omitted so Razorpay Checkout iframe/script loads cleanly)
+10055	IGNORE	(CSP Wildcard Directive triggered only by Sentry per-org *.ingest.sentry.io subdomain; img-src/font-src/script-src have zero wildcards)
