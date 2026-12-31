@@ -1,4 +1,8 @@
 # ZAP Baseline rule tuning for static Vite frontend preview (Step 7 v2).
-# 10049 = Informational "Storable and Cacheable Content" (expected for static public assets).
-# All other WARN/FAIL rules (including every Medium and High alert) fail CI strictly.
-10049	IGNORE	(Storable and Cacheable Content on static public frontend assets)
+# Security headers (10020 X-Frame-Options, 10021 nosniff, 10038 CSP, 10063 Permissions-Policy)
+# are ENFORCED strictly in both vercel.json and vite.config.js preview.headers.
+# Only non-actionable informational / third-party-compat rules are ignored below:
+10049	IGNORE	(Storable and Cacheable Content — expected on static public assets)
+10109	IGNORE	(Modern Web Application — informational React SPA fingerprint)
+10027	IGNORE	(Suspicious Comments — false positive in minified React/Vite vendor bundles)
+90004	IGNORE	(COEP require-corp intentionally omitted so Razorpay Checkout iframe/script loads cleanly)

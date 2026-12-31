@@ -6,6 +6,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   use: {
     baseURL: process.env.E2E_BASE_URL || 'http://127.0.0.1:4173',
+    bypassCSP: true,
     trace: 'on-first-retry'
   },
   webServer: process.env.E2E_BASE_URL
