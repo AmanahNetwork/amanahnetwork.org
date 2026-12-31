@@ -74,9 +74,12 @@ const aggregateLedgerTotalsMinor = async (matchQuery = {}) => {
   return { receivedMinor: totalsMap.RECEIVED || 0, spentMinor: totalsMap.SPENT || 0 };
 };
 
+/** @param {HttpRequest} req */
+const pickLedgerEmailInput = (req) => req.validatedBody || req.body || {};
+
 /** @param {HttpRequest} req @param {HttpResponse} res */
 export async function sendLedgerEmail(req, res) {
-  const { recipientEmail, from, to, actionType } = req.body || {};
+  const { recipientEmail, from, to, actionType } = pickLedgerEmailInput(req);
   const emailCheck = validateEmailAddress(recipientEmail);
   if (!emailCheck.valid || !emailCheck.email) return res.status(400).json({ error: emailCheck.error });
 

@@ -30,25 +30,16 @@ const getOtpCooldownSeconds = (existing, now) => {
   return elapsed < OTP_COOLDOWN_MS ? Math.ceil((OTP_COOLDOWN_MS - elapsed) / 1000) : 0;
 };
 
-/**
- * @param {HttpRequest} req
- * @param {HttpResponse} res
- */
+/** @param {HttpRequest} req @param {HttpResponse} res */
 export async function sendOtp(req, res) {
-  const { email } = req.validatedBody || req.body || {};
-  const emailCheck = validateEmailAddress(email);
-  if (!emailCheck.valid || !emailCheck.email) {
-    return res.status(400).json({ error: emailCheck.error });
-  }
-
+  const emailCheck = validateEmailAddress((req.validatedBody || req.body || {}).email);
+  if (!emailCheck.valid || !emailCheck.email) return res.status(400).json({ error: emailCheck.error });
   const cleanEmail = emailCheck.email;
   const otp = crypto.randomInt(100000, 1000000).toString();
-
   try {
     await connectDB();
-    const existing = await OtpVerification.findOne({ email: cleanEmail });
     const now = Date.now();
-    const waitSeconds = getOtpCooldownSeconds(existing, now);
+    const waitSeconds = getOtpCooldownSeconds(await OtpVerification.findOne({ email: cleanEmail }), now);
     if (waitSeconds > 0) {
       return res.status(429).json({
         error: `Please wait ${waitSeconds} seconds before requesting a new OTP.`,
@@ -57,29 +48,16 @@ export async function sendOtp(req, res) {
     }
     await OtpVerification.findOneAndUpdate(
       { email: cleanEmail },
-      {
-        $set: {
-          otpHash: hashOtp(cleanEmail, otp),
-          verified: false,
-          attempts: 0,
-          lastSentAt: new Date(),
-          expiresAt: new Date(now + 5 * 60 * 1000)
-        }
-      },
+      { $set: { otpHash: hashOtp(cleanEmail, otp), verified: false, attempts: 0, lastSentAt: new Date(), expiresAt: new Date(now + 5 * 60 * 1000) } },
       { upsert: true, returnDocument: 'after' }
     );
   } catch (err) {
     logger.error({ err: formatErr(err) }, 'OTP persistence error');
     return res.status(500).json({ error: 'Unable to generate OTP at this time.' });
   }
-
   const delivery = await deliverOtpEmail(getOrgConfig(), cleanEmail, otp);
   if (!delivery.ok) return res.status(delivery.status ?? 502).json({ error: delivery.error });
-
-  return res.json({
-    message: 'OTP Sent',
-    ...(process.env.NODE_ENV === 'development' ? { debugOtp: otp } : {})
-  });
+  return res.json({ message: 'OTP Sent', ...(process.env.NODE_ENV === 'development' ? { debugOtp: otp } : {}) });
 }
 
 /**
@@ -125,28 +103,41 @@ const parseVerifyOtpInput = (body) => {
  * @param {{ verified: boolean, attempts: number, save: () => Promise<unknown> } | null} record
  * @param {{ ok: boolean, status?: number, error?: string, incrementAttempts?: boolean }} check
  */
+/** @param {{ _id?: unknown }} record */
+const claimOtpRecord = (record) =>
+  OtpVerification.findOneAndUpdate(
+    { _id: record._id, verified: false, expiresAt: { $gt: new Date() } },
+    { $set: { verified: true } },
+    { returnDocument: 'after' }
+  );
+
+/** @param {{ _id?: unknown } | null} record @param {{ incrementAttempts?: boolean }} check */
+const maybeIncrementOtpAttempts = async (record, check) => {
+  if (!record || !check.incrementAttempts) return;
+  await OtpVerification.findOneAndUpdate(
+    { _id: record._id, attempts: { $lt: 5 } },
+    { $inc: { attempts: 1 } }
+  );
+};
+
+/**
+ * @param {HttpResponse} res
+ * @param {{ _id?: unknown, verified: boolean, attempts: number, save: () => Promise<unknown> } | null} record
+ * @param {{ ok: boolean, status?: number, error?: string, incrementAttempts?: boolean }} check
+ */
 const sendOtpCheckResult = async (res, record, check) => {
   if (!check.ok) {
-    if (record && check.incrementAttempts) {
-      record.attempts += 1;
-      await record.save();
-    }
+    await maybeIncrementOtpAttempts(record, check);
     return res.status(check.status ?? 400).json({ error: check.error });
   }
-  if (record) {
-    record.verified = true;
-    await record.save();
+  if (record && !(await claimOtpRecord(record))) {
+    return res.status(400).json({ error: 'OTP already used or expired. Please request a new OTP.' });
   }
   const email = /** @type {{ email?: string }} */ (record || {}).email || '';
   const donorToken = email ? await issueDonorVerificationToken(email) : null;
   return res.json({
     verified: true,
-    ...(donorToken
-      ? {
-          donationVerificationToken: donorToken.token,
-          donationTokenExpiresIn: donorToken.expiresInSeconds
-        }
-      : {})
+    ...(donorToken ? { donationVerificationToken: donorToken.token, donationTokenExpiresIn: donorToken.expiresInSeconds } : {})
   });
 };
 

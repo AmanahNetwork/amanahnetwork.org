@@ -31,7 +31,7 @@ const MAGIC_CHECKERS = new Map([
  * @returns {boolean}
  */
 const hasValidMagicBytes = (ext, buffer) => {
-  if (!Buffer.isBuffer(buffer) || buffer.length < 4) return true;
+  if (!Buffer.isBuffer(buffer) || buffer.length < 4) return false;
   const check = MAGIC_CHECKERS.get(ext);
   return check ? check(buffer) : false;
 };

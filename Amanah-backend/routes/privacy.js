@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import ConsentRecord from '../models/ConsentRecord.js';
 import PrivacyRequest from '../models/PrivacyRequest.js';
 import { connectDB } from '../config/db.js';
+import { getOtpSecret } from '../config/env.js';
 import { consentSchema, privacyRequestSchema, privacyUpdateSchema } from '../config/schemas.js';
 import { validateBody } from '../middleware/validate.js';
 import { botProtection } from '../middleware/security.js';
@@ -43,7 +44,7 @@ router.post(
           action?: string
         }} */ (req.validatedBody);
       const subjectHash = crypto
-        .createHash('sha256')
+        .createHmac('sha256', getOtpSecret())
         .update(subjectId || req.ip || 'anonymous')
         .digest('hex');
 

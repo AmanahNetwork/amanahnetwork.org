@@ -96,15 +96,24 @@ const runReconciliation = async (req) => {
   const windowEnd = new Date();
   const windowStart = new Date(windowEnd.getTime() - lookbackHours * 60 * 60 * 1000);
   const [totalsAgg, reserveDoc, dbDonations, gateway] = await Promise.all([
-    Ledger.aggregate([{ $group: { _id: '$actionType', total: { $sum: '$amount' } } }]),
+    Ledger.aggregate([
+      {
+        $group: {
+          _id: '$actionType',
+          totalMinor: { $sum: { $ifNull: ['$amountMinor', { $multiply: ['$amount', 100] }] } }
+        }
+      }
+    ]),
     TreasuryReserve.findById(org.reserveId).lean(),
     Donation.find({ createdAt: { $gte: windowStart, $lte: windowEnd } }).lean(),
     fetchGatewayPayments(windowStart, windowEnd)
   ]);
-  const totalsMap = Object.fromEntries(totalsAgg.map((t) => [t._id, t.total]));
+  const totalsMap = Object.fromEntries(
+    totalsAgg.map((t) => [t._id, Math.round(Number(t.totalMinor || 0))])
+  );
   const report = computeReconciliationReport({
-    totalReceived: totalsMap.RECEIVED || 0,
-    totalSpent: totalsMap.SPENT || 0,
+    totalReceived: (totalsMap.RECEIVED || 0) / 100,
+    totalSpent: (totalsMap.SPENT || 0) / 100,
     reserveBalance: reserveDoc?.balance ?? 0,
     gatewayPayments: /** @type {Array<Record<string, unknown>>} */ (gateway.gatewayPayments),
     dbDonations
