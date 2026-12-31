@@ -134,9 +134,10 @@ describe('Real-world UX upgrades', () => {
     alertSpy.mockRestore();
   });
 
-  it('Donate accepts full names longer than 25 characters', () => {
+  it('Donate accepts full names longer than 25 characters', async () => {
     api.get.mockResolvedValueOnce({ data: { authorized: false } });
     renderWithProviders(<Donate />);
+    await waitFor(() => expect(api.get).toHaveBeenCalled());
     const longName = 'Mohammad Abdul Rahman Khan Siddiqui';
     const input = screen.getByLabelText(/Full Name/i);
     fireEvent.change(input, { target: { value: longName } });
