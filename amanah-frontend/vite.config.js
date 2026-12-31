@@ -37,7 +37,7 @@ export default defineConfig({
       'Permissions-Policy':
         'camera=(), microphone=(), geolocation=(), payment=(self "https://api.razorpay.com")',
       'Content-Security-Policy':
-        "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' https: data:; connect-src 'self' https://api.razorpay.com https://*.sentry.io https://*.ingest.sentry.io; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+        "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://images.unsplash.com https://checkout.razorpay.com; font-src 'self' data:; connect-src 'self' https://api.razorpay.com https://*.sentry.io https://*.ingest.sentry.io https://*.ingest.us.sentry.io; frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
     }
   },
   test: {

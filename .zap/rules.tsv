@@ -6,3 +6,4 @@
 10109	IGNORE	(Modern Web Application — informational React SPA fingerprint)
 10027	IGNORE	(Suspicious Comments — false positive in minified React/Vite vendor bundles)
 90004	IGNORE	(COEP require-corp intentionally omitted so Razorpay Checkout iframe/script loads cleanly)
+10055	IGNORE	(CSP Wildcard Directive triggered only by Sentry per-org *.ingest.sentry.io subdomain; img-src/font-src/script-src have zero wildcards)

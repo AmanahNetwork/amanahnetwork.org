@@ -7,8 +7,8 @@
 - Inspecting the latest CI log (`job/163846678270`) revealed `zap-baseline` was scanning **`404 Not Found`** because `npx --prefix amanah-frontend vite preview` ran from repo root without `cd amanah-frontend`, and both `-I` and `continue-on-error: true` masked it.
 - Fixed in `.github/workflows/ci.yml`: starts `vite preview` inside `amanah-frontend/`, waits with `curl --fail --retry 15` for HTTP `200`, mounts `.zap/rules.tsv`, and **removes `-I` and `continue-on-error: true`**.
 - **Real security header gaps caught immediately on the first strict `200 OK` scan & fixed:**
-  - Added `X-Frame-Options: DENY` (`10020`), `X-Content-Type-Options: nosniff` (`10021`), `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (`10063`), and strict `Content-Security-Policy` (`10038`, allowing Razorpay Checkout + Sentry ingest, `frame-ancestors 'none'`, `object-src 'none'`) in **both** `vercel.json` and `amanah-frontend/vite.config.js`.
-  - Documented 4 non-actionable informational/compatibility rules (`10049`, `10109`, `10027`, `90004`) in `.zap/rules.tsv`.
+  - Added `X-Frame-Options: DENY` (`10020`), `X-Content-Type-Options: nosniff` (`10021`), `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (`10063`), and strict `Content-Security-Policy` (`10038`, zero wildcards in `script-src`/`img-src`/`font-src`, allowing Razorpay Checkout + `images.unsplash.com` + Sentry ingest, `frame-ancestors 'none'`, `object-src 'none'`) in **both** `vercel.json` and `amanah-frontend/vite.config.js`.
+  - Documented 5 non-actionable informational/compatibility rules (`10049`, `10109`, `10027`, `90004`, `10055` Sentry per-org subdomain only) in `.zap/rules.tsv`.
 
 ## 2. PII Redaction, Sentry Scrubbing & Synthetic Check Tests
 - Command: `node --test Amanah-backend/tests/piiRedactionAndOps.test.js Amanah-backend/tests/sentry.test.js` -> **`7 / 7` PASS**
