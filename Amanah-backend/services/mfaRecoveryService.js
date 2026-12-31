@@ -149,6 +149,9 @@ export const consumeRecoveryCode = async ({ adminId, email, recoveryCode }) => {
   if (!agent) {
     return { ok: false, reason: 'AuthorizedAgent not found' };
   }
+  if (agent.isVerified === false) {
+    return { ok: false, reason: 'Agent account is not verified' };
+  }
   if (isAgentLocked(agent)) {
     return { ok: false, reason: 'Agent account locked' };
   }

@@ -95,6 +95,7 @@ const resolveAgentQuery = ({ adminId, email }) => {
 
 /**
  * @param {{
+ *   isVerified?: boolean,
  *   lockUntil?: Date | string | null,
  *   totpEnabled?: boolean,
  *   totpSecretEncrypted?: string | null
@@ -103,6 +104,9 @@ const resolveAgentQuery = ({ adminId, email }) => {
  * @returns {string | null}
  */
 const checkAgentTotpPreconditions = (agent, totpCode) => {
+  if (agent.isVerified === false) {
+    return 'Agent account is not verified';
+  }
   if (agent.lockUntil && new Date(agent.lockUntil) > new Date()) {
     return 'Agent account locked';
   }

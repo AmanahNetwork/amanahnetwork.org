@@ -4,6 +4,7 @@ import TreasuryReserve from '../models/TreasuryReserve.js';
 import { getOrgConfig } from '../config/orgConfig.js';
 import { createLedgerEntry } from './ledgerService.js';
 import { shouldUseMinorUnits, toMinorUnits } from '../utils/money.js';
+import logger from '../utils/logger.js';
 
 export { applyPayoutWebhookTx, recordPayoutAudit } from './payoutWebhookHelpers.js';
 
@@ -73,15 +74,36 @@ const buildCapturedDonationInsert = (p) => ({
   currency: nonEmptyStr(p.currency, getOrgConfig().currency)
 });
 
+/** @param {RazorpayPaymentEntity} p @param {string} paymentId */
+const isMatchingOrgCurrency = (p, paymentId) => {
+  const expectedCurrency = getOrgConfig().currency.toUpperCase();
+  const eventCurrency = nonEmptyStr(p.currency, expectedCurrency).toUpperCase();
+  if (eventCurrency === expectedCurrency) return true;
+  logger.warn(
+    { paymentId, eventCurrency, expectedCurrency },
+    'Ignored payment.captured webhook with mismatched currency'
+  );
+  return false;
+};
+
+/** @param {RazorpayWebhookEvent} event */
+const parseValidCapturedPayment = (event) => {
+  const p = event.payload?.payment?.entity;
+  const amountInr = Number(p?.amount) / 100;
+  const paymentId = nonEmptyStr(p?.id);
+  if (!p || !paymentId || !Number.isFinite(amountInr) || amountInr <= 0) return null;
+  if (!isMatchingOrgCurrency(p, paymentId)) return null;
+  return { p, amountInr, paymentId };
+};
+
 /**
  * @param {RazorpayWebhookEvent} event
  * @param {import('mongoose').ClientSession} session
  */
 export const handleCapturedPaymentEvent = async (event, session) => {
-  const p = event.payload?.payment?.entity;
-  const amountInr = Number(p?.amount) / 100;
-  const paymentId = nonEmptyStr(p?.id);
-  if (!p || !paymentId || !Number.isFinite(amountInr) || amountInr <= 0) return;
+  const parsed = parseValidCapturedPayment(event);
+  if (!parsed) return;
+  const { p, amountInr, paymentId } = parsed;
 
   await Donation.findOneAndUpdate(
     { paymentId: { $eq: paymentId } },

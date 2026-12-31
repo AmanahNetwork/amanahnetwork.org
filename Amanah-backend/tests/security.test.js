@@ -34,10 +34,28 @@ test('1. File Upload Security - Rejects unapproved MIME types and extensions', (
     });
   }, /exceeds maximum permitted size/);
 
+  assert.throws(() => {
+    validateFileUpload({
+      originalname: 'empty.pdf',
+      mimetype: 'application/pdf',
+      size: 10
+    });
+  }, /does not match/);
+
+  assert.throws(() => {
+    validateFileUpload({
+      originalname: 'fake.pdf',
+      mimetype: 'application/pdf',
+      size: 100,
+      buffer: Buffer.from('not-a-pdf-file')
+    });
+  }, /does not match/);
+
   const valid = validateFileUpload({
     originalname: 'receipt.pdf',
     mimetype: 'application/pdf',
-    size: 500 * 1024
+    size: 500 * 1024,
+    buffer: Buffer.from('%PDF-1.7\n')
   });
   assert.equal(valid.valid, true);
   assert.match(valid.safeFilename, /\.pdf$/);
