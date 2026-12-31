@@ -23,6 +23,7 @@ const DonationSchema = new mongoose.Schema(
     },
     projectTitle: { type: String, required: true, trim: true, maxlength: 120 },
     orderId: { type: String, required: true },
+    receipt: { type: String, trim: true, default: undefined },
     paymentId: { type: String, required: true, unique: true, index: true },
     status: { type: String, required: true, default: 'PENDING' },
     currency: { type: String, default: 'INR' }
@@ -38,6 +39,7 @@ DonationSchema.pre('save', function () {
 
 DonationSchema.index({ createdAt: -1 });
 DonationSchema.index({ donorEmail: 1, createdAt: -1 });
+DonationSchema.index({ receipt: 1 }, { sparse: true });
 
 const Donation = mongoose.models.Donation || mongoose.model('Donation', DonationSchema);
 export default Donation;
